@@ -1,10 +1,10 @@
 # ship-feature
 
-Skill `/ship-feature` untuk Claude Code dan Antigravity (VS Code). Satu command mengorkestrasi fitur dari PRD sampai verifikasi: PM/Architect, Backend, Frontend, dua reviewer, lalu QA, dengan approval manusia sebelum implementasi.
+The `/ship-feature` skill for Claude Code and Antigravity (VS Code). One command orchestrates a feature from PRD to verification: PM/Architect, Backend, Frontend, two reviewers, then QA, with a human approval gate before any implementation.
 
-## Pasang
+## Install
 
-Pilih satu cara. Jangan gabungkan beberapa cara untuk proyek yang sama.
+Pick one method. Do not combine several methods for the same project.
 
 ### Claude Code (plugin)
 
@@ -13,7 +13,7 @@ Pilih satu cara. Jangan gabungkan beberapa cara untuk proyek yang sama.
 /plugin install ship-feature@ship-feature
 ```
 
-Plugin Claude Code umumnya bernama-ruang (`/ship-feature:ship-feature`); apakah `/ship-feature` saja juga berlaku belum diuji. Jika Anda ingin command `/ship-feature` polos, pakai `npx` di bawah.
+Claude Code plugin commands are usually namespaced (`/ship-feature:ship-feature`). Whether plain `/ship-feature` also works has not been tested. If you want the plain `/ship-feature` command, use `npx` below.
 
 ### Antigravity (plugin)
 
@@ -21,45 +21,51 @@ Plugin Claude Code umumnya bernama-ruang (`/ship-feature:ship-feature`); apakah 
 agy plugin install https://github.com/mluthfiich/ship-feature
 ```
 
-Itu perintah CLI `agy`. Apakah plugin yang terpasang lewat CLI juga muncul di Antigravity VS Code belum diuji.
+This is an `agy` CLI command. Whether a plugin installed through the CLI also shows up in Antigravity for VS Code has not been tested.
 
-### npx (semua platform, tanpa plugin)
+### npx (any platform, no plugin)
 
-Di root proyek Anda:
+From the root of your project:
 
 ```bash
 npx github:mluthfiich/ship-feature
 ```
 
-Itu menyalin skill ke `.claude/skills/ship-feature/` (Claude Code) dan `.agents/skills/ship-feature/` (Antigravity).
+This copies the skill to `.claude/skills/ship-feature/` (Claude Code) and `.agents/skills/ship-feature/` (Antigravity).
 
-| Opsi | Fungsi |
+| Option | Effect |
 |---|---|
-| `--global` | pasang ke `~/.claude/skills` dan `~/.agents/skills`, berlaku untuk semua proyek |
-| `--claude` | hanya Claude Code |
-| `--antigravity` | hanya Antigravity |
-| `--force` | timpa instalasi yang sudah ada (tanpa ini, folder yang sudah ada dilewati) |
+| `--global` | install to `~/.claude/skills` and `~/.agents/skills`, for all projects |
+| `--claude` | Claude Code only |
+| `--antigravity` | Antigravity only |
+| `--force` | overwrite an existing install (without it, an existing folder is skipped) |
 
-Setelah terpasang, mulai sesi baru di Claude Code, atau jalankan `Developer: Reload Window` di VS Code, lalu ketik `/ship-feature`.
+After installing, start a new session in Claude Code, or run `Developer: Reload Window` in VS Code, then type `/ship-feature`.
 
-Jangan pasang secara global dan per proyek sekaligus untuk proyek yang sama; dua salinan bernama sama bisa saling menimpa.
+Do not install globally and per project for the same project; two copies with the same name can shadow each other.
 
-## Pakai
+## Use
 
 ```text
-/ship-feature [prompt-fitur] [@path-ke-prd.md]
+/ship-feature [feature-prompt] [@path-to-prd.md]
 ```
 
-Alurnya: analisis dan `docs/task-contract.md`, berhenti menunggu Anda membalas `lanjut`, implementasi Backend dan Frontend dengan TDD, review spec dan kualitas, lalu QA dan laporan akhir. Status workflow disimpan di `docs/task-contract.md` supaya bisa dilanjutkan setelah pergantian konteks. Skill tidak melakukan commit, push, atau deploy.
+The flow: analysis and `docs/task-contract.md`, stop and wait for you to reply `lanjut` (Indonesian for "continue"), Backend and Frontend implementation with TDD, spec and quality review, then QA and a final report. Workflow state is kept in `docs/task-contract.md` so it can resume after a context change. The skill never commits, pushes, or deploys.
 
-## Persyaratan dan batasan
+The skill's instructions are written in Indonesian, and the approval word is `lanjut`. An equally clear approval in another language is accepted.
 
-- Node.js 18 atau lebih baru untuk installer.
-- Skill butuh platform yang bisa men-spawn sub-agent. Jika tidak ada, skill berhenti dan meminta persetujuan untuk fallback serial; ia tidak berpura-pura paralel.
-- Teruji di Claude Code: discovery, invocation, approval gate, resume, review, remediasi, dan QA.
-- Antigravity di VS Code: belum teruji (discovery, invocation, sub-agent). Struktur file sesuai dokumentasi resminya.
-- Eksekusi paralel belum terbukti tumpang tindih; yang terbukti hanya peluncuran dua agent dalam satu batch.
+## Requirements and limitations
 
-## Lepas
+- Node.js 18 or newer for the installer.
+- The skill needs a platform that can spawn sub-agents. If none is available, the skill stops and asks your permission for a serial fallback; it does not pretend to run in parallel.
+- Tested in Claude Code: discovery, invocation, approval gate, resume, review, remediation, and QA.
+- Antigravity in VS Code: not yet tested (discovery, invocation, sub-agents). The file layout follows its official documentation.
+- Parallel execution has not been shown to overlap; the only thing observed is two agents launched in one batch.
 
-Hapus folder `ship-feature` dari `.claude/skills/` dan `.agents/skills/`.
+## Uninstall
+
+Delete the `ship-feature` folder from `.claude/skills/` and `.agents/skills/`.
+
+## License
+
+MIT
