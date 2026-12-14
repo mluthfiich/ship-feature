@@ -112,7 +112,7 @@ test('UI/UX designer is a read-only pre-approval specialist with a Frontend hand
   assert.ok(skill.includes('Phase 1B: UI/UX Designer'));
   assert.ok(skill.includes('docs/ui-ux-spec.md'));
   assert.ok(skill.includes('No application implementation starts in this step'));
-  assert.ok(skill.includes('implements `docs/ui-ux-spec.md` when present'));
+  assert.ok(skill.includes('implements `docs/ui-ux-spec.md` and Frontend-assigned `docs/seo-spec.md` items when present'));
 
   for (const dir of ['agents', 'agents-claude']) {
     const { data } = frontmatter(text(root, dir, 'ui-ux-designer.md'));
@@ -188,7 +188,9 @@ test('Claude Code agents: valid tools, no plugin-ignored fields, strict roles ha
     for (const k of CLAUDE_FORBIDDEN_IN_PLUGINS) assert.ok(!(k in data), `${a.name}: ${k} is ignored for plugin agents`);
     const denied = (data.disallowedTools || '').split(',').map((s) => s.trim());
     if (STRICT.includes(a.name)) {
-      assert.deepStrictEqual(tools, ['Read', 'Grep', 'Glob'], `${a.name} is limited to read tools`);
+      const expected = ['Read', 'Grep', 'Glob'];
+      if (['researcher', 'seo-specialist'].includes(a.name)) expected.push('WebSearch', 'WebFetch');
+      assert.deepStrictEqual(tools, expected, `${a.name} is limited to read and permitted web-research tools`);
       for (const w of [...SHELL, ...WRITE]) assert.ok(denied.includes(w), `${a.name} also disallows ${w}`);
     }
   }
@@ -207,7 +209,9 @@ test('Antigravity agents: valid fields and tools, worker-only, strict roles have
     for (const t of data.tools) assert.ok(AGY_TOOLS.has(t), `${a.name}: tool "${t}" is not a documented name (a wrong name can hang the sub-agent)`);
     if (data.commandExecutionPolicy) assert.ok(AGY_POLICIES.has(data.commandExecutionPolicy));
     if (STRICT.includes(a.name)) {
-      assert.deepStrictEqual([...data.tools].sort(), ['read_file', 'send_message'], `${a.name} is limited to read_file and send_message`);
+      const expected = ['read_file', 'send_message'];
+      if (['researcher', 'seo-specialist'].includes(a.name)) expected.push('search_web');
+      assert.deepStrictEqual([...data.tools].sort(), expected.sort(), `${a.name} is limited to read-only tools plus web search when required`);
       assert.ok(!data.commandExecutionPolicy, `${a.name}: a command policy means nothing without run_command and would suggest a protection that is not there`);
     }
   }
