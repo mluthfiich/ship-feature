@@ -87,7 +87,10 @@ test('audit is part of the one review pass: skill, reviewer profile, and checkli
 });
 
 test('agent-roles.md holds the shared bar and one section per agent', () => {
-  const sec = sections(text(skillDir, 'references', 'agent-roles.md'));
+  const roleSource = text(skillDir, 'references', 'agent-roles.md');
+  const headings = [...roleSource.matchAll(/^## (.+)$/gm)].map((m) => m[1]);
+  assert.strictEqual(new Set(headings).size, headings.length, 'role headings must be unique');
+  const sec = sections(roleSource);
   assert.ok(sec['Shared bar (all roles)']);
   for (const a of AGENTS) {
     assert.ok(sec[a.heading], `section "${a.heading}"`);
