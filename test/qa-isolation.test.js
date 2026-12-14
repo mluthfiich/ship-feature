@@ -134,6 +134,43 @@ test('escaping symlinks are blocked from disposable copy while in-workspace syml
   assert.strictEqual(fs.readFileSync(secretFile, 'utf8'), 'TOP_SECRET_OUTSIDE\n');
 });
 
+test('fingerprint excludes orchestrator docs while still detecting product drift', () => {
+  const { ws } = makeWorkspace();
+  fs.mkdirSync(path.join(ws, 'docs'), { recursive: true });
+  fs.writeFileSync(path.join(ws, 'docs', 'task-contract.md'), 'revision 1\n');
+
+  const before = qa.fingerprint(ws);
+  assert.ok(!Object.keys(before.entries).some((p) => p === 'docs' || p.startsWith('docs/')), 'docs/ excluded from entries');
+
+  fs.writeFileSync(path.join(ws, 'docs', 'task-contract.md'), 'revision 2\n');
+  const docsOnly = qa.fingerprint(ws);
+  assert.strictEqual(qa.compareFingerprints(before, docsOnly).ok, true, 'docs-only change is not drift');
+
+  fs.appendFileSync(path.join(ws, 'src', 'app.js'), '// changed\n');
+  const productChange = qa.fingerprint(ws);
+  const diff = qa.compareFingerprints(docsOnly, productChange);
+  assert.strictEqual(diff.ok, false);
+  assert.ok(diff.changes.some((c) => c.path === 'src/app.js' && c.kind === 'modified'));
+});
+
+test('compareFingerprints ignores docs entries in older fingerprints', () => {
+  const before = {
+    git: null,
+    entries: {
+      'docs/task-contract.md': { type: 'file', sha256: 'aaa' },
+      'src/app.js': { type: 'file', sha256: 'bbb' },
+    },
+  };
+  const after = {
+    git: null,
+    entries: {
+      'docs/task-contract.md': { type: 'file', sha256: 'ccc' },
+      'src/app.js': { type: 'file', sha256: 'bbb' },
+    },
+  };
+  assert.strictEqual(qa.compareFingerprints(before, after).ok, true);
+});
+
 test('workspace tampering during QA is detected by fingerprint verification and sets BLOCKED', async () => {
   const { ws, logDir } = makeWorkspace();
   initGit(ws);

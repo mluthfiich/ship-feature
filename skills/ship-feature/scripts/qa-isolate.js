@@ -16,6 +16,27 @@ const { spawn, spawnSync } = require('node:child_process');
 const COPY_PREFIX = 'ship-feature-qa-';
 const LOG_PREFIX = 'ship-feature-qa-logs-';
 const DEFAULT_SKIP_DIRS = new Set(['.git']);
+// The orchestrator writes the contract, specs, review snapshots and QA evidence
+// under docs/ while QA runs. Fingerprints cover product files, so docs/ is
+// excluded; otherwise every QA run would report its own bookkeeping as drift.
+const ORCHESTRATOR_DOCS_DIR = 'docs';
+
+function isOrchestratorDocsPath(rel) {
+  return rel === ORCHESTRATOR_DOCS_DIR || rel.startsWith(`${ORCHESTRATOR_DOCS_DIR}/`);
+}
+
+function stripOrchestratorDocsStatus(status) {
+  if (!status) return status;
+  return status
+    .split('\n')
+    .filter((line) => {
+      if (!line.trim()) return false;
+      const arrow = line.lastIndexOf(' -> ');
+      const raw = arrow === -1 ? line.slice(3) : line.slice(arrow + 4);
+      return !isOrchestratorDocsPath(toPosix(raw.replace(/^"|"$/g, '')));
+    })
+    .join('\n');
+}
 
 function toPosix(p) {
   return p.split(path.sep).join('/');
@@ -123,16 +144,19 @@ function fingerprint(workspaceDir, opts = {}) {
   }
   const entries = walkWorkspace(rootReal, {
     skipNodeModules: opts.skipNodeModules !== false,
-    ignorePaths: opts.ignorePaths || [],
+    ignorePaths: [ORCHESTRATOR_DOCS_DIR, ...(opts.ignorePaths || [])],
   });
   const escapingSymlinks = Object.entries(entries)
     .filter(([, meta]) => meta.type === 'symlink' && meta.escapesWorkspace)
     .map(([rel, meta]) => ({ path: rel, linkTarget: meta.linkTarget }));
 
+  const git = gitInfo(rootReal);
+  if (git) git.status = stripOrchestratorDocsStatus(git.status);
+
   return {
     workspaceRoot: rootReal,
     timestamp: new Date().toISOString(),
-    git: gitInfo(rootReal),
+    git,
     fileCount: Object.keys(entries).length,
     escapingSymlinks,
     entries,
@@ -147,14 +171,17 @@ function compareFingerprints(before, after) {
     changes.push({ kind: 'git', detail: 'git metadata presence changed' });
   } else if (bg && ag) {
     for (const field of ['branch', 'head', 'status']) {
-      if (bg[field] !== ag[field]) {
-        changes.push({ kind: 'git', field, before: bg[field], after: ag[field] });
+      const beforeValue = field === 'status' ? stripOrchestratorDocsStatus(bg[field]) : bg[field];
+      const afterValue = field === 'status' ? stripOrchestratorDocsStatus(ag[field]) : ag[field];
+      if (beforeValue !== afterValue) {
+        changes.push({ kind: 'git', field, before: beforeValue, after: afterValue });
       }
     }
   }
 
   const allPaths = new Set([...Object.keys(before.entries), ...Object.keys(after.entries)]);
   for (const rel of [...allPaths].sort()) {
+    if (isOrchestratorDocsPath(rel)) continue;
     const b = before.entries[rel];
     const a = after.entries[rel];
     if (!b) {
@@ -435,7 +462,7 @@ async function main(argv) {
   if (!cmd || cmd === '-h' || cmd === '--help') {
     console.log([
       'Usage: node qa-isolate.js <command> [args]',
-      '  fingerprint <workspaceDir>                 Print JSON workspace fingerprint',
+      '  fingerprint <workspaceDir>                 Print JSON workspace fingerprint (excludes docs/)',
       '  verify <before.json> <after.json>          Compare two fingerprints (exit 1 on drift)',
       '  prepare <workspaceDir>                     Create disposable copy and print JSON info',
       '  cleanup <copyDir>                          Safely remove a disposable QA copy',
