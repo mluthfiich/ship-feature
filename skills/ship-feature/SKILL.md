@@ -111,7 +111,7 @@ Evidence: <command> -> <PASS/FAIL/BLOCKED/NOT RUN> + output summary
 Blockers / risks: ...
 ```
 
-Update it at every transition; keep secrets and application data out of it. An artifact is `COMPLETED` only when its file exists with every required section; a missing file is never complete. If the state is missing or ambiguous, stop and ask.
+Update it at every transition; keep secrets and application data out of it. Edit a row in place when its status changes; never append a newer line and leave the old row behind. Before `Phase: DONE`, reconcile every row: no task or agent may remain `NOT_STARTED` or `IN_PROGRESS` (use `COMPLETED`, `NOT_APPLICABLE`, `BLOCKED`, or `FAILED`), and each finding is closed or accepted with a reason. An artifact is `COMPLETED` only when its file exists with every required section; a missing file is never complete. If the state is missing or ambiguous, stop and ask.
 
 Verify before the gate: `docs/task-contract.md` has all 15 sections; every applicable specialist file is complete and consistent with it; `git status --porcelain` equals the baseline plus the `docs/` files you wrote and nothing else. Anything else changed means `Phase: BLOCKED`: name the paths, delete nothing.
 

@@ -288,6 +288,12 @@ test('SKILL.md ties each boundary to a check the orchestrator runs', () => {
   assert.match(skill, /Never reset, clean, or delete a change yourself/);
 });
 
+test('the state is reconciled in place before DONE', () => {
+  const skill = fs.readFileSync(path.join(root, 'skills/ship-feature/SKILL.md'), 'utf8');
+  assert.match(skill, /Edit a row in place when its status changes; never append a newer line/);
+  assert.match(skill, /Before `Phase: DONE`, reconcile every row: no task or agent may remain `NOT_STARTED` or `IN_PROGRESS`/);
+});
+
 test('local links in README.md and the skill point at files that exist', () => {
   const docs = [path.join(root, 'README.md'), path.join(skillDir, 'SKILL.md'), ...fs.readdirSync(path.join(skillDir, 'references')).map((f) => path.join(skillDir, 'references', f))];
   for (const file of docs) {
