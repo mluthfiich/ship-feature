@@ -1,7 +1,7 @@
 {
   "name": "ship-feature",
-  "version": "1.4.0",
-  "description": "Feature orchestration from PRD to implementation, UI/UX design handoff, two-stage review (spec, quality, security, audit), and QA, with seven specialist sub-agents and a human approval gate.",
+  "version": "1.5.0",
+  "description": "One feature workflow with nine specialist agents: research, UI/UX design, SEO, Backend, Frontend, spec review, quality/security/audit review, and QA, with one human approval gate.",
   "author": {
     "name": "mluthfiich",
     "url": "https://github.com/mluthfiich"
@@ -25,6 +25,8 @@
     "./agents-claude/ui-ux-designer.md",
     "./agents-claude/spec-compliance-reviewer.md",
     "./agents-claude/quality-unslop-reviewer.md",
-    "./agents-claude/qa-engineer.md"
+    "./agents-claude/qa-engineer.md",
+    "./agents-claude/researcher.md",
+    "./agents-claude/seo-specialist.md"
   ]
 }
