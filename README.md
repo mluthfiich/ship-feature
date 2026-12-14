@@ -161,7 +161,7 @@ Last checked on macOS with Claude Code 2.1.331 and `agy` 1.5.30 (Node 24.22.1). 
 | Antigravity CLI headless, nine-agent Phase 1 (1.5.1) | **Partially verified**: `pm-architect` pass 1 returned a 15-section contract natively; `researcher` then ran natively with `search_web` and `send_message` and returned a 12-section report (208 lines, official URLs, explicit `NOT RUN` limits); `node skills/ship-feature/scripts/workflow-check.js validate research-report docs/research-report.md` passed (sha256 `2a98a4ddf4cf`). UI/UX was left `IN_PROGRESS` when the account hit `Individual quota reached`. Steps 1C to 1F, Phases 2 to 4, resume, final report, and the VS Code panel are **NOT RUN** |
 | Antigravity tool availability (1.5.1) | **Verified**: `agy` 1.5.30 logs `Tool "read_url_content" is deprecated and has no effect`, and a live probe returned `TOOL_UNAVAILABLE`. The 1.5.1 agents do not configure it; Researcher and SEO use `search_web` only and must mark full-page checks `NOT RUN` |
 | Parallel execution actually overlapping | **Claude Code: observed on 1.3.0 and 1.5.0** (worker events interleave in the log and their reported intervals intersect). **Antigravity: not verified** (six-agent workers started together, neither finished; nine-agent Phases 2 to 4 not run) |
-| Tests on Ubuntu, Windows, and macOS with Node 18, 22, and 24 | **Verified for 1.5.1**: 9 of 9 jobs passed (`630deb3`, run 49365497387), with `actions/checkout@v7` and `actions/setup-node@v7`. Earlier commits: 9 of 9 for the nine-agent change (`02ec56b`, run #13) and for 1.3.0 (`f07f39f`); one earlier 1.5.1 run (`df2cb00`) needed a targeted rerun after macOS arm64 capacity cancellations |
+| Tests on Ubuntu, Windows, and macOS 15 (Intel) with Node 18, 22, and 24 | **Verified for 1.5.1**: 9 of 9 jobs passed (`630deb3`, run 49365497387), with `actions/checkout@v7` and `actions/setup-node@v7`. Earlier commits: 9 of 9 for the nine-agent change (`02ec56b`, run #13) and for 1.3.0 (`f07f39f`). The macOS jobs moved from `macos-latest` (arm64) to `macos-15-intel` after repeated arm64 capacity cancellations (15-minute queue limit); the follow-up run verifies the new label |
 | Audit in the review pass (checklist, reviewer profile, skill wording) | **Verified once** end to end on Claude Code (1.3.0 run; the finding was then rated Major, now High): the reviewer reported a pre-existing finding (an uncaught `new URL` on a path starting with `//`), which the orchestrator confirmed with a command and recorded as `pre-existing`; not run on Antigravity |
 | Local installation (installer, plugin manifests) | **Ready**: 65 tests and both validators pass |
 | Public marketplace publication | **Not ready**: no logo or icon (`agy plugin validate --strict` and `claude plugin validate` both warn); Antigravity's marketplace file format is undocumented. Add a logo only when you decide to publish |
@@ -213,7 +213,7 @@ claude plugin validate .         # Claude Code manifest (2.1.331)
 
 The shipped helpers live in `skills/ship-feature/scripts/`: `workflow-check.js` validates contract revisions, specialist artifacts, cross-specialist consistency, and resume actions; `qa-isolate.js` fingerprints the workspace, blocks escaping symlinks, and runs commands in a disposable copy with preserved logs.
 
-CI runs the tests on Ubuntu, Windows, and macOS with Node 18, 22, and 24, on pushes to `main` and on pull requests.
+CI runs the tests on Ubuntu, Windows, and macOS 15 (Intel) with Node 18, 22, and 24, on pushes to `main` and on pull requests.
 
 ## License
 

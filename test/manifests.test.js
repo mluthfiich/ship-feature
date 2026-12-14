@@ -117,7 +117,7 @@ test('CI runs the tests on pushes to main and on pull requests across OSes and N
   assert.match(ci, /pull_request:/);
   assert.match(ci, /run: npm test/);
   assert.match(ci, /build-agents\.js --check/);
-  for (const os of ['ubuntu-latest', 'windows-latest', 'macos-latest']) assert.ok(ci.includes(os), os);
+  for (const os of ['ubuntu-latest', 'windows-latest', 'macos-15-intel']) assert.ok(ci.includes(os), os);
   assert.match(ci, /node: \[18,/);
   assert.match(ci, /permissions:\s*\n\s*contents: read/, 'workflow token is read-only');
   for (const m of ci.matchAll(/uses: (actions\/[\w-]+)@v(\d+)/g)) {
