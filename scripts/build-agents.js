@@ -26,6 +26,13 @@ const AGENTS = [
     antigravity: { tools: ['read_file', 'send_message'] },
   },
   {
+    name: 'researcher',
+    heading: 'Researcher',
+    description: "Phase 1A of /ship-feature. Principal product and technical researcher: investigates material unknowns, current facts, product/domain alternatives, official documentation, and technical compatibility; returns a sourced research brief to the orchestrator. Read-only, no shell or file writes.",
+    claude: { tools: 'Read, Grep, Glob, WebSearch, WebFetch', disallowed: NO_SHELL_NO_WRITE },
+    antigravity: { tools: ['read_file', 'search_web', 'send_message'] },
+  },
+  {
     name: 'backend-engineer',
     heading: 'Backend engineer',
     description: 'Phase 2 of /ship-feature. Principal backend engineer: implements the approved contract with TDD, inside the Backend paths the contract assigns. Never edits Frontend files or the contract.',
@@ -47,6 +54,13 @@ const AGENTS = [
     antigravity: { tools: ['read_file', 'send_message'] },
   },
 
+  {
+    name: 'seo-specialist',
+    heading: 'SEO specialist',
+    description: "Phase 1C of /ship-feature. Principal technical SEO specialist: evaluates indexable public pages, search intent, metadata, structured data, crawlability, and performance; returns an evidence-based SEO specification to the orchestrator. Read-only, no shell or file writes.",
+    claude: { tools: 'Read, Grep, Glob, WebSearch, WebFetch', disallowed: NO_SHELL_NO_WRITE },
+    antigravity: { tools: ['read_file', 'search_web', 'send_message'] },
+  },
   {
     name: 'spec-compliance-reviewer',
     heading: 'Spec compliance reviewer',
