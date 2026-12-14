@@ -100,6 +100,32 @@ test('--global with no platform flag installs both global locations', () => {
   assertInstalled(path.join(s.home, '.gemini', 'config', 'skills'), path.join(s.home, '.gemini', 'config', 'agents'));
 });
 
+// An older release shipped six agents. Upgrading must not leave a half-new install
+// and must not touch an agent file the user wrote.
+test('upgrading from the six-agent release needs --force, then installs all nine and keeps user files', () => {
+  const s = sandbox();
+  const skillRoot = path.join(s.cwd, '.claude', 'skills', 'ship-feature');
+  const agentRoot = path.join(s.cwd, '.claude', 'agents');
+  fs.mkdirSync(skillRoot, { recursive: true });
+  fs.mkdirSync(agentRoot, { recursive: true });
+  fs.writeFileSync(path.join(skillRoot, 'SKILL.md'), 'old six-agent skill');
+  const oldSix = ['pm-architect', 'backend-engineer', 'frontend-engineer', 'spec-compliance-reviewer', 'quality-unslop-reviewer', 'qa-engineer'];
+  for (const n of oldSix) fs.writeFileSync(path.join(agentRoot, `${n}.md`), 'old agent');
+  fs.writeFileSync(path.join(agentRoot, 'mine.md'), 'my own agent');
+
+  const blocked = s.run('--claude');
+  assert.strictEqual(blocked.status, 1);
+  assert.strictEqual(fs.readFileSync(path.join(skillRoot, 'SKILL.md'), 'utf8'), 'old six-agent skill', 'nothing was changed');
+  for (const n of ['researcher', 'ui-ux-designer', 'seo-specialist']) assert.ok(!exists(agentRoot, `${n}.md`), `${n} was not half-installed`);
+
+  const upgraded = s.run('--claude', '--force');
+  assert.strictEqual(upgraded.status, 0, upgraded.stderr);
+  assertInstalled(path.join(s.cwd, '.claude', 'skills'), agentRoot);
+  assert.strictEqual(AGENTS.length, 9);
+  assert.strictEqual(fs.readFileSync(path.join(agentRoot, 'mine.md'), 'utf8'), 'my own agent');
+  assert.notStrictEqual(fs.readFileSync(path.join(agentRoot, 'pm-architect.md'), 'utf8'), 'old agent');
+});
+
 test('parseArgs: platform selection and flags', () => {
   assert.deepStrictEqual(parseArgs([]).platforms, ['claude', 'antigravity']);
   assert.deepStrictEqual(parseArgs(['--claude']).platforms, ['claude']);

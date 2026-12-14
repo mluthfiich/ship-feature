@@ -73,7 +73,7 @@ test('audit is part of the one review pass: skill, reviewer profile, and checkli
   assert.match(skill, /code review, security review, and audit in one pass/);
   assert.match(skill, /category `audit`/);
   assert.match(skill, /pre-existing/);
-  assert.match(skill, /whole repository only if the user/);
+  assert.match(skill, /Audit the whole repository only if the request or PRD asks for it/);
   const checklist = text(skillDir, 'references', 'audit-checklist.md');
   for (const area of ['Scope', 'What to look for', 'Report each finding', 'Severity', 'What happens to a finding']) {
     assert.ok(checklist.includes(`## ${area}`), `audit checklist has "${area}"`);
@@ -98,61 +98,100 @@ test('agent-roles.md holds the shared bar and one section per agent', () => {
   }
 });
 
-test('UI/UX designer is a read-only pre-approval specialist with a Frontend handoff', () => {
-  const sec = sections(text(skillDir, 'references', 'agent-roles.md'));
-  const profile = sec['UI/UX designer'];
-  assert.ok(profile, 'canonical UI/UX designer profile exists');
-  assert.match(profile, /read-only/i);
-  assert.match(profile, /no shell/i);
-  assert.ok(profile.includes('docs/ui-ux-spec.md'));
-  assert.match(profile, /NOT_APPLICABLE/);
-  assert.match(profile, /12\. Frontend handoff/);
+const NINE = ['pm-architect', 'researcher', 'ui-ux-designer', 'seo-specialist', 'backend-engineer', 'frontend-engineer', 'spec-compliance-reviewer', 'quality-unslop-reviewer', 'qa-engineer'];
+const numbered = (body) => (body.match(/^ {2}\d+\. /gm) || []).length;
 
-  const skill = text(skillDir, 'SKILL.md');
-  assert.ok(skill.includes('Phase 1B: UI/UX Designer'));
-  assert.ok(skill.includes('docs/ui-ux-spec.md'));
-  assert.ok(skill.includes('No application implementation starts in this step'));
-  assert.ok(skill.includes('implements `docs/ui-ux-spec.md` and Frontend-assigned `docs/seo-spec.md` items when present'));
-
+test('exactly nine agents, each with one canonical profile and no seventh review role', () => {
+  assert.deepStrictEqual(AGENTS.map((a) => a.name), NINE);
+  assert.strictEqual(new Set(AGENTS.map((a) => a.heading)).size, 9, 'headings are unique');
   for (const dir of ['agents', 'agents-claude']) {
-    const { data } = frontmatter(text(root, dir, 'ui-ux-designer.md'));
-    assert.strictEqual(data.name, 'ui-ux-designer');
-    if (dir === 'agents') {
-      assert.deepStrictEqual(data.tools, ['read_file', 'send_message']);
-      assert.strictEqual(data.subagent, 'true');
-    } else {
-      assert.deepStrictEqual(data.tools.split(',').map(s => s.trim()), ['Read', 'Grep', 'Glob']);
-      assert.ok(data.disallowedTools.includes('Bash'));
-      assert.ok(data.disallowedTools.includes('Write'));
-    }
+    assert.strictEqual(fs.readdirSync(path.join(root, dir)).filter((n) => n.endsWith('.md')).length, 9, `${dir} holds nine files`);
+  }
+  assert.ok(!AGENTS.some((a) => /security|audit/i.test(a.name)), 'security and audit stay inside the quality reviewer');
+});
+
+test('the specialists return numbered reports with the sections and markers the workflow relies on', () => {
+  const sec = sections(text(skillDir, 'references', 'agent-roles.md'));
+  const researcher = sec['Researcher'];
+  const ui = sec['UI/UX designer'];
+  const seo = sec['SEO specialist'];
+  assert.strictEqual(numbered(researcher), 12, 'research report has 12 sections');
+  assert.strictEqual(numbered(ui), 14, 'UI/UX spec has 14 sections');
+  assert.strictEqual(numbered(seo), 14, 'SEO spec has 14 sections');
+  for (const [profile, artifact, marker] of [[researcher, 'docs/research-report.md', 'RESEARCH: NOT_APPLICABLE'], [ui, 'docs/ui-ux-spec.md', 'UI/UX: NOT_APPLICABLE'], [seo, 'docs/seo-spec.md', 'SEO: NOT_APPLICABLE']]) {
+    assert.ok(profile.includes(artifact), `profile names ${artifact}`);
+    assert.ok(profile.includes(marker), `profile defines ${marker}`);
+    assert.match(profile, /no shell/i);
+  }
+  assert.match(researcher, /source title, direct URL, source type, publication or update date/i);
+  assert.match(researcher, /NOT RUN/, 'unavailable web tools are disclosed, not hidden');
+  assert.match(ui, /AC-UX-n/);
+  assert.match(ui, /Do not invent a component or a token/);
+  assert.match(ui, /not even as an example or a skeleton/);
+  assert.match(seo, /AC-SEO-n/);
+  assert.match(seo, /Never recommend making a private page public/);
+  assert.match(seo, /Do not promise rankings/);
+  assert.match(seo, /cite the official page \(title, direct URL, date you checked it\)/);
+  assert.match(sec['PM & Architect'], /Pass 2 \(Phase 1E\)/, 'PM consolidates the specialist reports');
+});
+
+test('only the two web-research agents have web tools, and nobody else gains them', () => {
+  for (const a of AGENTS) {
+    const claude = frontmatter(text(root, 'agents-claude', `${a.name}.md`)).data.tools;
+    const agy = frontmatter(text(root, 'agents', `${a.name}.md`)).data.tools;
+    const web = /WebSearch|WebFetch/.test(claude) || agy.includes('search_web');
+    assert.strictEqual(web, ['researcher', 'seo-specialist'].includes(a.name), `${a.name}: web tools`);
   }
 });
 
-test('Researcher and SEO specialist are read-only web-research agents with explicit applicability', () => {
-  const sec = sections(text(skillDir, 'references', 'agent-roles.md'));
-  for (const [name, artifact] of [['Researcher', 'docs/research-brief.md'], ['SEO specialist', 'docs/seo-spec.md']]) {
-    const profile = sec[name];
-    assert.ok(profile, `${name} canonical profile exists`);
-    assert.match(profile, /read-only/i);
-    assert.match(profile, /no shell/i);
-    assert.ok(profile.includes(artifact));
-  }
-  assert.match(sec['Researcher'], /publication\/update date/i);
-  assert.match(sec['SEO specialist'], /structured data/i);
-  assert.match(sec['SEO specialist'], /Never promise search ranking/i);
+test('the frontmatter description is the original text from the PRD', () => {
+  const { data } = frontmatter(text(skillDir, 'SKILL.md'));
+  assert.strictEqual(data.description, 'Orkestrasi end-to-end dengan satu slash command yang memecah PRD dan mengeksekusi pengerjaan secara terpisah oleh sub-agent PM/Architect, Backend, Frontend, Two-Stage Reviewer, dan QA dengan standar Superpowers, Ponytail, dan Unslop.');
+});
+
+test('SKILL.md runs Phase 1 in order 1A to 1F and records every specialist decision', () => {
   const skill = text(skillDir, 'SKILL.md');
-  for (const phase of ['Phase 1A: Researcher', 'Phase 1B: UI/UX Designer', 'Phase 1C: SEO specialist']) assert.ok(skill.includes(phase));
-  for (const artifact of ['docs/research-brief.md', 'docs/ui-ux-spec.md', 'docs/seo-spec.md']) assert.ok(skill.includes(artifact));
-  for (const dir of ['agents', 'agents-claude']) for (const name of ['researcher', 'seo-specialist']) {
-    const { data } = frontmatter(text(root, dir, `${name}.md`));
-    assert.strictEqual(data.name, name);
-    if (dir === 'agents') {
-      assert.ok(data.tools.includes('search_web') && data.tools.includes('read_file'));
-      assert.ok(!data.tools.includes('run_command') && !data.tools.includes('write_file'));
-    } else {
-      assert.ok(data.tools.includes('WebSearch') && data.tools.includes('WebFetch'));
-      assert.ok(!data.tools.includes('Bash') && !data.tools.includes('Write'));
-    }
+  for (const step of ['| 1A |', '| 1B |', '| 1C |', '| 1D |', '| 1E |', '| 1F |']) assert.ok(skill.includes(step), step);
+  assert.ok(skill.indexOf('| 1A |') < skill.indexOf('| 1B |') && skill.indexOf('| 1D |') < skill.indexOf('| 1E |'));
+  for (const marker of ['RESEARCH: NOT_APPLICABLE', 'UI/UX: NOT_APPLICABLE', 'SEO: NOT_APPLICABLE']) assert.ok(skill.includes(marker), marker);
+  for (const artifact of ['docs/research-report.md', 'docs/ui-ux-spec.md', 'docs/seo-spec.md']) assert.ok(skill.includes(artifact), artifact);
+  assert.match(skill, /never write a report yourself/, 'no invented report to satisfy a step');
+  assert.match(skill, /never private, authenticated, or API-only/, 'SEO is not applied to private or API-only work');
+  assert.match(skill, /If a required step has no agent or no valid report, set `Phase: BLOCKED`/);
+  assert.match(skill, /If 1B to 1D were all not applicable, pass 1 is final/, 'backend-only features skip consolidation');
+  assert.match(skill, /10\. UI\/UX and SEO requirements/);
+  assert.match(skill, /15\. Risks, open questions, and Workflow State/);
+});
+
+test('the gate covers every specialist file, a refusal starts nothing, and a changed contract is rechecked', () => {
+  const skill = text(skillDir, 'SKILL.md');
+  assert.match(skill, /research evidence and the recommendations that shape the work, UI\/UX design, SEO scope/);
+  assert.match(skill, /If the user declines or asks for changes, start nothing, keep the state/);
+  assert.match(skill, /If the contract changes after approval, recheck every specialist file/);
+  assert.match(skill, /If a required specialist file is missing or not `COMPLETED`, start nothing and set `Phase: BLOCKED`/);
+  assert.match(skill, /a missing file is never complete/);
+  for (const status of ['NOT_STARTED', 'IN_PROGRESS', 'COMPLETED', 'BLOCKED', 'NOT_APPLICABLE', 'FAILED']) assert.ok(skill.includes(status), status);
+});
+
+test('Phase 2 to 4 rules: dependent work is serial, review blocks on Critical and High, QA covers UX and SEO', () => {
+  const skill = text(skillDir, 'SKILL.md');
+  assert.match(skill, /neither worker needs the other's output/);
+  assert.match(skill, /no implementer reviews its own work/);
+  assert.match(skill, /Critical and High must be fixed before QA; while one is unresolved, `Phase: BLOCKED`/);
+  assert.match(skill, /AC-UX-n and AC-SEO-n/);
+  assert.match(skill, /NOT APPLICABLE/);
+  assert.match(skill, /A defect goes back to the owning agent; after the fix, rerun the relevant tests and reviews/);
+  for (const word of ['all nine agents', 'research findings with their sources', 'UI/UX and SEO acceptance results', 'Git branch and commit', 'recommended next steps']) assert.ok(skill.includes(word), word);
+});
+
+test('one severity scale (Critical, High, Medium, Low) across the skill, roles, and checklists', () => {
+  for (const file of [['SKILL.md'], ['references', 'agent-roles.md'], ['references', 'security-checklist.md'], ['references', 'audit-checklist.md']]) {
+    const body = text(skillDir, ...file);
+    assert.doesNotMatch(body, /\bMajor\b|\bMinor\b|\bInformational\b/, `${file.join('/')} still uses the old scale`);
+  }
+  for (const f of ['security-checklist.md', 'audit-checklist.md']) {
+    const body = text(skillDir, 'references', f);
+    for (const level of ['Critical', 'High', 'Medium', 'Low']) assert.match(body, new RegExp(`\\*\\*${level}[:*]`), `${f} defines ${level}`);
   }
 });
 

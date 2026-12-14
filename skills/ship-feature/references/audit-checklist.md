@@ -28,11 +28,11 @@ All fields are required: ID; severity; rank (1 is fix first); file and location;
 ## Severity
 
 - **Critical**: data loss or corruption, or an outage that normal use can reach.
-- **Major**: wrong results, or a failure that normal growth will trigger.
-- **Minor**: slow or fragile code that works today.
-- **Informational**: cleanup candidates.
+- **High**: wrong results, or a failure that normal growth will trigger.
+- **Medium**: slow or fragile code that works today.
+- **Low**: cleanup candidates.
 
 ## What happens to a finding
 
-- Caused or made worse by this change (in the diff, or newly reachable because of it): Critical and Major are fixed before QA, like any other finding.
+- Caused or made worse by this change (in the diff, or newly reachable because of it): Critical and High are fixed before QA, like any other finding.
 - Already there and not touched by this change: record it in the contract as `pre-existing`, do not fix it inside this feature, and list it in the final report. For a Critical one, say so prominently and ask the user whether to open a separate task.

@@ -53,8 +53,8 @@ Review rules:
 ## Severity guide for security findings
 
 - **Critical:** exploitable without authentication, exposes secrets or personal data, or allows arbitrary code or query execution.
-- **Major:** exploitable with a normal account: broken authorization, injection that needs a login, missing validation on a trust boundary, sensitive data in logs.
-- **Minor:** hardening gap with no direct exploit path.
-- **Informational:** note or recommendation.
+- **High:** exploitable with a normal account: broken authorization, injection that needs a login, missing validation on a trust boundary, sensitive data in logs.
+- **Medium:** hardening gap with no direct exploit path.
+- **Low:** note or recommendation.
 
-Critical and Major security findings follow the normal remediation policy: fixed by the owning agent before QA, then re-reviewed.
+Critical and High security findings follow the normal remediation policy: fixed by the owning agent before QA, then re-reviewed.

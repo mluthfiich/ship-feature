@@ -92,6 +92,24 @@ test('package.json: bin target and shipped files exist, installer can find its s
   assert.match(pkg.engines.node, />=18/);
 });
 
+test('every description, the installer help, and the README agree on nine agents', () => {
+  const claudeMarket = json('.claude-plugin', 'marketplace.json');
+  const texts = {
+    'package.json': pkg.description,
+    '.claude-plugin/plugin.json': claudePlugin.description,
+    '.claude-plugin/marketplace.json': claudeMarket.plugins[0].description,
+    '.antigravity-plugin/plugin.json': json('.antigravity-plugin', 'plugin.json').description,
+    'scripts/install.js': read('scripts', 'install.js'),
+    'README.md': read('README.md'),
+  };
+  for (const [where, body] of Object.entries(texts)) {
+    assert.match(body, /\bnine\b/i, `${where} says nine agents`);
+    assert.doesNotMatch(body, /\b(six|seven|eight) (native |specialist )?(sub-)?agents\b/i, `${where} still names an old agent count`);
+  }
+  const readme = read('README.md');
+  for (const a of AGENTS) assert.ok(readme.includes(`\`${a.name}\``), `README lists ${a.name}`);
+});
+
 test('CI runs the tests on pushes to main and on pull requests across OSes and Node versions', () => {
   const ci = read('.github', 'workflows', 'ci.yml');
   assert.match(ci, /push:\s*\n\s*branches: \[main\]/);

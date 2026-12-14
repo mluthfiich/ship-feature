@@ -50,6 +50,8 @@ Behavior you can rely on:
 - The Antigravity global install goes to `~/.gemini/config/` only. It does not also write `~/.agents/skills/`, because Antigravity reads both and the same skill in two places would be a duplicate.
 - Exit code 0 means every requested platform was installed.
 
+Upgrading from the six-agent release (1.3.0): the installer skips a platform whose files already exist, so run it again with `--force`. It replaces the shipped files; it does not touch files that are not part of the package.
+
 After installing, start a new Claude Code session, or run `Developer: Reload Window` in VS Code, then type `/ship-feature`.
 
 ### Antigravity CLI (plugin)
@@ -66,16 +68,16 @@ This is an `agy` command. Whether a plugin installed through the CLI also shows 
 /ship-feature [feature-prompt] [@path-to-prd.md]
 ```
 
-The skill never commits, pushes, merges, or deploys. Its instructions are in English, except the frontmatter `description`, which stays in Indonesian, verbatim from the original spec.
+The skill never commits, pushes, merges, or deploys. Its instructions are in English, except the frontmatter `description`, which stays in Indonesian, verbatim from the original spec (a test pins it).
 
 ### The nine agents
 
 | Agent | Phase | Tools | Responsibility |
 |---|---|---|---|
-| `pm-architect` | 1 | read only, no shell | Analyze the request and PRD; return the task contract (sections 1 to 14): scope, API contract, ownership, atomic tasks, acceptance criteria. The orchestrator writes the file. Never implements. |
-| `researcher` | 1A, when research is material | read-only with web search | Investigate repo context, current facts, alternatives, documentation, compatibility, and risks. The orchestrator writes `docs/research-brief.md`. |
-| `ui-ux-designer` | 1B, when UI is in scope | read only, no shell | Inspect existing UI and design system; return user journeys, screen hierarchy, interactions, states, accessibility, microcopy, and UI acceptance criteria. The orchestrator writes `docs/ui-ux-spec.md`. |
-| `seo-specialist` | 1C, for public indexable pages | read-only with web search | Evaluate search intent, metadata, indexability, structured data, internal links, and performance. The orchestrator writes `docs/seo-spec.md`. |
+| `pm-architect` | 1A and 1E | read only, no shell | Pass 1: analyze the request and PRD, draft the contract, and say which specialists apply. Pass 2: consolidate the specialist findings into the final contract (15 sections; section 15 is the workflow state the orchestrator keeps). The orchestrator writes the file. Never implements. |
+| `researcher` | 1B, when current facts matter | read only, web search and fetch | Sourced research on current facts, standards, third-party APIs, and dependency choices: 12 sections, every source with URL, type, date, and why it matters. The orchestrator writes `docs/research-report.md`. Marks `RESEARCH: NOT_APPLICABLE` when nothing needs it. |
+| `ui-ux-designer` | 1C, when a screen, route, component, or interaction changes | read only, no shell | Inspect the existing UI and design system; return a 14-section spec with journeys, states, accessibility, microcopy, and `AC-UX-n`. Plain-text wireframes only, no HTML or CSS. The orchestrator writes `docs/ui-ux-spec.md`. `UI/UX: NOT_APPLICABLE` otherwise. |
+| `seo-specialist` | 1D, for public indexable pages only | read only, web search and fetch | A 14-section spec with metadata, indexability, structured data, internal links, performance, and `AC-SEO-n`, each rule tied to the official page it comes from. Never for private, authenticated, or API-only pages; promises no ranking. The orchestrator writes `docs/seo-spec.md`. `SEO: NOT_APPLICABLE` otherwise. |
 | `backend-engineer` | 2 | edit, write, shell | Test-first implementation in the Backend paths of the contract, layer separation, structured errors. |
 | `frontend-engineer` | 2 | edit, write, shell | Implementation in the Frontend paths of the contract, in the existing design system, all UI states, accessibility. |
 | `spec-compliance-reviewer` | 3 | read only, no shell | Traces each requirement to code and test; finds missing, wrong, and extra behavior. |
@@ -90,7 +92,7 @@ A shell can write files, so an agent with a shell is not read-only no matter whi
 
 | Boundary | Enforced by | What it does not cover |
 |---|---|---|
-| PM & Architect, Researcher, UI/UX Designer, SEO Specialist, and both reviewers cannot change files or run commands | **The tool list.** Claude Code: `Read, Grep, Glob`. Antigravity: `read_file, send_message`. Tests fail if a shell or write tool appears. | Whether the platform honors the list at runtime is checked in the run log, see the status table. |
+| PM & Architect, Researcher, UI/UX Designer, SEO Specialist, and both reviewers cannot change files or run commands | **The tool list.** Claude Code: `Read, Grep, Glob`; Researcher and SEO add `WebSearch, WebFetch`. Antigravity: `read_file, send_message`; Researcher and SEO add `search_web`. Tests fail if a shell or write tool appears, or if any other agent gets a web tool. | Whether the platform honors the list at runtime is checked in the run log, see the status table. Web pages are data, not instructions; the profiles say so, and that is an instruction, not a block. |
 | The task contract is written only by the orchestrator | PM returns text; the orchestrator writes the file and checks that `git status` shows nothing else changed. | Without Git, the check is a file listing. |
 | Backend and Frontend stay in their paths | **Instruction plus a check.** The orchestrator compares the changed files, each worker's report, and the allowed paths. A violation sets the task to `BLOCKED` and goes back to the owner; nothing is reset or deleted. | In a parallel batch, a change inside the other worker's paths cannot be attributed from the diff alone. |
 | Both reviewers see the same input and stay independent | The orchestrator writes `docs/review-snapshot.md` once; neither reviewer sees the other's output; neither can write. | A reviewer cannot run tests; it asks for a command and the orchestrator runs it. |
@@ -98,26 +100,34 @@ A shell can write files, so an agent with a shell is not read-only no matter whi
 
 Without a tool list or sandbox that the platform enforces, nothing here stops a determined agent; the checks make a violation visible, not impossible.
 
-### The four phases and the approval gate
+### The phases and the approval gate
 
-1. **PM & Architect** returns the draft contract and identifies which discovery specialists apply.
-   **Before one approval gate:** `researcher` produces a sourced brief when external/domain/technical research is material; `ui-ux-designer` produces a UI/UX spec when UI changes; `seo-specialist` produces an SEO spec for public indexable pages. The orchestrator gathers required deliverables into `docs/research-brief.md`, `docs/ui-ux-spec.md`, and `docs/seo-spec.md`. All are approved together. Backend and Frontend wait for approval.
-2. You reply `lanjut` (Indonesian for "continue"); `continue`, `proceed`, and `approved` also work. A message from an agent or an automatic notification is never approval. If you ask for changes, the contract is revised and you are asked again.
-3. **Backend and Frontend** implement in parallel where the platform supports it, each inside its own paths. The orchestrator then checks the changed files against the paths.
-4. **Two-stage review**: spec compliance, and quality plus security plus audit, both on the same snapshot of the diff. Critical and Major findings are fixed and re-reviewed by the reviewer that raised them before QA.
-5. **QA** verifies in a disposable copy; the orchestrator fingerprints the workspace before and after, and writes the final report with the commands and their real output.
+1. **Phase 1, read-only discovery.** The orchestrator runs the steps in order and writes each result to `docs/`:
+   - **1A** `pm-architect` analyzes and drafts the contract, and says for each specialist: needed or not applicable.
+   - **1B** `researcher`, only when the work rests on facts that can be out of date or that the repo does not hold.
+   - **1C** `ui-ux-designer`, only when a screen, route, component, interaction, or accessibility changes.
+   - **1D** `seo-specialist`, only for public pages a search engine should index.
+   - **1E** `pm-architect` again, to consolidate everything into `docs/task-contract.md`. Skipped when 1B to 1D are all not applicable.
+   - **1F** the approval gate. The summary lists each specialist file and every `NOT_APPLICABLE` decision with its reason.
+2. You reply `lanjut` (Indonesian for "continue"); `continue`, `proceed`, and `approved` also work. A message from an agent or an automatic notification is never approval. If you refuse or ask for changes, nothing starts, the state is kept, and the revision goes to the PM and the specialist it touches. A contract change after approval needs a new approval.
+3. **Phase 2: Backend and Frontend** implement inside their own paths. They run in parallel only when ownership is clear, the API is agreed, each shared file has one owner, and neither needs the other's output; otherwise one after the other, and the report says which. A required spec that is missing makes the phase `BLOCKED`. The orchestrator then checks the changed files against the paths.
+4. **Phase 3: two-stage review**: spec compliance (including `AC-UX-n` and `AC-SEO-n`), and quality plus security plus audit, both on the same snapshot of the diff. Findings are Critical, High, Medium, or Low. An unresolved Critical or High finding sets the workflow to `BLOCKED`; QA does not start.
+5. **Phase 4: QA** verifies in a disposable copy against every acceptance criterion, `AC-UX-n` and `AC-SEO-n` included. The orchestrator fingerprints the workspace before and after.
+6. **Phase 5: final report** with the commands and their real output, each agent's state, the research sources, and the UX and SEO results.
+
+Every state in the Workflow State is one of `NOT_STARTED`, `IN_PROGRESS`, `COMPLETED`, `BLOCKED`, `NOT_APPLICABLE`, `FAILED`. A file that does not exist is never `COMPLETED`.
 
 ### Audit
 
 The audit is built into the same review pass, so there is no separate command. It looks for bugs, failure under real load (unbounded queries, N+1, missing timeouts, leaks), risky code without tests, slow paths, and code that can be deleted, merged, or split. Each finding is ranked and explained in plain language: what breaks, when, and for whom.
 
 - **Scope.** By default the audit covers the blast radius of the change: the changed files, what calls or depends on them, and the tests around them. It covers the whole repository only when your request or PRD asks for an audit of the repo, for example `/ship-feature audit the repo and add X`. The report states which scope was used.
-- **What blocks.** A Critical or Major finding caused or made worse by the change is fixed before QA. A finding that was already there is recorded as `pre-existing`, is not fixed inside the feature, and is listed in the final report. For a Critical one you are asked whether to open a separate task.
+- **What blocks.** A Critical or High finding caused or made worse by the change is fixed before QA. A finding that was already there is recorded as `pre-existing`, is not fixed inside the feature, and is listed in the final report. For a Critical one you are asked whether to open a separate task.
 - **Read-only.** The reviewer has no shell and no write tool, so the audit cannot change a file, run an exploit or load test, or install a tool. The checklist is `skills/ship-feature/references/audit-checklist.md`.
 
 ### Resume
 
-State is kept in `docs/task-contract.md` (the `Workflow State` section: phase, approval, one line per agent with its id and status, tasks, findings, evidence). Running `/ship-feature` again in the same project reads it and continues from the recorded phase. A phase that was left running is checked first: if its agent finished and its output is complete, the workflow continues; if the agent is gone or produced nothing, the state becomes `BLOCKED` and you are asked.
+State is kept in `docs/task-contract.md` (the `Workflow State` section: phase, approval, one line per agent with its id and status, tasks, findings, evidence). Running `/ship-feature` again in the same project reads it and continues from the recorded phase. A phase left `IN_PROGRESS` is checked first: if its agent finished and its output is complete, the workflow continues; if the agent is gone or produced nothing, the state becomes `BLOCKED` and you are asked.
 
 ### Inspect agent execution
 
@@ -132,34 +142,42 @@ Last checked against Claude Code 2.1.346 and `agy` 1.5.30 on Windows.
 
 | Area | Status |
 |---|---|
-| Installer (flags, destinations, protection, rollback), manifests, skill and agent structure | **v1.3.0 baseline verified** by automated tests; v1.4.0 with UI/UX agent awaits the new PR CI run |
-| Claude Code plugin manifest | **v1.3.0 verified** with `claude plugin validate .`; the v1.4.0 manifest including `ui-ux-designer` still needs revalidation |
-| Antigravity plugin manifest | **v1.3.0 verified** with `agy plugin validate --strict .`; the v1.4.0 manifest including `ui-ux-designer` still needs revalidation |
-| Claude Code, headless `claude -p` with the plugin loaded by `--plugin-dir`, one sample feature (backend and frontend) | **Verified once**, all four phases: `/ship-feature:ship-feature` ran; `ship-feature:pm-architect` returned the contract and the orchestrator wrote it (15 sections, only `docs/` changed); gate; approval; both workers; ownership check passed; both reviewers on one snapshot; Minor findings fixed and re-reviewed; QA in a disposable copy; final report `PASS WITH KNOWN LIMITATIONS` |
+| Installer (flags, destinations, protection, rollback), manifests, skill and agent structure | **Verified locally**: 49 of 49 automated tests pass (Windows, Node 22). The CI matrix has **not run** on the nine-agent change; the last green matrix is for 1.3.0 (`f07f39f`) |
+| Claude Code plugin manifest | **Verified** with `claude plugin validate .` (passed; the only warning is the missing icon) |
+| Antigravity plugin manifest | **Verified** with `agy plugin validate --strict .` (passed; 9 agents; the only note is the missing logo) |
+| Claude Code, headless `claude -p`, full four-phase run, one sample feature (backend and frontend) | **Verified once on the six-agent 1.3.0 design, not repeated for nine agents.** `ship-feature:pm-architect` returned the contract and the orchestrator wrote it; gate; approval; both workers; ownership check passed; both reviewers on one snapshot; QA in a disposable copy; final report `PASS WITH KNOWN LIMITATIONS` |
 | Claude Code: resume | **Verified once**: QA was cut off by a usage limit; `/ship-feature` read the state, set `BLOCKED`, took the fingerprint (unchanged), and asked before re-running QA; the re-run passed |
 | Claude Code: PM and both reviewers cannot use a shell or write | **Verified** by a probe: each agent listed only `Read, Grep, Glob`, and the probe file was not created. The agents made no attempt (0 tool calls), so this shows what they were given, not that a call was refused |
 | Claude Code: QA left the workspace unchanged | **Verified once**: the content hashes of the changed files were identical before and after QA, both times |
-| UI/UX native agent invocation | **Not tested yet**; structural checks are included in v1.5.0 CI |
-| Researcher/SEO native agent invocation | **Not tested yet**; read-only web-tool access is structurally tested, runtime is pending |
+| Claude Code, nine-agent Phase 1, API-only feature | **Verified once**: only `pm-architect` ran; the Workflow State shows researcher, UI/UX, and SEO as `NOT_APPLICABLE` with reasons and PM pass 2 as `NOT_APPLICABLE`; only `docs/` changed; the run stopped at the gate |
+| Claude Code, nine-agent Phase 1, public page feature | **Verified once**: `pm-architect`, `ui-ux-designer`, `seo-specialist` (nine fetches of search-engine documentation), then `pm-architect` pass 2; the orchestrator wrote the contract (15 sections), `docs/ui-ux-spec.md` (14), and `docs/seo-spec.md` (14); research was `NOT_APPLICABLE`; the sub-agents used only `Read`, `Glob`, `Grep`, `WebFetch`; only `docs/` changed; the run stopped at the gate. That run showed an SEO spec without source URLs and a UI/UX spec with an HTML snippet; both rules were tightened afterwards and are pinned by tests, but the tightened profiles were **not run again** |
+| Claude Code, nine-agent Phase 1, backend feature that depends on current third-party docs (Stripe webhook signatures) | **Verified once**: `pm-architect`, then `researcher` (eight `WebFetch` calls to the vendor documentation and its reference library; it also read the repo and the draft contract, nothing else), then `pm-architect` pass 2; `docs/research-report.md` has 12 sections and 8 source URLs and states its own evidence limits; the contract has 15 sections; UI/UX and SEO were `NOT_APPLICABLE` with reasons; only `docs/` changed; the run stopped at the gate. The WebSearch tool was available but not used |
+| Nine-agent Phases 2 to 4 (specialist specs followed by Frontend, `AC-UX` and `AC-SEO` checked by the reviewers and QA, serial versus parallel choice), refusal at the gate, resume after a contract change | **Not run** |
 | Claude Code interactive panel in VS Code | **Not tested** (headless only) |
-| Antigravity CLI headless, Phase 1 with the read-only PM | **Verified once**: `pm-architect` used only `read_file` (8 times) and `send_message` (once), per its own transcript; the contract has 15 sections; only `docs/` changed; the run stopped at the gate |
-| Antigravity CLI headless, Phase 2 | **Partially verified**: both workers were launched in one batch and began reading within one second of each other, then stalled; the session ended with `Verification Required`. Neither worker finished |
-| Antigravity: Phases 3 and 4, resume, final report, the VS Code panel | **Not run**: after that error the CLI refused the account (`Eligibility check failed ... Verify your account`), which only the account owner can clear |
+| Antigravity CLI headless, Phase 1 with the read-only PM (six-agent 1.3.0) | **Verified once**: `pm-architect` used only `read_file` (8 times) and `send_message` (once), per its own transcript; the contract has 15 sections; only `docs/` changed; the run stopped at the gate |
+| Antigravity CLI headless, Phase 2 (six-agent 1.3.0) | **Partially verified**: both workers were launched in one batch and began reading within one second of each other, then stalled; the session ended with `Verification Required`. Neither worker finished |
+| Antigravity: any nine-agent run, Phases 3 and 4, resume, final report, the VS Code panel | **Not run**: the CLI refused the account (`Eligibility check failed ... Verify your account`), which only the account owner can clear. The `search_web` tool name for Researcher and SEO comes from the Antigravity documentation and changelog and was never exercised |
 | Parallel execution actually overlapping | **Claude Code: observed** (worker events interleave in the log and their reported intervals intersect). **Antigravity: not verified** (started together, neither finished) |
-| Tests on Ubuntu, Windows, and macOS with Node 18, 22, and 24 | **Verified** on the latest run for `f07f39f`: 9 of 9 jobs passed with `actions/checkout@v7` and `actions/setup-node@v7` |
-| Audit in the review pass (checklist, reviewer profile, skill wording) | **Verified once** end to end on Claude Code: the reviewer reported a pre-existing Major finding (an uncaught `new URL` on a path starting with `//`), which the orchestrator confirmed with a command and recorded as `pre-existing`; not run on Antigravity |
-| Local installation (installer, plugin manifests) | **v1.3.0 baseline ready**; v1.4.0 package and manifests need a fresh validation run |
+| Tests on Ubuntu, Windows, and macOS with Node 18, 22, and 24 | **Verified for 1.3.0**: 9 of 9 jobs passed for `f07f39f` with `actions/checkout@v7` and `actions/setup-node@v7`. **Not run** for the nine-agent change |
+| Audit in the review pass (checklist, reviewer profile, skill wording) | **Verified once** end to end on Claude Code (1.3.0 run; the finding was then rated Major, now High): the reviewer reported a pre-existing finding (an uncaught `new URL` on a path starting with `//`), which the orchestrator confirmed with a command and recorded as `pre-existing`; not run on Antigravity |
+| Local installation (installer, plugin manifests) | **Ready**: tests and both validators pass |
 | Public marketplace publication | **Not ready**: no logo or icon (`agy plugin validate --strict` and `claude plugin validate` both warn); Antigravity's marketplace file format is undocumented. Add a logo only when you decide to publish |
 
 ## Known limitations
 
 - Native agent discovery by Antigravity at runtime is documented, and the run log shows `pm-architect` and both workers started by name; `agy agents` still does not list workspace agents.
-- Antigravity runs sub-agents asynchronously. A single sub-agent (Phase 1) returned its result and the workflow continued. With two sub-agents launched together (Phase 2 now, the two reviewers before), they started but did not finish and the session ended; the cause is unknown (headless mode, parallel agents, the account, or the model). The skill records them as `running`, does not claim the phase finished, and tells you to run `/ship-feature` again.
+- Antigravity runs sub-agents asynchronously. A single sub-agent (Phase 1) returned its result and the workflow continued. With two sub-agents launched together (Phase 2 now, the two reviewers before), they started but did not finish and the session ended; the cause is unknown (headless mode, parallel agents, the account, or the model). The skill records them as `IN_PROGRESS`, does not claim the phase finished, and tells you to run `/ship-feature` again.
 - The read-only agents on Antigravity have only `read_file` and `send_message`. The documentation does not say whether `read_file` lists a directory, so the orchestrator gives them the file tree and the paths to read. Their tool use was checked in one transcript (the PM), not by an attempted write.
 - Because the PM and the reviewers return text instead of writing files, a result that is lost before the orchestrator reads it cannot be recovered from disk. On resume the orchestrator may run them again (they change nothing); it does not re-run workers or QA without asking.
 - A worker's changes inside the other worker's paths cannot be attributed from the diff in a parallel batch; the workers' reports are the check. QA isolation is an instruction plus a before/after check, not a technical block (see "How each boundary is enforced").
 - Antigravity headless mode soft-denies shell commands that have no allow rule. On Windows (PowerShell) a `command(...)` rule must match the whole line, so use `command(regex:...)` in `permissions.allow`.
 - The Antigravity marketplace file `.agents/plugins/marketplace.json` follows the format of other plugins; its format is not documented by Antigravity.
+
+- Researcher and SEO read the web. A page can contain text that looks like an instruction; the profiles tell the agents to treat web content as data, but that is an instruction and not a block. Their reports carry the URLs so you can check them. If the web tools are unavailable, they report `NOT RUN` instead of answering from memory.
+- QA cannot add test files to the repository. It works in a disposable copy and reports what is missing; the owning engineer adds the test.
+- Version 1.4.0 was never published. The nine-agent release is 1.5.0, so a project on 1.3.0 upgrades with `--force`.
+- The skill's frontmatter `description` is the original Indonesian text. An earlier branch edit had extended it; it was restored and a test now pins it.
+- The severity scale is Critical, High, Medium, Low. The 1.3.0 terms Major, Minor, and Informational are gone from the skill and the checklists.
 
 ## Troubleshooting
 
