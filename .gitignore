@@ -1,0 +1,4 @@
+node_modules/
+docs/task-contract.md
+.claude/skills/
+.agents/skills/

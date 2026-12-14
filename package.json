@@ -1,0 +1,25 @@
+{
+  "name": "ship-feature",
+  "version": "1.0.0",
+  "description": "Skill /ship-feature untuk Claude Code dan Antigravity: orkestrasi PRD ke implementasi, review, dan QA dengan sub-agent.",
+  "bin": {
+    "ship-feature": "bin/install.js"
+  },
+  "files": [
+    "bin",
+    "skills/ship-feature"
+  ],
+  "license": "MIT",
+  "scripts": {
+    "test": "node --test"
+  },
+  "engines": {
+    "node": ">=18"
+  },
+  "keywords": [
+    "claude-code",
+    "antigravity",
+    "agent-skill",
+    "ship-feature"
+  ]
+}

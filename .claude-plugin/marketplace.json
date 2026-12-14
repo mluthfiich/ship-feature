@@ -1,0 +1,15 @@
+{
+  "name": "ship-feature",
+  "description": "Marketplace untuk skill ship-feature",
+  "owner": {
+    "name": "mluthfiich"
+  },
+  "plugins": [
+    {
+      "name": "ship-feature",
+      "description": "Orkestrasi fitur dari PRD ke implementasi, review dua tahap, dan QA dengan sub-agent dan approval manusia",
+      "version": "1.0.0",
+      "source": "./"
+    }
+  ]
+}

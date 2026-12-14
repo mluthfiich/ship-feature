@@ -1,0 +1,8 @@
+{
+  "name": "ship-feature",
+  "displayName": "Ship Feature",
+  "version": "1.0.0",
+  "description": "Orkestrasi fitur dari PRD ke implementasi, review dua tahap, dan QA dengan sub-agent dan approval manusia",
+  "category": "Developer Tools",
+  "keywords": ["skills", "workflow", "tdd", "review", "qa"]
+}
