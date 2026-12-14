@@ -1,38 +1,38 @@
 # Unslop Checklist
 
-Dipakai oleh agent implementasi sebelum melapor selesai, dan oleh `quality-unslop-reviewer`.
+Used by implementation agents before they report done, and by `quality-unslop-reviewer`.
 
 ## Anti-Slop Code
 
-- [ ] Hapus komentar yang hanya mengulang kode.
-- [ ] Hapus wrapper satu baris tanpa nilai nyata.
-- [ ] Hapus `console.log`, print, dan debug residue.
-- [ ] Tanpa `any`.
-- [ ] Tanpa type assertion paksa tanpa bukti/justifikasi kuat.
-- [ ] Hapus dead code, unused import, variabel tak terpakai, TODO/placeholder palsu.
-- [ ] Tanpa abstraksi spekulatif, konfigurasi berlebihan, atau dependency tak perlu.
-- [ ] Tanpa duplikasi business logic.
-- [ ] Penamaan konsisten dengan repository.
+- [ ] Remove comments that only repeat the code.
+- [ ] Remove one-line wrappers that add no real value.
+- [ ] Remove `console.log`, prints, and debug residue.
+- [ ] No `any`.
+- [ ] No forced type assertions without strong proof or justification.
+- [ ] Remove dead code, unused imports, unused variables, fake TODOs/placeholders.
+- [ ] No speculative abstractions, excessive configuration, or unneeded dependencies.
+- [ ] No duplicated business logic.
+- [ ] Naming is consistent with the repository.
 
 ## Anti-Slop UI
 
-- [ ] Tidak ada tumpukan kartu seragam tanpa alasan informasi/UX.
-- [ ] Tidak ada shadow berlebihan, glow, glassmorphism, atau animasi tanpa fungsi.
-- [ ] Tidak ada gradien neon tanpa konteks brand atau fungsi.
-- [ ] Tidak ada emoji pada judul antarmuka.
-- [ ] Ikuti design system: warna, typography, spacing, radius, komponen. Tanpa token, warna, atau brand karangan.
-- [ ] Pakai komponen proyek yang sudah ada sebelum membuat yang baru.
-- [ ] Hierarki visual mengikuti kepentingan informasi dan aksi.
-- [ ] Layout responsif sesuai target aplikasi.
-- [ ] Loading, empty, error, success, disabled ditangani bila relevan.
-- [ ] Fokus keyboard, label, dan aksesibilitas dasar terjaga.
-- [ ] Tanpa elemen dekoratif yang tak menambah fungsi atau identitas.
-- [ ] Tanpa lorem ipsum, data palsu, atau tombol tanpa aksi di jalur produksi.
+- [ ] No stack of uniform cards without an information/UX reason.
+- [ ] No excessive shadows, glow, glassmorphism, or animation without a function.
+- [ ] No neon gradients without brand or functional context.
+- [ ] No emoji in interface headings.
+- [ ] Follow the design system: color, typography, spacing, radius, components. No invented tokens, colors, or brands.
+- [ ] Use existing project components before creating new ones.
+- [ ] Visual hierarchy follows the importance of information and actions.
+- [ ] The layout is responsive for the target application.
+- [ ] Loading, empty, error, success, and disabled states are handled where relevant.
+- [ ] Keyboard focus, labels, and basic accessibility are intact.
+- [ ] No decorative elements that add no function or identity.
+- [ ] No lorem ipsum, fake data, or buttons without an action on production paths.
 
 ## Anti-Slop Microcopy
 
-- [ ] Label tombol singkat, spesifik, berorientasi aksi.
-- [ ] Pesan validasi menyebut field dan cara memperbaikinya.
-- [ ] Empty state menjelaskan kondisi dan langkah berikutnya bila relevan.
-- [ ] Tanpa kalimat panjang, generik, berlebihan, atau berulang.
-- [ ] Bahasa dan istilah konsisten dengan produk.
+- [ ] Button labels are short, specific, and action-oriented.
+- [ ] Validation messages name the field and how to fix it.
+- [ ] Empty states explain the situation and the next step where relevant.
+- [ ] No long, generic, exaggerated, or repetitive sentences.
+- [ ] Language and terminology are consistent with the product.
