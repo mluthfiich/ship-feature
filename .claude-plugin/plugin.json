@@ -1,7 +1,7 @@
 {
   "name": "ship-feature",
-  "version": "1.3.0",
-  "description": "Feature orchestration from PRD to implementation, two-stage review (spec, quality, security, audit), and QA, with six specialist sub-agents and a human approval gate.",
+  "version": "1.4.0",
+  "description": "Feature orchestration from PRD to implementation, UI/UX design handoff, two-stage review (spec, quality, security, audit), and QA, with seven specialist sub-agents and a human approval gate.",
   "author": {
     "name": "mluthfiich",
     "url": "https://github.com/mluthfiich"
@@ -9,13 +9,22 @@
   "homepage": "https://github.com/mluthfiich/ship-feature",
   "repository": "https://github.com/mluthfiich/ship-feature",
   "license": "MIT",
-  "keywords": ["skills", "subagents", "workflow", "tdd", "review", "security", "qa"],
+  "keywords": [
+    "skills",
+    "subagents",
+    "workflow",
+    "tdd",
+    "review",
+    "security",
+    "qa"
+  ],
   "agents": [
     "./agents-claude/pm-architect.md",
     "./agents-claude/backend-engineer.md",
     "./agents-claude/frontend-engineer.md",
     "./agents-claude/spec-compliance-reviewer.md",
     "./agents-claude/quality-unslop-reviewer.md",
-    "./agents-claude/qa-engineer.md"
+    "./agents-claude/qa-engineer.md",
+    "./agents-claude/ui-ux-designer.md"
   ]
 }

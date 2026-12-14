@@ -1,6 +1,6 @@
 # ship-feature
 
-The `/ship-feature` skill for Claude Code and Antigravity (VS Code). One command orchestrates a feature from PRD to verification with six specialist sub-agents: PM & Architect, Backend, Frontend, two reviewers (spec compliance, plus code and security review in one pass), and QA, with a human approval gate before any implementation.
+The `/ship-feature` skill for Claude Code and Antigravity (VS Code). One command orchestrates a feature from PRD to verification with seven specialist sub-agents: PM & Architect, Backend, Frontend, two reviewers (spec compliance, plus code and security review in one pass), and QA, with a human approval gate before any implementation.
 
 ![ship-feature workflow: Plan, Approve, Build, Review, Verify, Report](assets/ship-feature-flow.svg)
 
@@ -68,18 +68,19 @@ This is an `agy` command. Whether a plugin installed through the CLI also shows 
 
 The skill never commits, pushes, merges, or deploys. Its instructions are in English, except the frontmatter `description`, which stays in Indonesian, verbatim from the original spec.
 
-### The six agents
+### The seven agents
 
 | Agent | Phase | Tools | Responsibility |
 |---|---|---|---|
 | `pm-architect` | 1 | read only, no shell | Analyze the request and PRD; return the task contract (sections 1 to 14): scope, API contract, ownership, atomic tasks, acceptance criteria. The orchestrator writes the file. Never implements. |
+| `ui-ux-designer` | 1B, before approval when UI is in scope | read only, no shell | Inspect existing UI and design system; return user journeys, screen hierarchy, interactions, states, accessibility, microcopy, and UI acceptance criteria. The orchestrator writes `docs/ui-ux-spec.md`; never implements code. |
 | `backend-engineer` | 2 | edit, write, shell | Test-first implementation in the Backend paths of the contract, layer separation, structured errors. |
 | `frontend-engineer` | 2 | edit, write, shell | Implementation in the Frontend paths of the contract, in the existing design system, all UI states, accessibility. |
 | `spec-compliance-reviewer` | 3 | read only, no shell | Traces each requirement to code and test; finds missing, wrong, and extra behavior. |
 | `quality-unslop-reviewer` | 3 | read only, no shell | Code quality (Ponytail, Unslop), security, and audit, in one pass with one findings list. |
 | `qa-engineer` | 4 | shell, no edit or write tool | Independent verification against the acceptance criteria with real commands, in a disposable copy. Reports defects; never fixes them. |
 
-The role text lives in one file, `skills/ship-feature/references/agent-roles.md`. The agent files for each platform are generated from it (`npm run build:agents`) and a test fails if they drift.
+The role text lives in one file, `skills/ship-feature/references/agent-roles.md`. The agent files for each platform are generated from it (`npm run build:agents`) and a test fails if they drift. UI/UX is a read-only design handoff; Frontend owns implementation and must follow `docs/ui-ux-spec.md` when the feature includes UI changes.
 
 ### How each boundary is enforced
 
@@ -87,7 +88,7 @@ A shell can write files, so an agent with a shell is not read-only no matter whi
 
 | Boundary | Enforced by | What it does not cover |
 |---|---|---|
-| PM & Architect and both reviewers cannot change files or run commands | **The tool list.** Claude Code: `Read, Grep, Glob`. Antigravity: `read_file, send_message`. Tests fail if a shell or write tool appears. | Whether the platform honors the list at runtime is checked in the run log, see the status table. |
+| PM & Architect, UI/UX Designer, and both reviewers cannot change files or run commands | **The tool list.** Claude Code: `Read, Grep, Glob`. Antigravity: `read_file, send_message`. Tests fail if a shell or write tool appears. | Whether the platform honors the list at runtime is checked in the run log, see the status table. |
 | The task contract is written only by the orchestrator | PM returns text; the orchestrator writes the file and checks that `git status` shows nothing else changed. | Without Git, the check is a file listing. |
 | Backend and Frontend stay in their paths | **Instruction plus a check.** The orchestrator compares the changed files, each worker's report, and the allowed paths. A violation sets the task to `BLOCKED` and goes back to the owner; nothing is reset or deleted. | In a parallel batch, a change inside the other worker's paths cannot be attributed from the diff alone. |
 | Both reviewers see the same input and stay independent | The orchestrator writes `docs/review-snapshot.md` once; neither reviewer sees the other's output; neither can write. | A reviewer cannot run tests; it asks for a command and the orchestrator runs it. |
@@ -97,7 +98,8 @@ Without a tool list or sandbox that the platform enforces, nothing here stops a 
 
 ### The four phases and the approval gate
 
-1. **PM & Architect** returns the contract, the orchestrator writes `docs/task-contract.md` and checks that it has all 15 sections and that nothing else changed, then the workflow stops at the **approval gate**. Nothing is implemented yet.
+1. **PM & Architect** returns the contract, the orchestrator writes `docs/task-contract.md` and checks all 15 sections. Nothing is implemented yet.
+   **Before the approval gate, when UI is in scope:** `ui-ux-designer` inspects the existing interface and design system, returns a 12-section UI/UX specification, and the orchestrator writes `docs/ui-ux-spec.md`. The task contract and UI/UX spec are approved together. Backend and Frontend implementation still wait for approval.
 2. You reply `lanjut` (Indonesian for "continue"); `continue`, `proceed`, and `approved` also work. A message from an agent or an automatic notification is never approval. If you ask for changes, the contract is revised and you are asked again.
 3. **Backend and Frontend** implement in parallel where the platform supports it, each inside its own paths. The orchestrator then checks the changed files against the paths.
 4. **Two-stage review**: spec compliance, and quality plus security plus audit, both on the same snapshot of the diff. Critical and Major findings are fixed and re-reviewed by the reviewer that raised them before QA.
@@ -129,18 +131,19 @@ Last checked against Claude Code 2.1.346 and `agy` 1.5.30 on Windows.
 | Area | Status |
 |---|---|
 | Installer (flags, destinations, protection, rollback), manifests, skill and agent structure | **Verified** by the automated tests (`npm test`) |
-| Claude Code plugin manifest | **Verified** with `claude plugin validate .` (passes; sees the skill and six agents) |
-| Antigravity plugin manifest | **Verified** with `agy plugin validate --strict .` (passes; sees the skill and six agents) |
+| Claude Code plugin manifest | **Verified** with `claude plugin validate .` (passes; sees the skill and seven agents) |
+| Antigravity plugin manifest | **Verified** with `agy plugin validate --strict .` (passes; sees the skill and seven agents) |
 | Claude Code, headless `claude -p` with the plugin loaded by `--plugin-dir`, one sample feature (backend and frontend) | **Verified once**, all four phases: `/ship-feature:ship-feature` ran; `ship-feature:pm-architect` returned the contract and the orchestrator wrote it (15 sections, only `docs/` changed); gate; approval; both workers; ownership check passed; both reviewers on one snapshot; Minor findings fixed and re-reviewed; QA in a disposable copy; final report `PASS WITH KNOWN LIMITATIONS` |
 | Claude Code: resume | **Verified once**: QA was cut off by a usage limit; `/ship-feature` read the state, set `BLOCKED`, took the fingerprint (unchanged), and asked before re-running QA; the re-run passed |
 | Claude Code: PM and both reviewers cannot use a shell or write | **Verified** by a probe: each agent listed only `Read, Grep, Glob`, and the probe file was not created. The agents made no attempt (0 tool calls), so this shows what they were given, not that a call was refused |
 | Claude Code: QA left the workspace unchanged | **Verified once**: the content hashes of the changed files were identical before and after QA, both times |
+| UI/UX native agent invocation | **Not tested**; its structure and tool restrictions are covered by automated tests |
 | Claude Code interactive panel in VS Code | **Not tested** (headless only) |
 | Antigravity CLI headless, Phase 1 with the read-only PM | **Verified once**: `pm-architect` used only `read_file` (8 times) and `send_message` (once), per its own transcript; the contract has 15 sections; only `docs/` changed; the run stopped at the gate |
 | Antigravity CLI headless, Phase 2 | **Partially verified**: both workers were launched in one batch and began reading within one second of each other, then stalled; the session ended with `Verification Required`. Neither worker finished |
 | Antigravity: Phases 3 and 4, resume, final report, the VS Code panel | **Not run**: after that error the CLI refused the account (`Eligibility check failed ... Verify your account`), which only the account owner can clear |
 | Parallel execution actually overlapping | **Claude Code: observed** (worker events interleave in the log and their reported intervals intersect). **Antigravity: not verified** (started together, neither finished) |
-| Tests on Ubuntu, Windows, and macOS with Node 18, 22, and 24 | **Verified** in GitHub Actions: 9 of 9 jobs passed on the last run (`482a099`, using `actions/*@v4`). The move to `@v7` (Node 24 runtime) has **not run on GitHub yet** |
+| Tests on Ubuntu, Windows, and macOS with Node 18, 22, and 24 | **Verified** on the latest run for `f07f39f`: 9 of 9 jobs passed with `actions/checkout@v7` and `actions/setup-node@v7` |
 | Audit in the review pass (checklist, reviewer profile, skill wording) | **Verified once** end to end on Claude Code: the reviewer reported a pre-existing Major finding (an uncaught `new URL` on a path starting with `//`), which the orchestrator confirmed with a command and recorded as `pre-existing`; not run on Antigravity |
 | Local installation (installer, plugin manifests) | **Ready**: tests pass and both validators pass |
 | Public marketplace publication | **Not ready**: no logo or icon (`agy plugin validate --strict` and `claude plugin validate` both warn); Antigravity's marketplace file format is undocumented. Add a logo only when you decide to publish |
@@ -171,7 +174,7 @@ Last checked against Claude Code 2.1.346 and `agy` 1.5.30 on Windows.
 ## Uninstall
 
 - Plugin in Claude Code: `/plugin uninstall ship-feature@ship-feature`. Plugin in Antigravity: `agy plugin uninstall ship-feature`.
-- Installer: delete the `ship-feature` folder from the `skills/` folder of each destination in the table above, and the six agent files `pm-architect.md`, `backend-engineer.md`, `frontend-engineer.md`, `spec-compliance-reviewer.md`, `quality-unslop-reviewer.md`, and `qa-engineer.md` from its `agents/` folder. Keep any agent file you wrote yourself.
+- Installer: delete the `ship-feature` folder from the `skills/` folder of each destination in the table above, and the seven agent files `pm-architect.md`, `backend-engineer.md`, `frontend-engineer.md`, `ui-ux-designer.md`, `spec-compliance-reviewer.md`, `quality-unslop-reviewer.md`, and `qa-engineer.md` from its `agents/` folder. Keep any agent file you wrote yourself.
 
 ## Development
 
