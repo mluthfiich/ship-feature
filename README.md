@@ -130,7 +130,7 @@ Last checked against Claude Code 2.1.346 and `agy` 1.5.30 on Windows.
 
 | Area | Status |
 |---|---|
-| Installer (flags, destinations, protection, rollback), manifests, skill and agent structure | **Verified** by the automated tests (`npm test`) |
+| Installer (flags, destinations, protection, rollback), manifests, skill and agent structure | **v1.3.0 baseline verified** by automated tests; v1.4.0 with UI/UX agent awaits the new PR CI run |
 | Claude Code plugin manifest | **v1.3.0 verified** with `claude plugin validate .`; the v1.4.0 manifest including `ui-ux-designer` still needs revalidation |
 | Antigravity plugin manifest | **v1.3.0 verified** with `agy plugin validate --strict .`; the v1.4.0 manifest including `ui-ux-designer` still needs revalidation |
 | Claude Code, headless `claude -p` with the plugin loaded by `--plugin-dir`, one sample feature (backend and frontend) | **Verified once**, all four phases: `/ship-feature:ship-feature` ran; `ship-feature:pm-architect` returned the contract and the orchestrator wrote it (15 sections, only `docs/` changed); gate; approval; both workers; ownership check passed; both reviewers on one snapshot; Minor findings fixed and re-reviewed; QA in a disposable copy; final report `PASS WITH KNOWN LIMITATIONS` |

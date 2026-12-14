@@ -22,9 +22,9 @@
     "./agents-claude/pm-architect.md",
     "./agents-claude/backend-engineer.md",
     "./agents-claude/frontend-engineer.md",
+    "./agents-claude/ui-ux-designer.md",
     "./agents-claude/spec-compliance-reviewer.md",
     "./agents-claude/quality-unslop-reviewer.md",
-    "./agents-claude/qa-engineer.md",
-    "./agents-claude/ui-ux-designer.md"
+    "./agents-claude/qa-engineer.md"
   ]
 }

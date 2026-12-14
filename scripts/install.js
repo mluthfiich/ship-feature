@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// Installs the ship-feature skill and its six native agents for Claude Code
+// Installs the ship-feature skill and its seven native agents for Claude Code
 // and/or Antigravity. Nothing outside the exact destinations is touched.
 const fs = require('node:fs');
 const os = require('node:os');
@@ -10,7 +10,7 @@ const SKILL = 'ship-feature';
 
 const HELP = `Usage: npx github:mluthfiich/ship-feature [options]
 
-Installs the ship-feature skill and its six agents. With no options it installs
+Installs the ship-feature skill and its seven agents. With no options it installs
 into the current project for both Claude Code and Antigravity.
 
 Options:

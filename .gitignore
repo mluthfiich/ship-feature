@@ -1,5 +1,6 @@
 node_modules/
 docs/task-contract.md
+docs/ui-ux-spec.md
 .claude/skills/
 .claude/agents/
 .agents/skills/
