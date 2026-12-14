@@ -142,7 +142,7 @@ Last checked against Claude Code 2.1.346 and `agy` 1.5.30 on Windows.
 
 | Area | Status |
 |---|---|
-| Installer (flags, destinations, protection, rollback), manifests, skill and agent structure | **Verified locally**: 49 of 49 automated tests pass (Windows, Node 22). The CI matrix has **not run** on the nine-agent change; the last green matrix is for 1.3.0 (`f07f39f`) |
+| Installer (flags, destinations, protection, rollback), manifests, skill and agent structure | **Verified locally**: 49 of 49 automated tests pass (Windows, Node 22). The CI matrix is green for the nine-agent change (see the CI row) |
 | Claude Code plugin manifest | **Verified** with `claude plugin validate .` (passed; the only warning is the missing icon) |
 | Antigravity plugin manifest | **Verified** with `agy plugin validate --strict .` (passed; 9 agents; the only note is the missing logo) |
 | Claude Code, headless `claude -p`, full four-phase run, one sample feature (backend and frontend) | **Verified once on the six-agent 1.3.0 design, not repeated for nine agents.** `ship-feature:pm-architect` returned the contract and the orchestrator wrote it; gate; approval; both workers; ownership check passed; both reviewers on one snapshot; QA in a disposable copy; final report `PASS WITH KNOWN LIMITATIONS` |
@@ -158,7 +158,7 @@ Last checked against Claude Code 2.1.346 and `agy` 1.5.30 on Windows.
 | Antigravity CLI headless, Phase 2 (six-agent 1.3.0) | **Partially verified**: both workers were launched in one batch and began reading within one second of each other, then stalled; the session ended with `Verification Required`. Neither worker finished |
 | Antigravity: any nine-agent run, Phases 3 and 4, resume, final report, the VS Code panel | **Not run**: the CLI refused the account (`Eligibility check failed ... Verify your account`), which only the account owner can clear. The `search_web` tool name for Researcher and SEO comes from the Antigravity documentation and changelog and was never exercised |
 | Parallel execution actually overlapping | **Claude Code: observed** (worker events interleave in the log and their reported intervals intersect). **Antigravity: not verified** (started together, neither finished) |
-| Tests on Ubuntu, Windows, and macOS with Node 18, 22, and 24 | **Verified for 1.3.0**: 9 of 9 jobs passed for `f07f39f` with `actions/checkout@v7` and `actions/setup-node@v7`. **Not run** for the nine-agent change |
+| Tests on Ubuntu, Windows, and macOS with Node 18, 22, and 24 | **Verified**: 9 of 9 jobs passed for the nine-agent change (`02ec56b`, run #13) and for 1.3.0 (`f07f39f`), with `actions/checkout@v7` and `actions/setup-node@v7` |
 | Audit in the review pass (checklist, reviewer profile, skill wording) | **Verified once** end to end on Claude Code (1.3.0 run; the finding was then rated Major, now High): the reviewer reported a pre-existing finding (an uncaught `new URL` on a path starting with `//`), which the orchestrator confirmed with a command and recorded as `pre-existing`; not run on Antigravity |
 | Local installation (installer, plugin manifests) | **Ready**: tests and both validators pass |
 | Public marketplace publication | **Not ready**: no logo or icon (`agy plugin validate --strict` and `claude plugin validate` both warn); Antigravity's marketplace file format is undocumented. Add a logo only when you decide to publish |
