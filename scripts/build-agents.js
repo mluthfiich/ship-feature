@@ -40,6 +40,14 @@ const AGENTS = [
     antigravity: { tools: ['read_file', 'edit_file', 'write_file', 'run_command', 'send_message'] },
   },
   {
+    name: 'ui-ux-designer',
+    heading: 'UI/UX designer',
+    description: "Phase 1B of /ship-feature. Principal UI/UX designer: analyzes the feature contract and existing product interface, then returns an evidence-based UX and UI specification for the orchestrator to write to docs/ui-ux-spec.md. Read-only, no shell; never implements code.",
+    claude: { tools: 'Read, Grep, Glob', disallowed: NO_SHELL_NO_WRITE },
+    antigravity: { tools: ['read_file', 'send_message'] },
+  },
+
+  {
     name: 'spec-compliance-reviewer',
     heading: 'Spec compliance reviewer',
     description: 'Phase 3 of /ship-feature, stage 1. Principal reviewer for fidelity to the request, PRD, and task contract: missing, wrong, or extra behavior, and whether each test can fail. Read-only, no shell: works from the review snapshot and files it reads; never changes code.',

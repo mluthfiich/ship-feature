@@ -26,7 +26,7 @@ function frontmatter(source) {
 }
 
 // No shell and no write tool: a shell can write files, so these are the only truly read-only roles.
-const STRICT = ['pm-architect', 'spec-compliance-reviewer', 'quality-unslop-reviewer'];
+const STRICT = ['pm-architect', 'ui-ux-designer', 'spec-compliance-reviewer', 'quality-unslop-reviewer'];
 const SHELL = ['Bash', 'PowerShell'];
 const WRITE = ['Edit', 'Write', 'NotebookEdit'];
 const CLAUDE_TOOLS = new Set(['Read', 'Grep', 'Glob', 'Edit', 'Write', 'Bash', 'PowerShell', 'NotebookEdit']);
@@ -55,7 +55,7 @@ test('every reference SKILL.md names exists, and no reference is orphaned', () =
   for (const f of onDisk) assert.ok(named.has(f), `references/${f} is never mentioned by SKILL.md`);
 });
 
-test('SKILL.md delegates to all six agents by name and keeps the four phases and the gate', () => {
+test('SKILL.md delegates to all seven agents by name and keeps the four phases and the gate', () => {
   const src = text(skillDir, 'SKILL.md');
   for (const a of AGENTS) assert.ok(src.includes(`\`${a.name}\``), `SKILL.md names ${a.name}`);
   for (const heading of ['## Phase 1', '## Human Approval Gate', '## Phase 2', '## Phase 3', '## Phase 4', '## Final report']) {
@@ -83,7 +83,7 @@ test('audit is part of the one review pass: skill, reviewer profile, and checkli
     assert.match(body, /audit-checklist\.md/, `${platformDir}: reviewer walks the audit checklist`);
     assert.match(body, /pre-existing/, `${platformDir}: reviewer marks pre-existing findings`);
   }
-  assert.strictEqual(AGENTS.length, 6, 'audit is folded into the reviewer, not a seventh agent');
+  assert.strictEqual(AGENTS.length, 7, 'UI/UX is the seventh specialist; audit remains folded into the quality reviewer');
 });
 
 test('agent-roles.md holds the shared bar and one section per agent', () => {
@@ -94,6 +94,33 @@ test('agent-roles.md holds the shared bar and one section per agent', () => {
     assert.match(sec[a.heading], /Boundary:/, `${a.name} states its boundary`);
   }
 });
+
+test('UI/UX designer is a read-only pre-approval specialist with a Frontend handoff', () => {
+  const sec = sections(text(skillDir, 'references', 'agent-roles.md'));
+  const profile = sec['UI/UX designer'];
+  assert.ok(profile, 'canonical UI/UX designer profile exists');
+  assert.match(profile, /read-only/i);
+  assert.match(profile, /no shell/i);
+  assert.match(profile, /docs\\/ui-ux-spec\\.md/);
+  assert.match(profile, /NOT_APPLICABLE/);
+  assert.match(profile, /12\\. Frontend handoff/);
+  const skill = text(skillDir, 'SKILL.md');
+  assert.match(skill, /Phase 1B: UI\\/UX Designer/);
+  assert.match(skill, /docs\\/ui-ux-spec\\.md/);
+  assert.match(skill, /No application implementation starts in this step/);
+  assert.match(skill, /implements `docs\\/ui-ux-spec\\.md` when present/);
+  for (const dir of ['agents', 'agents-claude']) {
+    const { data } = frontmatter(text(root, dir, 'ui-ux-designer.md'));
+    assert.strictEqual(data.name, 'ui-ux-designer');
+    if (dir === 'agents') {
+      assert.deepStrictEqual(data.tools, ['read_file', 'send_message']);
+      assert.strictEqual(data.subagent, 'true');
+    } else {
+      assert.deepStrictEqual(data.tools.split(',').map(s => s.trim()), ['Read', 'Grep', 'Glob']);
+    }
+  }
+});
+
 
 test('generated agent files are in sync with agent-roles.md', () => {
   for (const f of build()) {
