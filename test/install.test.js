@@ -15,6 +15,8 @@ const skillFiles = [
   'references/security-checklist.md',
   'references/agent-roles.md',
   'references/audit-checklist.md',
+  'scripts/qa-isolate.js',
+  'scripts/workflow-check.js',
 ];
 const agentFiles = AGENTS.map((a) => `${a.name}.md`);
 
@@ -240,4 +242,21 @@ test('an incomplete package is refused with a clear message and writes nothing',
   assert.match(res.stderr, /incomplete/);
   assert.match(res.stderr, /SKILL\.md/);
   assert.deepStrictEqual(fs.readdirSync(s.cwd), []);
+});
+
+test('refuses to write through a symlinked platform directory escaping the project', () => {
+  const s = sandbox();
+  const outside = path.join(s.root, 'outside');
+  fs.mkdirSync(outside, { recursive: true });
+  fs.mkdirSync(path.join(s.cwd, '.claude'), { recursive: true });
+  const linkedAgents = path.join(s.cwd, '.claude', 'agents');
+  try {
+    fs.symlinkSync(outside, linkedAgents, process.platform === 'win32' ? 'junction' : 'dir');
+  } catch {
+    return; // Skip if host disallows creating directory symlinks/junctions
+  }
+  const res = s.run('--claude', '--force');
+  assert.strictEqual(res.status, 1);
+  assert.match(res.stderr, /symlinked directory/i);
+  assert.deepStrictEqual(fs.readdirSync(outside), [], 'nothing was written outside the project');
 });

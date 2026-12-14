@@ -1,7 +1,7 @@
 {
   "name": "ship-feature",
-  "version": "1.5.0",
-  "description": "The /ship-feature skill and nine native agents for Claude Code and Antigravity: research, UI/UX, SEO, implementation, two-stage review, and QA with one human approval gate.",
+  "version": "1.5.1",
+  "description": "The /ship-feature skill and nine native agents for Claude Code and Antigravity: PM & Architect, Researcher, UI/UX Designer, SEO Specialist, Backend, Frontend, Spec Reviewer, Quality/Security/Audit Reviewer, and QA with one human approval gate.",
   "bin": {
     "ship-feature": "scripts/install.js"
   },

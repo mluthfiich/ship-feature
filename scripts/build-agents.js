@@ -15,6 +15,8 @@ const NOTE = '<!-- Generated from skills/ship-feature/references/agent-roles.md 
 // PM and both reviewers get no shell and no write tool: that is the only way to
 // make them read-only, because a shell can write files. QA needs a shell to run
 // tests, so it only loses the edit/write tools and works in a disposable copy.
+// Antigravity otherwise inherits the user's MCP servers even when `tools` is
+// narrow, so every read-only role and QA sets `inheritMcp: false`.
 const NO_WRITE = 'Write, Edit, NotebookEdit';
 const NO_SHELL_NO_WRITE = 'Bash, PowerShell, Write, Edit, NotebookEdit';
 const AGENTS = [
@@ -23,28 +25,28 @@ const AGENTS = [
     heading: 'PM & Architect',
     description: 'Phases 1A and 1E of /ship-feature. Principal PM and Architect: analyzes the request and PRD, then consolidates the specialist reports into the task contract (scope, API contract, ownership, atomic tasks, acceptance criteria). Read-only, no shell: returns the contract to the orchestrator, which writes it. Never implements.',
     claude: { tools: 'Read, Grep, Glob', disallowed: NO_SHELL_NO_WRITE },
-    antigravity: { tools: ['read_file', 'send_message'] },
+    antigravity: { tools: ['read_file', 'send_message'], inheritMcp: false },
   },
   {
     name: 'researcher',
     heading: 'Researcher',
-    description: 'Phase 1B of /ship-feature, when research is material. Principal product and technical researcher: investigates repository context, current facts, alternatives, official documentation, compatibility, and risks, and returns a sourced report for the orchestrator to write to docs/research-report.md. Read-only, no shell; web search and fetch only.',
+    description: 'Phase 1B of /ship-feature, when research is material. Principal product and technical researcher: investigates repository context, current facts, alternatives, official documentation, compatibility, and risks, and returns a sourced report for the orchestrator to write to docs/research-report.md. Read-only, no shell; web search (and fetch where supported) only.',
     claude: { tools: 'Read, Grep, Glob, WebSearch, WebFetch', disallowed: NO_SHELL_NO_WRITE },
-    antigravity: { tools: ['read_file', 'search_web', 'send_message'] },
+    antigravity: { tools: ['read_file', 'search_web', 'send_message'], inheritMcp: false },
   },
   {
     name: 'ui-ux-designer',
     heading: 'UI/UX designer',
     description: 'Phase 1C of /ship-feature, for user-facing features. Principal UI/UX designer: analyzes the contract and the existing interface, then returns an implementation-ready UX and UI specification for the orchestrator to write to docs/ui-ux-spec.md. Read-only, no shell; never implements code.',
     claude: { tools: 'Read, Grep, Glob', disallowed: NO_SHELL_NO_WRITE },
-    antigravity: { tools: ['read_file', 'send_message'] },
+    antigravity: { tools: ['read_file', 'send_message'], inheritMcp: false },
   },
   {
     name: 'seo-specialist',
     heading: 'SEO specialist',
-    description: 'Phase 1D of /ship-feature, for public indexable pages. Principal technical SEO specialist: evaluates crawlability, indexability, metadata, structured data, rendering, and performance, and returns a measurable SEO specification for the orchestrator to write to docs/seo-spec.md. Read-only, no shell; web search and fetch only.',
+    description: 'Phase 1D of /ship-feature, for public indexable pages. Principal technical SEO specialist: evaluates crawlability, indexability, metadata, structured data, rendering, and performance, and returns a measurable SEO specification for the orchestrator to write to docs/seo-spec.md. Read-only, no shell; web search (and fetch where supported) only.',
     claude: { tools: 'Read, Grep, Glob, WebSearch, WebFetch', disallowed: NO_SHELL_NO_WRITE },
-    antigravity: { tools: ['read_file', 'search_web', 'send_message'] },
+    antigravity: { tools: ['read_file', 'search_web', 'send_message'], inheritMcp: false },
   },
   {
     name: 'backend-engineer',
@@ -65,21 +67,21 @@ const AGENTS = [
     heading: 'Spec compliance reviewer',
     description: 'Phase 3 of /ship-feature, stage 1. Principal reviewer for fidelity to the request, PRD, task contract, and the UI/UX and SEO acceptance criteria: missing, wrong, or extra behavior, and whether each test can fail. Read-only, no shell: works from the review snapshot and files it reads; never changes code.',
     claude: { tools: 'Read, Grep, Glob', disallowed: NO_SHELL_NO_WRITE },
-    antigravity: { tools: ['read_file', 'send_message'] },
+    antigravity: { tools: ['read_file', 'send_message'], inheritMcp: false },
   },
   {
     name: 'quality-unslop-reviewer',
     heading: 'Quality, security, and audit reviewer',
     description: 'Phase 3 of /ship-feature, stage 2. Principal reviewer for code quality (Ponytail, Unslop), application security, and an audit of the change\'s blast radius in one pass with one findings list. Read-only, no shell: works from the review snapshot and files it reads; never changes code or runs exploits.',
     claude: { tools: 'Read, Grep, Glob', disallowed: NO_SHELL_NO_WRITE },
-    antigravity: { tools: ['read_file', 'send_message'] },
+    antigravity: { tools: ['read_file', 'send_message'], inheritMcp: false },
   },
   {
     name: 'qa-engineer',
     heading: 'QA engineer',
     description: 'Phase 4 of /ship-feature. Independent principal QA engineer: verifies the acceptance criteria against the real build, runs tests and smoke checks, and reports PASS, FAIL, or BLOCKED with evidence. Has a shell, so it runs everything in a disposable copy of the working tree and does not edit application code.',
     claude: { tools: 'Read, Grep, Glob, Bash, PowerShell', disallowed: NO_WRITE },
-    antigravity: { tools: ['read_file', 'run_command', 'send_message'] },
+    antigravity: { tools: ['read_file', 'run_command', 'send_message'], policy: 'sandbox', inheritMcp: false },
   },
 ];
 
@@ -112,6 +114,7 @@ function antigravityFrontmatter(a) {
     'mainAgent: false',
     'model: inherit',
   ];
+  if (a.antigravity.inheritMcp === false) lines.push('inheritMcp: false');
   if (a.antigravity.policy) lines.push(`commandExecutionPolicy: ${a.antigravity.policy}`);
   return [...lines, '---'].join('\n');
 }

@@ -99,6 +99,7 @@ test('every description, the installer help, and the README agree on nine agents
     '.claude-plugin/plugin.json': claudePlugin.description,
     '.claude-plugin/marketplace.json': claudeMarket.plugins[0].description,
     '.antigravity-plugin/plugin.json': json('.antigravity-plugin', 'plugin.json').description,
+    'skills/ship-feature/SKILL.md': read('skills', 'ship-feature', 'SKILL.md').split('\n').slice(0, 6).join('\n'),
     'scripts/install.js': read('scripts', 'install.js'),
     'README.md': read('README.md'),
   };
@@ -126,17 +127,25 @@ test('CI runs the tests on pushes to main and on pull requests across OSes and N
 });
 
 test('npm pack includes the installer, skill, and both agent folders', () => {
-  const res = spawnSync('npm', ['pack', '--dry-run', '--json', '--ignore-scripts'], { cwd: root, encoding: 'utf8', shell: true });
+  const res = process.platform === 'win32'
+    ? spawnSync('npm pack --dry-run --json --ignore-scripts', { cwd: root, encoding: 'utf8', shell: true })
+    : spawnSync('npm', ['pack', '--dry-run', '--json', '--ignore-scripts'], { cwd: root, encoding: 'utf8', shell: false });
   assert.strictEqual(res.status, 0, res.stderr);
   const files = JSON.parse(res.stdout)[0].files.map((f) => f.path.replace(/\\/g, '/'));
   for (const a of AGENTS) {
     assert.ok(files.includes(`agents/${a.name}.md`), `agents/${a.name}.md`);
     assert.ok(files.includes(`agents-claude/${a.name}.md`), `agents-claude/${a.name}.md`);
   }
-  for (const f of ['scripts/install.js', 'skills/ship-feature/SKILL.md', 'skills/ship-feature/references/agent-roles.md']) {
+  for (const f of [
+    'scripts/install.js',
+    'skills/ship-feature/SKILL.md',
+    'skills/ship-feature/references/agent-roles.md',
+    'skills/ship-feature/scripts/qa-isolate.js',
+    'skills/ship-feature/scripts/workflow-check.js',
+  ]) {
     assert.ok(files.includes(f), f);
   }
-  const allowed = /^(agents|agents-claude)\/[\w-]+\.md$|^skills\/ship-feature\/(SKILL\.md|references\/[\w-]+\.md)$|^(scripts\/install\.js|package\.json|README\.md|LICENSE)$/;
+  const allowed = /^(agents|agents-claude)\/[\w-]+\.md$|^skills\/ship-feature\/(SKILL\.md|(references\/[\w-]+\.md|scripts\/[\w-]+\.js))$|^(scripts\/install\.js|package\.json|README\.md|LICENSE)$/;
   const unexpected = files.filter((f) => !allowed.test(f));
   assert.deepStrictEqual(unexpected, [], 'the package ships only the installer, the skill, the agents, and the standard files');
 });

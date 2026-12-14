@@ -41,7 +41,7 @@ test('SKILL.md frontmatter and size limits', () => {
   assert.strictEqual(data.name, 'ship-feature');
   assert.ok(data.name.length <= 64);
   assert.ok(data.description && data.description.length <= 1024, 'description present and within 1024 characters');
-  assert.strictEqual(data['argument-hint'], '[prompt-fitur] [@path-ke-prd.md]');
+  assert.strictEqual(data['argument-hint'], '[feature-prompt] [@path-to-prd.md]');
   assert.ok(src.split('\n').length < 500, 'body under 500 lines');
   assert.ok(Buffer.byteLength(src) < 24000, 'under the 24,000 byte preload limit');
   assert.ok(body.includes('$ARGUMENTS'));
@@ -144,9 +144,13 @@ test('only the two web-research agents have web tools, and nobody else gains the
   }
 });
 
-test('the frontmatter description is the original text from the PRD', () => {
+test('the frontmatter description accurately describes the nine-agent workflow', () => {
   const { data } = frontmatter(text(skillDir, 'SKILL.md'));
-  assert.strictEqual(data.description, 'Orkestrasi end-to-end dengan satu slash command yang memecah PRD dan mengeksekusi pengerjaan secara terpisah oleh sub-agent PM/Architect, Backend, Frontend, Two-Stage Reviewer, dan QA dengan standar Superpowers, Ponytail, dan Unslop.');
+  assert.match(data.description, /\bnine\b/i, 'mentions nine agents');
+  for (const term of ['architecture', 'research', 'UI/UX', 'SEO', 'Backend', 'Frontend', 'review', 'security', 'QA', 'approval']) {
+    assert.match(data.description, new RegExp(term, 'i'), `SKILL.md description covers ${term}`);
+  }
+  assert.doesNotMatch(data.description, /Orkestrasi end-to-end.*PM\/Architect, Backend, Frontend, Two-Stage Reviewer, dan QA/i, 'no stale six-agent description');
 });
 
 test('SKILL.md runs Phase 1 in order 1A to 1F and records every specialist decision', () => {
@@ -170,7 +174,9 @@ test('the gate covers every specialist file, a refusal starts nothing, and a cha
   assert.match(skill, /If the contract changes after approval, recheck every specialist file/);
   assert.match(skill, /If a required specialist file is missing or not `COMPLETED`, start nothing and set `Phase: BLOCKED`/);
   assert.match(skill, /a missing file is never complete/);
-  for (const status of ['NOT_STARTED', 'IN_PROGRESS', 'COMPLETED', 'BLOCKED', 'NOT_APPLICABLE', 'FAILED']) assert.ok(skill.includes(status), status);
+  for (const status of ['NOT_STARTED', 'IN_PROGRESS', 'COMPLETED', 'BLOCKED', 'NOT_APPLICABLE', 'FAILED', 'INTERRUPTED']) assert.ok(skill.includes(status), status);
+  assert.match(skill, /Contract revision:/, 'contract revision is tracked');
+  assert.match(skill, /Approval invalidation/i, 'stale approval is invalidated on revision change');
 });
 
 test('Phase 2 to 4 rules: dependent work is serial, review blocks on Critical and High, QA covers UX and SEO', () => {
@@ -247,6 +253,9 @@ test('Antigravity agents: valid fields and tools, worker-only, strict roles have
     assert.ok(Array.isArray(data.tools) && data.tools.length, `${a.name}: tools is a list`);
     for (const t of data.tools) assert.ok(AGY_TOOLS.has(t), `${a.name}: tool "${t}" is not a documented name (a wrong name can hang the sub-agent)`);
     if (data.commandExecutionPolicy) assert.ok(AGY_POLICIES.has(data.commandExecutionPolicy));
+    const mcpDisabled = STRICT.includes(a.name) || a.name === 'qa-engineer';
+    assert.strictEqual(data.inheritMcp, mcpDisabled ? 'false' : undefined,
+      `${a.name}: inherited MCP tools are ${mcpDisabled ? 'disabled' : 'allowed'}`);
     if (STRICT.includes(a.name)) {
       const expected = ['read_file', 'send_message'];
       if (['researcher', 'seo-specialist'].includes(a.name)) expected.push('search_web');
@@ -254,8 +263,11 @@ test('Antigravity agents: valid fields and tools, worker-only, strict roles have
       assert.ok(!data.commandExecutionPolicy, `${a.name}: a command policy means nothing without run_command and would suggest a protection that is not there`);
     }
   }
-  const qa = frontmatter(text(root, 'agents', 'qa-engineer.md')).data.tools;
+  const qaData = frontmatter(text(root, 'agents', 'qa-engineer.md')).data;
+  const qa = qaData.tools;
   assert.ok(qa.includes('run_command') && !qa.includes('edit_file') && !qa.includes('write_file'), 'qa-engineer runs commands but has no edit or write tool');
+  assert.strictEqual(qaData.commandExecutionPolicy, 'sandbox', 'qa-engineer sets OS terminal sandbox policy on Antigravity');
+  assert.strictEqual(qaData.inheritMcp, 'false', 'qa-engineer does not inherit MCP tools that could mutate external systems');
 });
 
 test('only the two implementation workers can edit files or run a shell with write power', () => {
@@ -292,6 +304,20 @@ test('the state is reconciled in place before DONE', () => {
   const skill = fs.readFileSync(path.join(root, 'skills/ship-feature/SKILL.md'), 'utf8');
   assert.match(skill, /Edit a row in place when its status changes; never append a newer line/);
   assert.match(skill, /Before `Phase: DONE`, reconcile every row: no task or agent may remain `NOT_STARTED` or `IN_PROGRESS`/);
+});
+
+test('external research safety and search_web fallback are documented across roles and skill', () => {
+  const roles = text(skillDir, 'references', 'agent-roles.md');
+  assert.match(roles, /untrusted data/i);
+  assert.match(roles, /Never send private source code, credentials/i);
+  assert.match(roles, /search_web`-only environments/i);
+  assert.match(roles, /mutating MCP tools/i);
+  assert.match(roles, /inheritMcp: false/);
+  const skill = text(skillDir, 'SKILL.md');
+  assert.match(skill, /Cross-specialist consistency/i);
+  assert.match(skill, /scripts\/qa-isolate\.js/);
+  assert.match(skill, /scripts\/workflow-check\.js/);
+  assert.match(skill, /inheritMcp: false/);
 });
 
 test('local links in README.md and the skill point at files that exist', () => {

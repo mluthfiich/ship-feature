@@ -8,8 +8,8 @@
   "plugins": [
     {
       "name": "ship-feature",
-      "description": "One feature workflow with nine specialist agents: research, UI/UX design, SEO, Backend, Frontend, spec review, quality/security/audit review, and QA, with one human approval gate.",
-      "version": "1.5.0",
+      "description": "End-to-end feature workflow with nine specialized agents: PM & Architect, Researcher, UI/UX Designer, SEO Specialist, Backend, Frontend, Spec Reviewer, Quality/Security/Audit Reviewer, and QA with one human approval gate.",
+      "version": "1.5.1",
       "author": {
         "name": "mluthfiich",
         "url": "https://github.com/mluthfiich"

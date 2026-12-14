@@ -1,6 +1,7 @@
 #!/usr/bin/env node
 // Installs the ship-feature skill and its nine native agents for Claude Code
 // and/or Antigravity. Nothing outside the exact destinations is touched.
+const crypto = require('node:crypto');
 const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
@@ -80,7 +81,15 @@ function installPlan(plan, force) {
   const conflicts = plan.items.filter((i) => fs.existsSync(i.dest) || isLink(i.dest));
   if (conflicts.length && !force) return { status: 'skipped', conflicts: conflicts.map((i) => i.dest) };
 
-  const suffix = `.${process.pid}`;
+  const installRoot = path.dirname(path.dirname(plan.items[0].dest));
+  for (const i of plan.items) {
+    const escaping = findEscapingSymlinkAncestor(installRoot, path.dirname(i.dest));
+    if (escaping) {
+      return { status: 'failed', error: `Refusing to write through symlinked directory ${escaping}` };
+    }
+  }
+
+  const suffix = `.${process.pid}-${crypto.randomBytes(4).toString('hex')}`;
   const staged = [];
   const moved = [];
   const placed = [];
@@ -110,6 +119,25 @@ function installPlan(plan, force) {
 
 function isLink(p) {
   try { return fs.lstatSync(p).isSymbolicLink(); } catch { return false; }
+}
+
+// Reject symlinked ancestor directories at or below installRoot so an attacker
+// cannot redirect writes outside the target platform folder.
+function findEscapingSymlinkAncestor(installRoot, targetDir) {
+  const rootAbs = path.resolve(installRoot);
+  const dirs = [];
+  let cur = path.resolve(targetDir);
+  while (true) {
+    dirs.unshift(cur);
+    if (cur === rootAbs) break;
+    const parent = path.dirname(cur);
+    if (parent === cur) break;
+    cur = parent;
+  }
+  for (const d of dirs) {
+    if (isLink(d)) return d;
+  }
+  return null;
 }
 
 // On Windows a scanner or indexer can briefly hold a freshly copied folder, so
