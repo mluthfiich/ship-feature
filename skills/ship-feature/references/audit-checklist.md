@@ -1,0 +1,38 @@
+# Audit checklist
+
+The third lens of the `quality-unslop-reviewer`, next to code quality and security. It runs in the same pass and the findings go in the same list, with category `audit`. Read-only.
+
+## Scope
+
+- Default: the blast radius of the change. That is the changed files, everything that calls or depends on them (search for usages), and the tests around them.
+- The whole repository only when the user asked for an audit of the repo (the word "audit" in the request or the PRD). Say which scope you used.
+- Never run exploits or load tests, never change a file, and do not install a tool without the user's approval. A command the project already supports, such as its own test or audit command, may be run.
+
+## What to look for
+
+- **Bugs**: wrong logic, null, empty, and error paths that are not handled, off-by-one, races, swallowed errors, wrong status codes.
+- **Failure under real load**: queries or lists with no limit or pagination, N+1 queries, work in a loop that could be batched, calls without a timeout, retries without backoff, caches or collections that only grow, leaked handles, connections, or listeners, blocking calls in a request path, retried operations that are not idempotent.
+- **Risky code without tests**: money, auth, parsing, migrations, concurrency, and anything that deletes data, with no test, or with a test that cannot fail.
+- **Slow paths**: the same expensive work repeated, a filtered or sorted query with no matching index (judge it from the query shape), large payloads, awaits in sequence that could run together.
+- **Delete, merge, or split**: dead code, unused exports and dependencies, duplicated logic, a function or file that does several jobs. Only with evidence, for example no references found.
+- **Security**: report it under `references/security-checklist.md`, not a second time here.
+
+## Report each finding
+
+All fields are required: ID; severity; rank (1 is fix first); file and location; what breaks, when, and for whom, in one or two plain sentences without jargon; the evidence you saw (code, or the query shape); the suggested fix; the responsible agent (Backend or Frontend).
+
+- Do not invent numbers. Write "with many rows" instead of a request rate you did not measure.
+- Say what you could not check.
+- Do not pad the list. A clean audit is a valid result, and a finding without evidence is noise.
+
+## Severity
+
+- **Critical**: data loss or corruption, or an outage that normal use can reach.
+- **Major**: wrong results, or a failure that normal growth will trigger.
+- **Minor**: slow or fragile code that works today.
+- **Informational**: cleanup candidates.
+
+## What happens to a finding
+
+- Caused or made worse by this change (in the diff, or newly reachable because of it): Critical and Major are fixed before QA, like any other finding.
+- Already there and not touched by this change: record it in the contract as `pre-existing`, do not fix it inside this feature, and list it in the final report. For a Critical one, say so prominently and ask the user whether to open a separate task.

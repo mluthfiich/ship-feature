@@ -76,7 +76,7 @@ The skill never commits, pushes, merges, or deploys. Its instructions are in Eng
 | `backend-engineer` | 2 | Backend paths in the contract | Test-first implementation, layer separation, structured errors. |
 | `frontend-engineer` | 2 | Frontend paths in the contract | Implementation in the existing design system, all UI states, accessibility. |
 | `spec-compliance-reviewer` | 3 | no (read-only) | Traces each requirement to code and test; finds missing, wrong, and extra behavior. |
-| `quality-unslop-reviewer` | 3 | no (read-only) | Code quality, Ponytail and Unslop rules, and security, in one pass with one findings list. |
+| `quality-unslop-reviewer` | 3 | no (read-only) | Code quality (Ponytail, Unslop), security, and audit, in one pass with one findings list. |
 | `qa-engineer` | 4 | no (read-only) | Independent verification against the acceptance criteria with real commands. Reports defects; never fixes them. |
 
 The role text lives in one file, `skills/ship-feature/references/agent-roles.md`. The agent files for each platform are generated from it (`npm run build:agents`) and a test fails if they drift. Tool limits are set per platform: reviewers and QA have no edit or write tool.
@@ -86,8 +86,16 @@ The role text lives in one file, `skills/ship-feature/references/agent-roles.md`
 1. **PM & Architect** writes `docs/task-contract.md`, then the workflow stops at the **approval gate**. Nothing is implemented yet.
 2. You reply `lanjut` (Indonesian for "continue"); `continue`, `proceed`, and `approved` also work. A message from an agent or an automatic notification is never approval. If you ask for changes, the contract is revised and you are asked again.
 3. **Backend and Frontend** implement in parallel where the platform supports it, each inside its own paths.
-4. **Two-stage review**: spec compliance, and quality plus security. Critical and Major findings are fixed and re-reviewed before QA.
+4. **Two-stage review**: spec compliance, and quality plus security plus audit. Critical and Major findings are fixed and re-reviewed before QA.
 5. **QA** verifies and the orchestrator writes the final report with the commands and their real output.
+
+### Audit
+
+The audit is built into the same review pass, so there is no separate command. It looks for bugs, failure under real load (unbounded queries, N+1, missing timeouts, leaks), risky code without tests, slow paths, and code that can be deleted, merged, or split. Each finding is ranked and explained in plain language: what breaks, when, and for whom.
+
+- **Scope.** By default the audit covers the blast radius of the change: the changed files, what calls or depends on them, and the tests around them. It covers the whole repository only when your request or PRD asks for an audit of the repo, for example `/ship-feature audit the repo and add X`. The report states which scope was used.
+- **What blocks.** A Critical or Major finding caused or made worse by the change is fixed before QA. A finding that was already there is recorded as `pre-existing`, is not fixed inside the feature, and is listed in the final report. For a Critical one you are asked whether to open a separate task.
+- **Read-only.** The audit never changes a file, runs an exploit or load test, or installs a tool. The checklist is `skills/ship-feature/references/audit-checklist.md`.
 
 ### Resume
 
@@ -117,8 +125,8 @@ Last checked against Claude Code 2.1.346 and `agy` 1.5.30 on Windows.
 | Antigravity CLI headless: Phase 4 (QA), resuming a phase left `running`, the final report | **Not run** |
 | Antigravity panel in VS Code | **Not tested** |
 | Parallel execution actually overlapping | **Not verified** |
-| Installer on macOS and Linux, and on Node 18 | **Not run locally**; the CI matrix covers them |
-| CI workflow | **Not run yet** (added, never executed on GitHub) |
+| Tests on Ubuntu, Windows, and macOS with Node 18, 22, and 24 | **Verified** in GitHub Actions: the first run passed 9 of 9 jobs (on the commit before the audit was added) |
+| Audit in the review pass (checklist, reviewer profile, skill wording) | **Partially verified**: structure and wording by the tests; behavior checked once by a reviewer on a sample with planted flaws (7 of 7 found); not run end to end on either platform |
 | Marketplace publication | **Not ready**: no logo or icon (`agy` and `claude plugin validate` both warn) |
 
 ## Known limitations

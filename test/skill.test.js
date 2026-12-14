@@ -65,6 +65,24 @@ test('SKILL.md delegates to all six agents by name and keeps the four phases and
   assert.match(src, /never approval/);
 });
 
+test('audit is part of the one review pass: skill, reviewer profile, and checklist agree', () => {
+  const skill = text(skillDir, 'SKILL.md');
+  assert.match(skill, /code review, security review, and audit in one pass/);
+  assert.match(skill, /category `audit`/);
+  assert.match(skill, /pre-existing/);
+  assert.match(skill, /whole repository only if the user/);
+  const checklist = text(skillDir, 'references', 'audit-checklist.md');
+  for (const area of ['Scope', 'What to look for', 'Report each finding', 'Severity', 'What happens to a finding']) {
+    assert.ok(checklist.includes(`## ${area}`), `audit checklist has "${area}"`);
+  }
+  for (const platformDir of ['agents', 'agents-claude']) {
+    const body = text(root, platformDir, 'quality-unslop-reviewer.md');
+    assert.match(body, /audit-checklist\.md/, `${platformDir}: reviewer walks the audit checklist`);
+    assert.match(body, /pre-existing/, `${platformDir}: reviewer marks pre-existing findings`);
+  }
+  assert.strictEqual(AGENTS.length, 6, 'audit is folded into the reviewer, not a seventh agent');
+});
+
 test('agent-roles.md holds the shared bar and one section per agent', () => {
   const sec = sections(text(skillDir, 'references', 'agent-roles.md'));
   assert.ok(sec['Shared bar (all roles)']);

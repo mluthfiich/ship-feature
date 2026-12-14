@@ -1,7 +1,7 @@
 {
   "name": "ship-feature",
-  "version": "1.1.0",
-  "description": "Feature orchestration from PRD to implementation, two-stage review (spec, quality, security), and QA, with six specialist sub-agents and a human approval gate.",
+  "version": "1.2.0",
+  "description": "Feature orchestration from PRD to implementation, two-stage review (spec, quality, security, audit), and QA, with six specialist sub-agents and a human approval gate.",
   "author": {
     "name": "mluthfiich",
     "url": "https://github.com/mluthfiich"

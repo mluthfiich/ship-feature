@@ -44,8 +44,8 @@ const AGENTS = [
   },
   {
     name: 'quality-unslop-reviewer',
-    heading: 'Quality and security reviewer',
-    description: 'Phase 3 of /ship-feature, stage 2. Principal reviewer for code quality (Ponytail, Unslop) and application security in one pass with one findings list. Read-only; never changes code or runs exploits.',
+    heading: 'Quality, security, and audit reviewer',
+    description: 'Phase 3 of /ship-feature, stage 2. Principal reviewer for code quality (Ponytail, Unslop), application security, and an audit of the change\'s blast radius in one pass with one findings list. Read-only; never changes code or runs exploits.',
     claude: { tools: 'Read, Grep, Glob, Bash, PowerShell', disallowed: 'Write, Edit, NotebookEdit' },
     antigravity: { tools: ['read_file', 'run_command', 'send_message'], policy: 'sandbox' },
   },

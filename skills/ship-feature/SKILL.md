@@ -24,7 +24,7 @@ Write workflow documents (the task contract, the reports) in the language of the
 ## Preflight (before any delegation)
 
 1. Confirm the active workspace root.
-2. Read `references/ponytail-rules.md`, `references/unslop-checklist.md`, `references/security-checklist.md`, and `references/agent-roles.md` (paths relative to this skill's folder).
+2. Read `references/ponytail-rules.md`, `references/unslop-checklist.md`, `references/security-checklist.md`, `references/audit-checklist.md`, and `references/agent-roles.md` (paths relative to this skill's folder).
 3. Read the PRD and the project instructions: `AGENTS.md`, `CLAUDE.md`, README, contributor guide, configuration.
 4. Check the working tree (`git status` if it is a Git repo) and note any existing user changes; do not touch them.
 5. Check which sub-agent and concurrency mechanisms this platform actually offers, and record the result. If there are no isolated sub-agents, or no parallel execution, report the capability gap and ask for approval of a fallback before continuing.
@@ -116,20 +116,22 @@ You check their reports, not their promises: for Backend, a failing test before 
 
 If an agent needs a contract change, it stops and reports. The orchestrator proposes the change to the user, updates the contract once approved, then distributes it to both agents (see `references/ponytail-rules.md`).
 
-## Phase 3: Two-Stage Review, including security (parallel)
+## Phase 3: Two-Stage Review, including security and audit (parallel)
 
 Once both workers are done, spawn two independent reviewers in one parallel batch (same parallel rules as Phase 2). Both review `git diff` and the implementation, without changing code. If it is not a Git repo, compare against the list of files the workers reported.
 
 - `spec-compliance-reviewer`: compare with the PRD, the original request, `docs/task-contract.md`, the acceptance criteria, the API/DTO contract, and the ownership boundaries. Look for missing requirements, wrong behavior, unhandled edge cases, scope creep, and DTO/API mismatches.
-- `quality-unslop-reviewer` (code review and security review in one pass, one findings list): compare with `references/ponytail-rules.md`, `references/unslop-checklist.md`, `references/security-checklist.md`, the repo conventions, and the design system.
+- `quality-unslop-reviewer` (code review, security review, and audit in one pass, one findings list): compare with `references/ponytail-rules.md`, `references/unslop-checklist.md`, `references/security-checklist.md`, `references/audit-checklist.md`, the repo conventions, and the design system.
   - Code review: look for over-engineering, unneeded dependencies, useless wrappers, duplication, layer leakage, bad error handling, debug residue, weak types, generic UI, and missing UI states.
   - Security review: walk `references/security-checklist.md` against the diff. Report only what applies, with evidence, and name the checklist areas that do not apply. Read-only: never run exploits or destructive probes, and do not install a scanner without the user's approval.
+  - Audit: walk `references/audit-checklist.md` over the blast radius of the change: the changed files, what calls or depends on them, and the tests around them. Audit the whole repository only if the user's request or PRD asks for an audit of the repo; state which scope was used. Read-only, same limits as the security review.
 
-Finding format (all fields required): ID; severity Critical/Major/Minor/Informational; category; file + location; evidence from the diff; why it violates the contract or rule; the correction requested; the responsible agent. Security findings use category `security`, name the checklist item, and take their severity from the guide in `references/security-checklist.md`.
+Finding format (all fields required): ID; severity Critical/Major/Minor/Informational; category; file + location; evidence from the diff; why it violates the contract or rule; the correction requested; the responsible agent. Security findings use category `security`, name the checklist item, and take their severity from the guide in `references/security-checklist.md`. Audit findings use category `audit`, add a rank (1 is fix first) and a one or two sentence plain-language explanation of what breaks, when, and for whom, and take their severity from `references/audit-checklist.md`.
 
 Remediation:
 - Critical and Major must be fixed before QA. Send a specific correction ticket to the owning Backend/Frontend agent; re-run the affected tests and the relevant reviewer on the changed diff.
 - Minor is fixed when directly related and low-risk; otherwise record it with the reason.
+- An audit finding that was already there and is not touched by this change is recorded in the Workflow State as `pre-existing`. Do not fix it inside this feature; list it in the final report, and for a Critical one say so prominently and ask the user whether to open a separate task. An audit finding caused or made worse by this change follows the rules above.
 - Record every exception with its reason. Never close a finding without evidence. The orchestrator does not write the code fixes.
 
 ## Phase 4: QA (sequential)
@@ -140,4 +142,4 @@ Do not add an E2E framework/dependency or new test infrastructure without the us
 
 ## Final report
 
-Feature and scope summary; implemented behavior; files changed by area (Backend, Frontend, tests, docs); DB/API changes; each agent's status; review findings and remediation status; test/build/type-check commands with PASS/FAIL/BLOCKED; the acceptance-criteria matrix; known limitations and residual risks; an explicit statement that no push, merge, or deployment happened (unless separately authorized); final status `PASS`, `PASS WITH KNOWN LIMITATIONS`, or `BLOCKED`. Do not call it done if a critical acceptance criterion or a required check failed or is unverified.
+Feature and scope summary; implemented behavior; files changed by area (Backend, Frontend, tests, docs); DB/API changes; each agent's status; review findings and remediation status; the audit findings ranked and explained in plain language, with the pre-existing ones listed separately and the audit scope stated; test/build/type-check commands with PASS/FAIL/BLOCKED; the acceptance-criteria matrix; known limitations and residual risks; an explicit statement that no push, merge, or deployment happened (unless separately authorized); final status `PASS`, `PASS WITH KNOWN LIMITATIONS`, or `BLOCKED`. Do not call it done if a critical acceptance criterion or a required check failed or is unverified.

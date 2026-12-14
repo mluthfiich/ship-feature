@@ -14,6 +14,7 @@ const skillFiles = [
   'references/unslop-checklist.md',
   'references/security-checklist.md',
   'references/agent-roles.md',
+  'references/audit-checklist.md',
 ];
 const agentFiles = AGENTS.map((a) => `${a.name}.md`);
 
