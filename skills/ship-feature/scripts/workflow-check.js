@@ -62,6 +62,22 @@ function extractAcIds(markdown) {
   return [...new Set(ids)];
 }
 
+// A negative disclaimer ("Nothing here guarantees ranking") is not a promise.
+// Look at the clause before each match and ignore clear negations, unless a
+// contrast word ("but", "however", "yet") flips the polarity back.
+function seoPromisesRanking(text) {
+  const re = /\bguarantee(?:d|s)?\s+(?:#?1|top\s+rank|first\s+page|ranking)/gi;
+  for (const match of text.matchAll(re)) {
+    const before = text.slice(Math.max(0, match.index - 80), match.index);
+    const clause = before.split(/[.;:\n]/).pop();
+    const negated = /\b(?:no|not|never|cannot|can't|nothing|none|without|isn't|aren't|doesn't|don't|won't)\b/i.test(clause)
+      && !/\b(?:no doubt|not only)\b/i.test(clause);
+    const contrast = /\b(?:but|however|yet)\b/i.test(clause);
+    if (!negated || contrast) return true;
+  }
+  return false;
+}
+
 function validateArtifact(kind, markdown) {
   const src = lf(markdown).trim();
   const errors = [];
@@ -122,7 +138,7 @@ function validateArtifact(kind, markdown) {
     if (!hasUrl && !hasNotRun) {
       errors.push('seo-spec must cite official source URLs or mark checks NOT RUN');
     }
-    if (/\bguarantee(?:d|s)?\s+(?:#?1|top\s+rank|first\s+page|ranking)/i.test(src)) {
+    if (seoPromisesRanking(src)) {
       errors.push('seo-spec must not promise or guarantee rankings');
     }
     if (/\b(?:search volume|monthly searches|keyword difficulty)\s*[:=]\s*\d/i.test(src)

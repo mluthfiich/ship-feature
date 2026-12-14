@@ -53,6 +53,13 @@ test('validateArtifact validates specialist formats, NOT_APPLICABLE rules, and r
   const badSeo = numberedDoc(14, 'Source: https://example.com\nAC-SEO-1: Canonical.\nWe guarantee #1 ranking on Google.\n');
   assert.strictEqual(wf.validateArtifact('seo-spec', badSeo).ok, false);
 
+  const negatedSeo = numberedDoc(14, 'Source: https://example.com\nAC-SEO-1: Canonical.\n- R-8 No ranking promises. Nothing here guarantees ranking, traffic or rich results.\n');
+  assert.strictEqual(wf.validateArtifact('seo-spec', negatedSeo).ok, true);
+  const cannotSeo = numberedDoc(14, 'Source: https://example.com\nAC-SEO-1: Canonical.\nWe cannot guarantee first page placement.\n');
+  assert.strictEqual(wf.validateArtifact('seo-spec', cannotSeo).ok, true);
+  const contrastSeo = numberedDoc(14, 'Source: https://example.com\nAC-SEO-1: Canonical.\nWe do not promise anything, but we guarantee ranking.\n');
+  assert.strictEqual(wf.validateArtifact('seo-spec', contrastSeo).ok, false);
+
   assert.strictEqual(wf.validateArtifact('seo-spec', 'SEO: NOT_APPLICABLE - internal authenticated admin dashboard.').ok, true);
   assert.strictEqual(wf.validateArtifact('seo-spec', 'SEO: NOT_APPLICABLE').ok, false);
 });
