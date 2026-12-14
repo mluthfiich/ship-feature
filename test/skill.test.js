@@ -25,7 +25,10 @@ function frontmatter(source) {
   return { data: out, body: source.slice(m[0].length) };
 }
 
-const READ_ONLY = new Set(['spec-compliance-reviewer', 'quality-unslop-reviewer', 'qa-engineer']);
+// No shell and no write tool: a shell can write files, so these are the only truly read-only roles.
+const STRICT = ['pm-architect', 'spec-compliance-reviewer', 'quality-unslop-reviewer'];
+const SHELL = ['Bash', 'PowerShell'];
+const WRITE = ['Edit', 'Write', 'NotebookEdit'];
 const CLAUDE_TOOLS = new Set(['Read', 'Grep', 'Glob', 'Edit', 'Write', 'Bash', 'PowerShell', 'NotebookEdit']);
 const CLAUDE_FORBIDDEN_IN_PLUGINS = ['hooks', 'mcpServers', 'permissionMode'];
 const AGY_TOOLS = new Set(['read_file', 'edit_file', 'write_file', 'run_command', 'send_message', 'search_web']);
@@ -116,22 +119,24 @@ for (const [platform, dir] of [['Claude Code', 'agents-claude'], ['Antigravity',
   });
 }
 
-test('Claude Code agents: valid tools, no plugin-ignored fields, read-only roles cannot write', () => {
+test('Claude Code agents: valid tools, no plugin-ignored fields, strict roles have no shell and no write', () => {
   for (const a of AGENTS) {
     const { data } = frontmatter(text(root, 'agents-claude', `${a.name}.md`));
     const tools = data.tools.split(',').map((s) => s.trim());
     for (const t of tools) assert.ok(CLAUDE_TOOLS.has(t), `${a.name}: unknown tool ${t}`);
     for (const k of CLAUDE_FORBIDDEN_IN_PLUGINS) assert.ok(!(k in data), `${a.name}: ${k} is ignored for plugin agents`);
-    if (READ_ONLY.has(a.name)) {
-      for (const w of ['Edit', 'Write', 'NotebookEdit']) assert.ok(!tools.includes(w), `${a.name} must not have ${w}`);
-      for (const w of ['Edit', 'Write']) assert.ok(data.disallowedTools.includes(w), `${a.name} disallows ${w}`);
+    const denied = (data.disallowedTools || '').split(',').map((s) => s.trim());
+    if (STRICT.includes(a.name)) {
+      assert.deepStrictEqual(tools, ['Read', 'Grep', 'Glob'], `${a.name} is limited to read tools`);
+      for (const w of [...SHELL, ...WRITE]) assert.ok(denied.includes(w), `${a.name} also disallows ${w}`);
     }
   }
-  const pm = frontmatter(text(root, 'agents-claude', 'pm-architect.md')).data.tools;
-  assert.ok(!/Bash|PowerShell/.test(pm), 'PM & Architect has no shell');
+  const qa = frontmatter(text(root, 'agents-claude', 'qa-engineer.md')).data;
+  for (const w of WRITE) assert.ok(!qa.tools.includes(w) && qa.disallowedTools.includes(w), `qa-engineer has no ${w}`);
+  assert.ok(SHELL.some((t) => qa.tools.includes(t)), 'qa-engineer keeps a shell to run tests');
 });
 
-test('Antigravity agents: valid fields and tools, worker-only, read-only roles cannot edit', () => {
+test('Antigravity agents: valid fields and tools, worker-only, strict roles have no shell and no write', () => {
   for (const a of AGENTS) {
     const { data } = frontmatter(text(root, 'agents', `${a.name}.md`));
     assert.strictEqual(data.subagent, 'true', `${a.name}: subagent`);
@@ -140,18 +145,43 @@ test('Antigravity agents: valid fields and tools, worker-only, read-only roles c
     assert.ok(Array.isArray(data.tools) && data.tools.length, `${a.name}: tools is a list`);
     for (const t of data.tools) assert.ok(AGY_TOOLS.has(t), `${a.name}: tool "${t}" is not a documented name (a wrong name can hang the sub-agent)`);
     if (data.commandExecutionPolicy) assert.ok(AGY_POLICIES.has(data.commandExecutionPolicy));
-    if (READ_ONLY.has(a.name)) {
-      for (const w of ['edit_file', 'write_file']) assert.ok(!data.tools.includes(w), `${a.name} must not have ${w}`);
+    if (STRICT.includes(a.name)) {
+      assert.deepStrictEqual([...data.tools].sort(), ['read_file', 'send_message'], `${a.name} is limited to read_file and send_message`);
+      assert.ok(!data.commandExecutionPolicy, `${a.name}: a command policy means nothing without run_command and would suggest a protection that is not there`);
     }
+  }
+  const qa = frontmatter(text(root, 'agents', 'qa-engineer.md')).data.tools;
+  assert.ok(qa.includes('run_command') && !qa.includes('edit_file') && !qa.includes('write_file'), 'qa-engineer runs commands but has no edit or write tool');
+});
+
+test('only the two implementation workers can edit files or run a shell with write power', () => {
+  const canEdit = AGENTS.filter((a) => {
+    const agy = frontmatter(text(root, 'agents', `${a.name}.md`)).data.tools;
+    const claude = frontmatter(text(root, 'agents-claude', `${a.name}.md`)).data.tools;
+    return agy.includes('edit_file') || agy.includes('write_file') || WRITE.some((w) => claude.includes(w));
+  }).map((a) => a.name).sort();
+  assert.deepStrictEqual(canEdit, ['backend-engineer', 'frontend-engineer']);
+});
+
+test('QA does not claim to be read-only, and its profile says how it is isolated', () => {
+  const sec = sections(text(skillDir, 'references', 'agent-roles.md'));
+  assert.match(sec['QA engineer'], /disposable copy/);
+  assert.match(sec['QA engineer'], /nothing technical stops you/);
+  for (const dir of ['agents', 'agents-claude']) {
+    assert.doesNotMatch(text(root, dir, 'qa-engineer.md').split('\n').slice(0, 6).join('\n'), /\bRead-only\b/, `${dir}: QA description must not say read-only`);
   }
 });
 
-test('only the workers that implement code can edit files', () => {
-  const canEdit = AGENTS.filter((a) => {
-    const { data } = frontmatter(text(root, 'agents', `${a.name}.md`));
-    return data.tools.includes('edit_file') || data.tools.includes('write_file');
-  }).map((a) => a.name).sort();
-  assert.deepStrictEqual(canEdit, ['backend-engineer', 'frontend-engineer', 'pm-architect']);
+test('SKILL.md ties each boundary to a check the orchestrator runs', () => {
+  const skill = text(skillDir, 'SKILL.md');
+  assert.match(skill, /\*\*baseline\*\*/, 'preflight records a baseline');
+  assert.match(skill, /\*\*Ownership check\*\*/, 'Phase 2 ownership check');
+  assert.match(skill, /docs\/review-snapshot\.md/, 'Phase 3 review snapshot');
+  assert.match(skill, /same snapshot/, 'both reviewers get the same input');
+  assert.match(skill, /\*\*workspace fingerprint\*\*/, 'Phase 4 fingerprint');
+  assert.match(skill, /A finding without file-and-line or diff evidence is invalid/);
+  assert.match(skill, /not a technical block/, 'QA isolation is described honestly');
+  assert.match(skill, /Never reset, clean, or delete a change yourself/);
 });
 
 test('local links in README.md and the skill point at files that exist', () => {

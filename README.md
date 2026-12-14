@@ -70,24 +70,38 @@ The skill never commits, pushes, merges, or deploys. Its instructions are in Eng
 
 ### The six agents
 
-| Agent | Phase | Can edit files | Responsibility |
+| Agent | Phase | Tools | Responsibility |
 |---|---|---|---|
-| `pm-architect` | 1 | only `docs/task-contract.md` | Analyze the request and PRD; write the task contract: scope, API contract, ownership, atomic tasks, acceptance criteria. Never implements. |
-| `backend-engineer` | 2 | Backend paths in the contract | Test-first implementation, layer separation, structured errors. |
-| `frontend-engineer` | 2 | Frontend paths in the contract | Implementation in the existing design system, all UI states, accessibility. |
-| `spec-compliance-reviewer` | 3 | no (read-only) | Traces each requirement to code and test; finds missing, wrong, and extra behavior. |
-| `quality-unslop-reviewer` | 3 | no (read-only) | Code quality (Ponytail, Unslop), security, and audit, in one pass with one findings list. |
-| `qa-engineer` | 4 | no (read-only) | Independent verification against the acceptance criteria with real commands. Reports defects; never fixes them. |
+| `pm-architect` | 1 | read only, no shell | Analyze the request and PRD; return the task contract (sections 1 to 14): scope, API contract, ownership, atomic tasks, acceptance criteria. The orchestrator writes the file. Never implements. |
+| `backend-engineer` | 2 | edit, write, shell | Test-first implementation in the Backend paths of the contract, layer separation, structured errors. |
+| `frontend-engineer` | 2 | edit, write, shell | Implementation in the Frontend paths of the contract, in the existing design system, all UI states, accessibility. |
+| `spec-compliance-reviewer` | 3 | read only, no shell | Traces each requirement to code and test; finds missing, wrong, and extra behavior. |
+| `quality-unslop-reviewer` | 3 | read only, no shell | Code quality (Ponytail, Unslop), security, and audit, in one pass with one findings list. |
+| `qa-engineer` | 4 | shell, no edit or write tool | Independent verification against the acceptance criteria with real commands, in a disposable copy. Reports defects; never fixes them. |
 
-The role text lives in one file, `skills/ship-feature/references/agent-roles.md`. The agent files for each platform are generated from it (`npm run build:agents`) and a test fails if they drift. Tool limits are set per platform: reviewers and QA have no edit or write tool.
+The role text lives in one file, `skills/ship-feature/references/agent-roles.md`. The agent files for each platform are generated from it (`npm run build:agents`) and a test fails if they drift.
+
+### How each boundary is enforced
+
+A shell can write files, so an agent with a shell is not read-only no matter which edit tools it lacks. The agents are split by what can actually be enforced:
+
+| Boundary | Enforced by | What it does not cover |
+|---|---|---|
+| PM & Architect and both reviewers cannot change files or run commands | **The tool list.** Claude Code: `Read, Grep, Glob`. Antigravity: `read_file, send_message`. Tests fail if a shell or write tool appears. | Whether the platform honors the list at runtime is checked in the run log, see the status table. |
+| The task contract is written only by the orchestrator | PM returns text; the orchestrator writes the file and checks that `git status` shows nothing else changed. | Without Git, the check is a file listing. |
+| Backend and Frontend stay in their paths | **Instruction plus a check.** The orchestrator compares the changed files, each worker's report, and the allowed paths. A violation sets the task to `BLOCKED` and goes back to the owner; nothing is reset or deleted. | In a parallel batch, a change inside the other worker's paths cannot be attributed from the diff alone. |
+| Both reviewers see the same input and stay independent | The orchestrator writes `docs/review-snapshot.md` once; neither reviewer sees the other's output; neither can write. | A reviewer cannot run tests; it asks for a command and the orchestrator runs it. |
+| QA does not change the workspace | **Instruction plus a check.** QA works in a disposable copy outside the repository; the orchestrator fingerprints the workspace before and after. | Not a technical block. The fingerprint cannot see anything outside the repository, such as a shared database. |
+
+Without a tool list or sandbox that the platform enforces, nothing here stops a determined agent; the checks make a violation visible, not impossible.
 
 ### The four phases and the approval gate
 
-1. **PM & Architect** writes `docs/task-contract.md`, then the workflow stops at the **approval gate**. Nothing is implemented yet.
+1. **PM & Architect** returns the contract, the orchestrator writes `docs/task-contract.md` and checks that it has all 15 sections and that nothing else changed, then the workflow stops at the **approval gate**. Nothing is implemented yet.
 2. You reply `lanjut` (Indonesian for "continue"); `continue`, `proceed`, and `approved` also work. A message from an agent or an automatic notification is never approval. If you ask for changes, the contract is revised and you are asked again.
-3. **Backend and Frontend** implement in parallel where the platform supports it, each inside its own paths.
-4. **Two-stage review**: spec compliance, and quality plus security plus audit. Critical and Major findings are fixed and re-reviewed before QA.
-5. **QA** verifies and the orchestrator writes the final report with the commands and their real output.
+3. **Backend and Frontend** implement in parallel where the platform supports it, each inside its own paths. The orchestrator then checks the changed files against the paths.
+4. **Two-stage review**: spec compliance, and quality plus security plus audit, both on the same snapshot of the diff. Critical and Major findings are fixed and re-reviewed by the reviewer that raised them before QA.
+5. **QA** verifies in a disposable copy; the orchestrator fingerprints the workspace before and after, and writes the final report with the commands and their real output.
 
 ### Audit
 
@@ -95,7 +109,7 @@ The audit is built into the same review pass, so there is no separate command. I
 
 - **Scope.** By default the audit covers the blast radius of the change: the changed files, what calls or depends on them, and the tests around them. It covers the whole repository only when your request or PRD asks for an audit of the repo, for example `/ship-feature audit the repo and add X`. The report states which scope was used.
 - **What blocks.** A Critical or Major finding caused or made worse by the change is fixed before QA. A finding that was already there is recorded as `pre-existing`, is not fixed inside the feature, and is listed in the final report. For a Critical one you are asked whether to open a separate task.
-- **Read-only.** The audit never changes a file, runs an exploit or load test, or installs a tool. The checklist is `skills/ship-feature/references/audit-checklist.md`.
+- **Read-only.** The reviewer has no shell and no write tool, so the audit cannot change a file, run an exploit or load test, or install a tool. The checklist is `skills/ship-feature/references/audit-checklist.md`.
 
 ### Resume
 
@@ -117,22 +131,27 @@ Last checked against Claude Code 2.1.346 and `agy` 1.5.30 on Windows.
 | Installer (flags, destinations, protection, rollback), manifests, skill and agent structure | **Verified** by the automated tests (`npm test`) |
 | Claude Code plugin manifest | **Verified** with `claude plugin validate .` (passes; sees the skill and six agents) |
 | Antigravity plugin manifest | **Verified** with `agy plugin validate --strict .` (passes; sees the skill and six agents) |
-| Claude Code: skill, approval gate, resume, review, QA | **Verified** in an earlier end-to-end run on a sample feature, before the agents were made native |
-| Claude Code: the six native agents invoked by the skill | **Not tested** |
-| Antigravity CLI headless: skill discovery and `/ship-feature` | **Verified** |
-| Antigravity CLI headless, Phases 1 and 2: `pm-architect` and `backend-engineer` invoked by name, the orchestrator waited, the 15-section contract was written, the run stopped at the gate, and after approval the implementation passed the orchestrator's own `npm test` | **Verified once**, on one sample feature with `gemini-4-hydrogen-medium` |
-| Antigravity CLI headless, Phase 3: both reviewers launched in one batch and recorded as `running` | **Partially verified**: the run ended before they reported, so reviewer completion is not shown |
-| Antigravity CLI headless: Phase 4 (QA), resuming a phase left `running`, the final report | **Not run** |
-| Antigravity panel in VS Code | **Not tested** |
-| Parallel execution actually overlapping | **Not verified** |
-| Tests on Ubuntu, Windows, and macOS with Node 18, 22, and 24 | **Verified** in GitHub Actions: 9 of 9 jobs passed on the first run, and again on the commit that added the audit (`1bf09d2`) |
-| Audit in the review pass (checklist, reviewer profile, skill wording) | **Partially verified**: structure and wording by the tests; behavior checked once by a reviewer on a sample with planted flaws (7 of 7 found); not run end to end on either platform |
-| Marketplace publication | **Not ready**: no logo or icon (`agy` and `claude plugin validate` both warn) |
+| Claude Code, headless `claude -p` with the plugin loaded by `--plugin-dir`, one sample feature (backend and frontend) | **Verified once**, all four phases: `/ship-feature:ship-feature` ran; `ship-feature:pm-architect` returned the contract and the orchestrator wrote it (15 sections, only `docs/` changed); gate; approval; both workers; ownership check passed; both reviewers on one snapshot; Minor findings fixed and re-reviewed; QA in a disposable copy; final report `PASS WITH KNOWN LIMITATIONS` |
+| Claude Code: resume | **Verified once**: QA was cut off by a usage limit; `/ship-feature` read the state, set `BLOCKED`, took the fingerprint (unchanged), and asked before re-running QA; the re-run passed |
+| Claude Code: PM and both reviewers cannot use a shell or write | **Verified** by a probe: each agent listed only `Read, Grep, Glob`, and the probe file was not created. The agents made no attempt (0 tool calls), so this shows what they were given, not that a call was refused |
+| Claude Code: QA left the workspace unchanged | **Verified once**: the content hashes of the changed files were identical before and after QA, both times |
+| Claude Code interactive panel in VS Code | **Not tested** (headless only) |
+| Antigravity CLI headless, Phase 1 with the read-only PM | **Verified once**: `pm-architect` used only `read_file` (8 times) and `send_message` (once), per its own transcript; the contract has 15 sections; only `docs/` changed; the run stopped at the gate |
+| Antigravity CLI headless, Phase 2 | **Partially verified**: both workers were launched in one batch and began reading within one second of each other, then stalled; the session ended with `Verification Required`. Neither worker finished |
+| Antigravity: Phases 3 and 4, resume, final report, the VS Code panel | **Not run**: after that error the CLI refused the account (`Eligibility check failed ... Verify your account`), which only the account owner can clear |
+| Parallel execution actually overlapping | **Claude Code: observed** (worker events interleave in the log and their reported intervals intersect). **Antigravity: not verified** (started together, neither finished) |
+| Tests on Ubuntu, Windows, and macOS with Node 18, 22, and 24 | **Verified** in GitHub Actions: 9 of 9 jobs passed on the last run (`482a099`, using `actions/*@v4`). The move to `@v7` (Node 24 runtime) has **not run on GitHub yet** |
+| Audit in the review pass (checklist, reviewer profile, skill wording) | **Verified once** end to end on Claude Code: the reviewer reported a pre-existing Major finding (an uncaught `new URL` on a path starting with `//`), which the orchestrator confirmed with a command and recorded as `pre-existing`; not run on Antigravity |
+| Local installation (installer, plugin manifests) | **Ready**: tests pass and both validators pass |
+| Public marketplace publication | **Not ready**: no logo or icon (`agy plugin validate --strict` and `claude plugin validate` both warn); Antigravity's marketplace file format is undocumented. Add a logo only when you decide to publish |
 
 ## Known limitations
 
-- Native agent discovery by Antigravity at runtime is documented but not confirmed: `agy agents` lists only agents from installed plugins, not workspace agents.
-- Antigravity runs sub-agents asynchronously. With one sub-agent at a time (Phases 1 and 2) a headless run waited for the result and continued. With two reviewers launched together, the run ended before they reported, and their conversations showed no work. The skill records them as `running` in the contract and does not claim the phase finished. Run `/ship-feature` again to resume, and check that `docs/task-contract.md` is complete before you approve anything. Why the run ended is not known: it may be headless mode, the number of parallel agents, or the model.
+- Native agent discovery by Antigravity at runtime is documented, and the run log shows `pm-architect` and both workers started by name; `agy agents` still does not list workspace agents.
+- Antigravity runs sub-agents asynchronously. A single sub-agent (Phase 1) returned its result and the workflow continued. With two sub-agents launched together (Phase 2 now, the two reviewers before), they started but did not finish and the session ended; the cause is unknown (headless mode, parallel agents, the account, or the model). The skill records them as `running`, does not claim the phase finished, and tells you to run `/ship-feature` again.
+- The read-only agents on Antigravity have only `read_file` and `send_message`. The documentation does not say whether `read_file` lists a directory, so the orchestrator gives them the file tree and the paths to read. Their tool use was checked in one transcript (the PM), not by an attempted write.
+- Because the PM and the reviewers return text instead of writing files, a result that is lost before the orchestrator reads it cannot be recovered from disk. On resume the orchestrator may run them again (they change nothing); it does not re-run workers or QA without asking.
+- A worker's changes inside the other worker's paths cannot be attributed from the diff in a parallel batch; the workers' reports are the check. QA isolation is an instruction plus a before/after check, not a technical block (see "How each boundary is enforced").
 - Antigravity headless mode soft-denies shell commands that have no allow rule. On Windows (PowerShell) a `command(...)` rule must match the whole line, so use `command(regex:...)` in `permissions.allow`.
 - The Antigravity marketplace file `.agents/plugins/marketplace.json` follows the format of other plugins; its format is not documented by Antigravity.
 

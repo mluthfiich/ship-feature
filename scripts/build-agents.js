@@ -11,15 +11,19 @@ const SHARED = 'Shared bar (all roles)';
 const NOTE = '<!-- Generated from skills/ship-feature/references/agent-roles.md by scripts/build-agents.js. Do not edit by hand. -->';
 
 // Frontmatter data only. Tool names: Claude Code uses its built-in tool names;
-// Antigravity uses the tool names its documentation lists. Read-only roles get
-// no edit/write tool on either platform.
+// Antigravity uses the tool names its documentation lists.
+// PM and both reviewers get no shell and no write tool: that is the only way to
+// make them read-only, because a shell can write files. QA needs a shell to run
+// tests, so it only loses the edit/write tools and works in a disposable copy.
+const NO_WRITE = 'Write, Edit, NotebookEdit';
+const NO_SHELL_NO_WRITE = 'Bash, PowerShell, Write, Edit, NotebookEdit';
 const AGENTS = [
   {
     name: 'pm-architect',
     heading: 'PM & Architect',
-    description: 'Phase 1 of /ship-feature. Principal PM and Architect: turns a feature request and PRD into docs/task-contract.md (scope, API contract, ownership, atomic tasks, acceptance criteria). Read-only on application code; never implements.',
-    claude: { tools: 'Read, Grep, Glob, Write, Edit' },
-    antigravity: { tools: ['read_file', 'write_file', 'edit_file', 'run_command', 'send_message'], policy: 'sandbox' },
+    description: 'Phase 1 of /ship-feature. Principal PM and Architect: turns a feature request and PRD into docs/task-contract.md (scope, API contract, ownership, atomic tasks, acceptance criteria). Read-only, no shell: returns the contract to the orchestrator, which writes it. Never implements.',
+    claude: { tools: 'Read, Grep, Glob', disallowed: NO_SHELL_NO_WRITE },
+    antigravity: { tools: ['read_file', 'send_message'] },
   },
   {
     name: 'backend-engineer',
@@ -38,22 +42,22 @@ const AGENTS = [
   {
     name: 'spec-compliance-reviewer',
     heading: 'Spec compliance reviewer',
-    description: 'Phase 3 of /ship-feature, stage 1. Principal reviewer for fidelity to the request, PRD, and task contract: missing, wrong, or extra behavior, and whether each test can fail. Read-only; never changes code.',
-    claude: { tools: 'Read, Grep, Glob, Bash, PowerShell', disallowed: 'Write, Edit, NotebookEdit' },
-    antigravity: { tools: ['read_file', 'run_command', 'send_message'], policy: 'sandbox' },
+    description: 'Phase 3 of /ship-feature, stage 1. Principal reviewer for fidelity to the request, PRD, and task contract: missing, wrong, or extra behavior, and whether each test can fail. Read-only, no shell: works from the review snapshot and files it reads; never changes code.',
+    claude: { tools: 'Read, Grep, Glob', disallowed: NO_SHELL_NO_WRITE },
+    antigravity: { tools: ['read_file', 'send_message'] },
   },
   {
     name: 'quality-unslop-reviewer',
     heading: 'Quality, security, and audit reviewer',
-    description: 'Phase 3 of /ship-feature, stage 2. Principal reviewer for code quality (Ponytail, Unslop), application security, and an audit of the change\'s blast radius in one pass with one findings list. Read-only; never changes code or runs exploits.',
-    claude: { tools: 'Read, Grep, Glob, Bash, PowerShell', disallowed: 'Write, Edit, NotebookEdit' },
-    antigravity: { tools: ['read_file', 'run_command', 'send_message'], policy: 'sandbox' },
+    description: 'Phase 3 of /ship-feature, stage 2. Principal reviewer for code quality (Ponytail, Unslop), application security, and an audit of the change\'s blast radius in one pass with one findings list. Read-only, no shell: works from the review snapshot and files it reads; never changes code or runs exploits.',
+    claude: { tools: 'Read, Grep, Glob', disallowed: NO_SHELL_NO_WRITE },
+    antigravity: { tools: ['read_file', 'send_message'] },
   },
   {
     name: 'qa-engineer',
     heading: 'QA engineer',
-    description: 'Phase 4 of /ship-feature. Independent principal QA engineer: verifies the acceptance criteria against the real build, runs tests and smoke checks, and reports PASS, FAIL, or BLOCKED with evidence. Does not edit application code.',
-    claude: { tools: 'Read, Grep, Glob, Bash, PowerShell', disallowed: 'Write, Edit, NotebookEdit' },
+    description: 'Phase 4 of /ship-feature. Independent principal QA engineer: verifies the acceptance criteria against the real build, runs tests and smoke checks, and reports PASS, FAIL, or BLOCKED with evidence. Has a shell, so it runs everything in a disposable copy of the working tree and does not edit application code.',
+    claude: { tools: 'Read, Grep, Glob, Bash, PowerShell', disallowed: NO_WRITE },
     antigravity: { tools: ['read_file', 'run_command', 'send_message'] },
   },
 ];

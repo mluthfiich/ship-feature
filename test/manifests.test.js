@@ -100,6 +100,11 @@ test('CI runs the tests on pushes to main and on pull requests across OSes and N
   assert.match(ci, /build-agents\.js --check/);
   for (const os of ['ubuntu-latest', 'windows-latest', 'macos-latest']) assert.ok(ci.includes(os), os);
   assert.match(ci, /node: \[18,/);
+  assert.match(ci, /permissions:\s*\n\s*contents: read/, 'workflow token is read-only');
+  for (const m of ci.matchAll(/uses: (actions\/[\w-]+)@v(\d+)/g)) {
+    assert.ok(Number(m[2]) >= 7, `${m[1]}@v${m[2]} runs on the deprecated Node 20 runtime; use v7 or newer`);
+  }
+  assert.ok(!/uses: (?!actions\/)/.test(ci), 'only first-party actions');
 });
 
 test('npm pack includes the installer, skill, and both agent folders', () => {
@@ -113,5 +118,7 @@ test('npm pack includes the installer, skill, and both agent folders', () => {
   for (const f of ['scripts/install.js', 'skills/ship-feature/SKILL.md', 'skills/ship-feature/references/agent-roles.md']) {
     assert.ok(files.includes(f), f);
   }
-  assert.ok(!files.some((f) => f.startsWith('test/') || f.startsWith('docs/')), 'tests and docs are not shipped');
+  const allowed = /^(agents|agents-claude)\/[\w-]+\.md$|^skills\/ship-feature\/(SKILL\.md|references\/[\w-]+\.md)$|^(scripts\/install\.js|package\.json|README\.md|LICENSE)$/;
+  const unexpected = files.filter((f) => !allowed.test(f));
+  assert.deepStrictEqual(unexpected, [], 'the package ships only the installer, the skill, the agents, and the standard files');
 });

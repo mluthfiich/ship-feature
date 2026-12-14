@@ -1,4 +1,4 @@
-const { test } = require('node:test');
+const { test, after } = require('node:test');
 const assert = require('node:assert');
 const { spawnSync } = require('node:child_process');
 const fs = require('node:fs');
@@ -20,8 +20,12 @@ const agentFiles = AGENTS.map((a) => `${a.name}.md`);
 
 // Every run gets its own project folder and its own fake home, so the real
 // user folders are never read or written.
+const roots = [];
+after(() => { for (const r of roots) fs.rmSync(r, { recursive: true, force: true, maxRetries: 5, retryDelay: 50 }); });
+
 function sandbox() {
   const root = fs.mkdtempSync(path.join(os.tmpdir(), 'ship-feature-'));
+  roots.push(root);
   const cwd = path.join(root, 'project');
   const home = path.join(root, 'home');
   fs.mkdirSync(cwd);
