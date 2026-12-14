@@ -101,14 +101,16 @@ test('UI/UX designer is a read-only pre-approval specialist with a Frontend hand
   assert.ok(profile, 'canonical UI/UX designer profile exists');
   assert.match(profile, /read-only/i);
   assert.match(profile, /no shell/i);
-  assert.match(profile, /docs\\/ui-ux-spec\\.md/);
+  assert.ok(profile.includes('docs/ui-ux-spec.md'));
   assert.match(profile, /NOT_APPLICABLE/);
-  assert.match(profile, /12\\. Frontend handoff/);
+  assert.match(profile, /12\. Frontend handoff/);
+
   const skill = text(skillDir, 'SKILL.md');
-  assert.match(skill, /Phase 1B: UI\\/UX Designer/);
-  assert.match(skill, /docs\\/ui-ux-spec\\.md/);
-  assert.match(skill, /No application implementation starts in this step/);
-  assert.match(skill, /implements `docs\\/ui-ux-spec\\.md` when present/);
+  assert.ok(skill.includes('Phase 1B: UI/UX Designer'));
+  assert.ok(skill.includes('docs/ui-ux-spec.md'));
+  assert.ok(skill.includes('No application implementation starts in this step'));
+  assert.ok(skill.includes('implements `docs/ui-ux-spec.md` when present'));
+
   for (const dir of ['agents', 'agents-claude']) {
     const { data } = frontmatter(text(root, dir, 'ui-ux-designer.md'));
     assert.strictEqual(data.name, 'ui-ux-designer');
@@ -117,10 +119,11 @@ test('UI/UX designer is a read-only pre-approval specialist with a Frontend hand
       assert.strictEqual(data.subagent, 'true');
     } else {
       assert.deepStrictEqual(data.tools.split(',').map(s => s.trim()), ['Read', 'Grep', 'Glob']);
+      assert.ok(data.disallowedTools.includes('Bash'));
+      assert.ok(data.disallowedTools.includes('Write'));
     }
   }
 });
-
 
 test('generated agent files are in sync with agent-roles.md', () => {
   for (const f of build()) {
@@ -129,7 +132,7 @@ test('generated agent files are in sync with agent-roles.md', () => {
 });
 
 for (const [platform, dir] of [['Claude Code', 'agents-claude'], ['Antigravity', 'agents']]) {
-  test(`${platform}: six agents with unique names, real descriptions, and role text`, () => {
+  test(`${platform}: seven agents with unique names, real descriptions, and role text`, () => {
     const files = fs.readdirSync(path.join(root, dir)).filter((f) => f.endsWith('.md')).sort();
     assert.deepStrictEqual(files, AGENTS.map((a) => `${a.name}.md`).sort());
     const names = new Set();

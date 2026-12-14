@@ -131,13 +131,13 @@ Last checked against Claude Code 2.1.346 and `agy` 1.5.30 on Windows.
 | Area | Status |
 |---|---|
 | Installer (flags, destinations, protection, rollback), manifests, skill and agent structure | **Verified** by the automated tests (`npm test`) |
-| Claude Code plugin manifest | **Verified** with `claude plugin validate .` (passes; sees the skill and seven agents) |
-| Antigravity plugin manifest | **Verified** with `agy plugin validate --strict .` (passes; sees the skill and seven agents) |
+| Claude Code plugin manifest | **v1.3.0 verified** with `claude plugin validate .`; the v1.4.0 manifest including `ui-ux-designer` still needs revalidation |
+| Antigravity plugin manifest | **v1.3.0 verified** with `agy plugin validate --strict .`; the v1.4.0 manifest including `ui-ux-designer` still needs revalidation |
 | Claude Code, headless `claude -p` with the plugin loaded by `--plugin-dir`, one sample feature (backend and frontend) | **Verified once**, all four phases: `/ship-feature:ship-feature` ran; `ship-feature:pm-architect` returned the contract and the orchestrator wrote it (15 sections, only `docs/` changed); gate; approval; both workers; ownership check passed; both reviewers on one snapshot; Minor findings fixed and re-reviewed; QA in a disposable copy; final report `PASS WITH KNOWN LIMITATIONS` |
 | Claude Code: resume | **Verified once**: QA was cut off by a usage limit; `/ship-feature` read the state, set `BLOCKED`, took the fingerprint (unchanged), and asked before re-running QA; the re-run passed |
 | Claude Code: PM and both reviewers cannot use a shell or write | **Verified** by a probe: each agent listed only `Read, Grep, Glob`, and the probe file was not created. The agents made no attempt (0 tool calls), so this shows what they were given, not that a call was refused |
 | Claude Code: QA left the workspace unchanged | **Verified once**: the content hashes of the changed files were identical before and after QA, both times |
-| UI/UX native agent invocation | **Not tested**; its structure and tool restrictions are covered by automated tests |
+| UI/UX native agent invocation | **Not tested yet**; v1.4.0 structural checks are pending CI |
 | Claude Code interactive panel in VS Code | **Not tested** (headless only) |
 | Antigravity CLI headless, Phase 1 with the read-only PM | **Verified once**: `pm-architect` used only `read_file` (8 times) and `send_message` (once), per its own transcript; the contract has 15 sections; only `docs/` changed; the run stopped at the gate |
 | Antigravity CLI headless, Phase 2 | **Partially verified**: both workers were launched in one batch and began reading within one second of each other, then stalled; the session ended with `Verification Required`. Neither worker finished |
@@ -145,7 +145,7 @@ Last checked against Claude Code 2.1.346 and `agy` 1.5.30 on Windows.
 | Parallel execution actually overlapping | **Claude Code: observed** (worker events interleave in the log and their reported intervals intersect). **Antigravity: not verified** (started together, neither finished) |
 | Tests on Ubuntu, Windows, and macOS with Node 18, 22, and 24 | **Verified** on the latest run for `f07f39f`: 9 of 9 jobs passed with `actions/checkout@v7` and `actions/setup-node@v7` |
 | Audit in the review pass (checklist, reviewer profile, skill wording) | **Verified once** end to end on Claude Code: the reviewer reported a pre-existing Major finding (an uncaught `new URL` on a path starting with `//`), which the orchestrator confirmed with a command and recorded as `pre-existing`; not run on Antigravity |
-| Local installation (installer, plugin manifests) | **Ready**: tests pass and both validators pass |
+| Local installation (installer, plugin manifests) | **v1.3.0 baseline ready**; v1.4.0 package and manifests need a fresh validation run |
 | Public marketplace publication | **Not ready**: no logo or icon (`agy plugin validate --strict` and `claude plugin validate` both warn); Antigravity's marketplace file format is undocumented. Add a logo only when you decide to publish |
 
 ## Known limitations

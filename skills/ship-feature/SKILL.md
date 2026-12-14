@@ -112,6 +112,7 @@ Run this step when section 9 of the task contract or the request/PRD includes a 
 Delegate to `ui-ux-designer` with the draft task contract, PRD, workspace file tree, and relevant existing Frontend components, screens, and design-system files. The agent is read-only with no shell; it returns a specification, never code. The specification identifies existing tokens/components by file path, defines journeys, screen hierarchy, interactions, UI states, responsive behavior, accessibility, microcopy, UI acceptance criteria, and Frontend handoff paths. Do not accept invented design tokens or unsupported claims of visual inspection.
 
 The orchestrator writes the returned specification to `docs/ui-ux-spec.md` and verifies all 12 required sections. Record the agent and result in Workflow State. If UI/UX is required but the agent or specification is missing, set `Phase: BLOCKED`; do not pass the approval gate. No application implementation starts in this step.
+
 ## Human Approval Gate
 
 Reach the gate only once `docs/task-contract.md` exists and has all 15 sections and, when UI/UX is required, `docs/ui-ux-spec.md` exists with all 12 sections. Then show a short summary (requirements, architecture, DB changes, API contract, Backend/Frontend ownership, UI/UX design and acceptance criteria when applicable, tasks, risks, open questions). State that **implementation has not started**. Set `Phase: AWAITING_APPROVAL`, `Approval: pending`. **Stop.**
