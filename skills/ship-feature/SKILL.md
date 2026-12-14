@@ -24,7 +24,7 @@ Write workflow documents (the task contract, the reports) in the language of the
 ## Preflight (before any delegation)
 
 1. Confirm the active workspace root.
-2. Read `references/ponytail-rules.md`, `references/unslop-checklist.md`, and `references/security-checklist.md` (paths relative to this skill's folder).
+2. Read `references/ponytail-rules.md`, `references/unslop-checklist.md`, `references/security-checklist.md`, and `references/agent-roles.md` (paths relative to this skill's folder).
 3. Read the PRD and the project instructions: `AGENTS.md`, `CLAUDE.md`, README, contributor guide, configuration.
 4. Check the working tree (`git status` if it is a Git repo) and note any existing user changes; do not touch them.
 5. Check which sub-agent and concurrency mechanisms this platform actually offers, and record the result. If there are no isolated sub-agents, or no parallel execution, report the capability gap and ask for approval of a fallback before continuing.
@@ -34,7 +34,18 @@ If `docs/task-contract.md` already exists, read it first. Its state decides the 
 
 ## How to delegate
 
-One agent = one task. Give each agent: its role, the content or path of the approved `docs/task-contract.md`, the paths it may change, the relevant `references/*.md`, and the report format (files changed, commands, actual results, risks). Do not give context the task does not need. Implementation agents self-check against `references/unslop-checklist.md` and `references/security-checklist.md` before reporting done. Each agent writes its result into the Workflow State of the contract, or returns it to you to record.
+One agent = one task. Start each brief with that agent's profile from `references/agent-roles.md`, copied as written: every agent works as the principal-level specialist of its field (PM & Architect, Backend, Frontend, Spec Reviewer, Quality & Security Reviewer, QA). Then give: the content or path of the approved `docs/task-contract.md`, the paths it may change, the relevant `references/*.md`, and the report format (files changed, commands, actual results, risks). Do not give context the task does not need. Implementation agents self-check against `references/unslop-checklist.md` and `references/security-checklist.md` before reporting done. Each agent writes its result into the Workflow State of the contract, or returns it to you to record.
+
+A profile sets the standard of work; it does not prove the work. Judge every agent by its evidence, never by its role name.
+
+### Wait for every agent
+
+Some platforms start a sub-agent asynchronously: the spawn call returns at once and the result arrives later. A spawn call that returned is not a finished task.
+
+- After each spawn, wait with the platform's own wait/await mechanism until every agent you started has reported done or failed. Do not end your turn, show the approval-gate summary, or start the next phase while an agent is still running.
+- When an agent reports done, check that its artifact exists and is complete before you move on (for Phase 1: `docs/task-contract.md` exists with all 15 sections; for workers: the files and commands it reported). A report without the artifact counts as failed.
+- A reply such as "delegated, waiting for the contract" is never a final answer. If the platform offers no way to wait for a sub-agent, treat that as a capability gap: report it and ask for approval of a fallback, as in Preflight step 5.
+- If an agent fails, stalls, or returns nothing, mark it `BLOCKED` in the Workflow State with the reason. Never write its result yourself and never invent it.
 
 ## Phase 1: PM & Architect (sequential)
 
@@ -75,7 +86,7 @@ Update the state at every phase transition. If the state is missing or ambiguous
 
 ## Human Approval Gate
 
-After the contract is done: show a short summary (requirements, design decisions, DB changes, API contract, ownership, tasks, risks, open questions). State that **implementation has not started**. Set `Phase: AWAITING_APPROVAL`, `Approval: pending`. **Stop.**
+Reach the gate only once `docs/task-contract.md` exists and has all 15 sections. Then show a short summary (requirements, design decisions, DB changes, API contract, ownership, tasks, risks, open questions). State that **implementation has not started**. Set `Phase: AWAITING_APPROVAL`, `Approval: pending`. **Stop.**
 
 Continue only if the user replies `lanjut` (Indonesian for "continue"; case-insensitive) or an equally clear explicit approval, such as "continue", "proceed", or "approved". Any other message, silence, or old context is not approval. If the user asks for changes, delegate the revision to the PM & Architect, update the contract, show the summary again, and wait again.
 

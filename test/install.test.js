@@ -13,6 +13,7 @@ const skillFiles = [
   'references/ponytail-rules.md',
   'references/unslop-checklist.md',
   'references/security-checklist.md',
+  'references/agent-roles.md',
 ];
 
 test('installs both platforms into the current project', () => {
