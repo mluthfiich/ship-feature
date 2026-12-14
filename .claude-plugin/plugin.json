@@ -1,6 +1,21 @@
 {
   "name": "ship-feature",
-  "description": "Orkestrasi fitur dari PRD ke implementasi, review dua tahap, dan QA dengan sub-agent dan approval manusia",
-  "version": "1.0.0",
-  "keywords": ["skills", "workflow", "tdd", "review", "qa"]
+  "version": "1.1.0",
+  "description": "Feature orchestration from PRD to implementation, two-stage review (spec, quality, security), and QA, with six specialist sub-agents and a human approval gate.",
+  "author": {
+    "name": "mluthfiich",
+    "url": "https://github.com/mluthfiich"
+  },
+  "homepage": "https://github.com/mluthfiich/ship-feature",
+  "repository": "https://github.com/mluthfiich/ship-feature",
+  "license": "MIT",
+  "keywords": ["skills", "subagents", "workflow", "tdd", "review", "security", "qa"],
+  "agents": [
+    "./agents-claude/pm-architect.md",
+    "./agents-claude/backend-engineer.md",
+    "./agents-claude/frontend-engineer.md",
+    "./agents-claude/spec-compliance-reviewer.md",
+    "./agents-claude/quality-unslop-reviewer.md",
+    "./agents-claude/qa-engineer.md"
+  ]
 }

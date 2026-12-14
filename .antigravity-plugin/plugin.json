@@ -1,8 +1,15 @@
 {
+  "$schema": "https://antigravity.google/schemas/v1/plugin.json",
   "name": "ship-feature",
   "displayName": "Ship Feature",
-  "version": "1.0.0",
-  "description": "Orkestrasi fitur dari PRD ke implementasi, review dua tahap, dan QA dengan sub-agent dan approval manusia",
-  "category": "Developer Tools",
-  "keywords": ["skills", "workflow", "tdd", "review", "qa"]
+  "version": "1.1.0",
+  "description": "Feature orchestration from PRD to implementation, two-stage review (spec, quality, security), and QA, with six specialist sub-agents and a human approval gate.",
+  "author": {
+    "name": "mluthfiich",
+    "url": "https://github.com/mluthfiich"
+  },
+  "homepage": "https://github.com/mluthfiich/ship-feature",
+  "repository": "https://github.com/mluthfiich/ship-feature",
+  "license": "MIT",
+  "keywords": ["skills", "subagents", "workflow", "tdd", "review", "security", "qa"]
 }

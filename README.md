@@ -1,12 +1,12 @@
 # ship-feature
 
-The `/ship-feature` skill for Claude Code and Antigravity (VS Code). One command orchestrates a feature from PRD to verification: PM/Architect, Backend, Frontend, two reviewers (spec compliance, plus code and security review in one pass), then QA, with a human approval gate before any implementation.
+The `/ship-feature` skill for Claude Code and Antigravity (VS Code). One command orchestrates a feature from PRD to verification with six specialist sub-agents: PM & Architect, Backend, Frontend, two reviewers (spec compliance, plus code and security review in one pass), and QA, with a human approval gate before any implementation.
 
 ![ship-feature workflow: Plan, Approve, Build, Review, Verify, Report](assets/ship-feature-flow.svg)
 
 ## Install
 
-Pick one method. Do not combine several methods for the same project.
+Use one method per project. A plugin install and the installer both provide the skill and the agents; having both gives you duplicates.
 
 ### Claude Code (plugin)
 
@@ -15,17 +15,9 @@ Pick one method. Do not combine several methods for the same project.
 /plugin install ship-feature@ship-feature
 ```
 
-Claude Code plugin commands are usually namespaced (`/ship-feature:ship-feature`). Whether plain `/ship-feature` also works has not been tested. If you want the plain `/ship-feature` command, use `npx` below.
+Plugin commands are namespaced: `/ship-feature:ship-feature`, and the agents appear as `ship-feature:backend-engineer` and so on. If you want the plain `/ship-feature` command, use the installer below.
 
-### Antigravity (plugin)
-
-```bash
-agy plugin install https://github.com/mluthfiich/ship-feature
-```
-
-This is an `agy` CLI command. Whether a plugin installed through the CLI also shows up in Antigravity for VS Code has not been tested.
-
-### npx (any platform, no plugin)
+### Claude Code and Antigravity (installer, no plugin)
 
 From the root of your project:
 
@@ -33,18 +25,40 @@ From the root of your project:
 npx github:mluthfiich/ship-feature
 ```
 
-This copies the skill to `.claude/skills/ship-feature/` (Claude Code) and `.agents/skills/ship-feature/` (Antigravity).
+With no options it installs for both platforms, into the current project. For all projects, add `--global`.
 
 | Option | Effect |
 |---|---|
-| `--global` | install to `~/.claude/skills` and `~/.agents/skills`, for all projects |
 | `--claude` | Claude Code only |
 | `--antigravity` | Antigravity only |
-| `--force` | overwrite an existing install (without it, an existing folder is skipped) |
+| `--claude --antigravity` | both, the same as no option |
+| `--global` | install into your user folders instead of the project |
+| `--force` | replace an existing installation |
+| `-h`, `--help` | show help |
 
-After installing, start a new session in Claude Code, or run `Developer: Reload Window` in VS Code, then type `/ship-feature`.
+| Platform | Scope | Skill | Agents |
+|---|---|---|---|
+| Claude Code | project | `.claude/skills/ship-feature/` | `.claude/agents/` |
+| Claude Code | global | `~/.claude/skills/ship-feature/` | `~/.claude/agents/` |
+| Antigravity | project | `.agents/skills/ship-feature/` | `.agents/agents/` |
+| Antigravity | global | `~/.gemini/config/skills/ship-feature/` | `~/.gemini/config/agents/` |
 
-Do not install globally and per project for the same project; two copies with the same name can shadow each other.
+Behavior you can rely on:
+
+- An existing installation is never overwritten without `--force`. If any file of a platform already exists (including an agent file you wrote yourself), that platform is skipped as a whole and the exit code is 1.
+- Each platform is installed all or nothing. The new files are copied first, an existing installation is moved aside, and it is restored if anything fails. Only the exact destinations above are touched.
+- The Antigravity global install goes to `~/.gemini/config/` only. It does not also write `~/.agents/skills/`, because Antigravity reads both and the same skill in two places would be a duplicate.
+- Exit code 0 means every requested platform was installed.
+
+After installing, start a new Claude Code session, or run `Developer: Reload Window` in VS Code, then type `/ship-feature`.
+
+### Antigravity CLI (plugin)
+
+```bash
+agy plugin install https://github.com/mluthfiich/ship-feature
+```
+
+This is an `agy` command. Whether a plugin installed through the CLI also shows up in the Antigravity panel in VS Code has not been tested.
 
 ## Use
 
@@ -52,22 +66,94 @@ Do not install globally and per project for the same project; two copies with th
 /ship-feature [feature-prompt] [@path-to-prd.md]
 ```
 
-The flow: analysis and `docs/task-contract.md`, stop and wait for you to reply `lanjut` (Indonesian for "continue"), Backend and Frontend implementation with TDD, spec review and a combined code and security review, then QA and a final report. Workflow state is kept in `docs/task-contract.md` so it can resume after a context change. The skill never commits, pushes, or deploys.
+The skill never commits, pushes, merges, or deploys. Its instructions are in English, except the frontmatter `description`, which stays in Indonesian, verbatim from the original spec.
 
-The approval word is `lanjut` (Indonesian for "continue"); an equally clear approval such as "continue" or "approved" also works. The skill's instructions are in English, except the frontmatter `description`, which stays in Indonesian, verbatim from the original spec.
+### The six agents
 
-## Requirements and limitations
+| Agent | Phase | Can edit files | Responsibility |
+|---|---|---|---|
+| `pm-architect` | 1 | only `docs/task-contract.md` | Analyze the request and PRD; write the task contract: scope, API contract, ownership, atomic tasks, acceptance criteria. Never implements. |
+| `backend-engineer` | 2 | Backend paths in the contract | Test-first implementation, layer separation, structured errors. |
+| `frontend-engineer` | 2 | Frontend paths in the contract | Implementation in the existing design system, all UI states, accessibility. |
+| `spec-compliance-reviewer` | 3 | no (read-only) | Traces each requirement to code and test; finds missing, wrong, and extra behavior. |
+| `quality-unslop-reviewer` | 3 | no (read-only) | Code quality, Ponytail and Unslop rules, and security, in one pass with one findings list. |
+| `qa-engineer` | 4 | no (read-only) | Independent verification against the acceptance criteria with real commands. Reports defects; never fixes them. |
 
-- Node.js 18 or newer for the installer.
-- The skill needs a platform that can spawn sub-agents. If none is available, the skill stops and asks your permission for a serial fallback; it does not pretend to run in parallel.
-- Tested in Claude Code: discovery, invocation, approval gate, resume, review, remediation, and QA.
-- Antigravity: tested only through the `agy` CLI in headless mode (`agy --print`), not in the VS Code panel. Observed: the skill is discovered, `/ship-feature` expands, the preflight runs, and the orchestrator calls `invoke_subagent`. Not observed: the orchestrator waiting for the sub-agent. In two headless runs (model `gemini-4-hydrogen-low`) the run ended right after the spawn, so `docs/task-contract.md` was never written and the approval gate was not reached. Whether the cause is the model or headless mode is unknown. Use the VS Code panel or an interactive session, and check that the contract file exists before you approve anything.
+The role text lives in one file, `skills/ship-feature/references/agent-roles.md`. The agent files for each platform are generated from it (`npm run build:agents`) and a test fails if they drift. Tool limits are set per platform: reviewers and QA have no edit or write tool.
+
+### The four phases and the approval gate
+
+1. **PM & Architect** writes `docs/task-contract.md`, then the workflow stops at the **approval gate**. Nothing is implemented yet.
+2. You reply `lanjut` (Indonesian for "continue"); `continue`, `proceed`, and `approved` also work. A message from an agent or an automatic notification is never approval. If you ask for changes, the contract is revised and you are asked again.
+3. **Backend and Frontend** implement in parallel where the platform supports it, each inside its own paths.
+4. **Two-stage review**: spec compliance, and quality plus security. Critical and Major findings are fixed and re-reviewed before QA.
+5. **QA** verifies and the orchestrator writes the final report with the commands and their real output.
+
+### Resume
+
+State is kept in `docs/task-contract.md` (the `Workflow State` section: phase, approval, one line per agent with its id and status, tasks, findings, evidence). Running `/ship-feature` again in the same project reads it and continues from the recorded phase. A phase that was left running is checked first: if its agent finished and its output is complete, the workflow continues; if the agent is gone or produced nothing, the state becomes `BLOCKED` and you are asked.
+
+### Inspect agent execution
+
+- The `Agents:` line in the contract lists every agent, its returned id or reference, start and end time, and status.
+- Antigravity CLI: the `/agents` panel shows each sub-agent as running, done, error, or killed; Enter opens its detail view.
+- Claude Code: `claude plugin details ship-feature` lists the plugin's agents. Background agents report back with a completion notification.
+- Parallel execution is claimed only when the recorded start and end times of two agents overlap. Otherwise the report says "overlap not verified".
+
+## Verification status
+
+Last checked against Claude Code 2.1.346 and `agy` 1.5.30 on Windows.
+
+| Area | Status |
+|---|---|
+| Installer (flags, destinations, protection, rollback), manifests, skill and agent structure | **Verified** by the automated tests (`npm test`) |
+| Claude Code plugin manifest | **Verified** with `claude plugin validate .` (passes; sees the skill and six agents) |
+| Antigravity plugin manifest | **Verified** with `agy plugin validate --strict .` (passes; sees the skill and six agents) |
+| Claude Code: skill, approval gate, resume, review, QA | **Verified** in an earlier end-to-end run on a sample feature, before the agents were made native |
+| Claude Code: the six native agents invoked by the skill | **Not tested** |
+| Antigravity CLI headless: skill discovery and `/ship-feature` | **Verified** |
+| Antigravity CLI headless, Phases 1 and 2: `pm-architect` and `backend-engineer` invoked by name, the orchestrator waited, the 15-section contract was written, the run stopped at the gate, and after approval the implementation passed the orchestrator's own `npm test` | **Verified once**, on one sample feature with `gemini-4-hydrogen-medium` |
+| Antigravity CLI headless, Phase 3: both reviewers launched in one batch and recorded as `running` | **Partially verified**: the run ended before they reported, so reviewer completion is not shown |
+| Antigravity CLI headless: Phase 4 (QA), resuming a phase left `running`, the final report | **Not run** |
+| Antigravity panel in VS Code | **Not tested** |
+| Parallel execution actually overlapping | **Not verified** |
+| Installer on macOS and Linux, and on Node 18 | **Not run locally**; the CI matrix covers them |
+| CI workflow | **Not run yet** (added, never executed on GitHub) |
+| Marketplace publication | **Not ready**: no logo or icon (`agy` and `claude plugin validate` both warn) |
+
+## Known limitations
+
+- Native agent discovery by Antigravity at runtime is documented but not confirmed: `agy agents` lists only agents from installed plugins, not workspace agents.
+- Antigravity runs sub-agents asynchronously. With one sub-agent at a time (Phases 1 and 2) a headless run waited for the result and continued. With two reviewers launched together, the run ended before they reported, and their conversations showed no work. The skill records them as `running` in the contract and does not claim the phase finished. Run `/ship-feature` again to resume, and check that `docs/task-contract.md` is complete before you approve anything. Why the run ended is not known: it may be headless mode, the number of parallel agents, or the model.
 - Antigravity headless mode soft-denies shell commands that have no allow rule. On Windows (PowerShell) a `command(...)` rule must match the whole line, so use `command(regex:...)` in `permissions.allow`.
-- Parallel execution has not been shown to overlap; the only thing observed is two agents launched in one batch.
+- The Antigravity marketplace file `.agents/plugins/marketplace.json` follows the format of other plugins; its format is not documented by Antigravity.
+
+## Troubleshooting
+
+| Symptom | Cause and fix |
+|---|---|
+| `/ship-feature` is not found | Start a new Claude Code session, or run `Developer: Reload Window`. With the Claude Code plugin, type `/ship-feature:ship-feature`. |
+| Installer prints `Skipped ... already installed` and exits 1 | The destination exists. Use `--force`, or remove it. Your own agent file with the same name also counts. |
+| Installer prints `Failed for ...` | The destination could not be written (for example a file where a folder is needed). Nothing was left half-installed; fix the path and run again. |
+| The skill and agents appear twice | You used both a plugin and the installer, or a project and a global install. Keep one. |
+| A named agent is not found | The skill says so in the Workflow State and falls back to a generic agent with the role profile. Check the agent files are in the folders listed above. |
+| The run stopped with "delegated, waiting" | The platform could not wait for the sub-agent. Run `/ship-feature` again; it checks the agent and `docs/task-contract.md` and continues or reports `BLOCKED`. |
+| Headless run denies commands | Add allow rules for the commands you accept; see Known limitations. |
+| `EPERM` while installing on Windows | A scanner can briefly hold new files. The installer retries; run it again if it still fails. |
 
 ## Uninstall
 
-Delete the `ship-feature` folder from `.claude/skills/` and `.agents/skills/`.
+- Plugin in Claude Code: `/plugin uninstall ship-feature@ship-feature`. Plugin in Antigravity: `agy plugin uninstall ship-feature`.
+- Installer: delete the `ship-feature` folder from the `skills/` folder of each destination in the table above, and the six agent files `pm-architect.md`, `backend-engineer.md`, `frontend-engineer.md`, `spec-compliance-reviewer.md`, `quality-unslop-reviewer.md`, and `qa-engineer.md` from its `agents/` folder. Keep any agent file you wrote yourself.
+
+## Development
+
+```bash
+npm test                 # installer, manifests, skill and agent structure
+npm run build:agents     # regenerate agents/ and agents-claude/ from agent-roles.md
+```
+
+CI runs the tests on Ubuntu, Windows, and macOS with Node 18, 22, and 24, on pushes to `main` and on pull requests.
 
 ## License
 

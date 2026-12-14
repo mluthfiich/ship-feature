@@ -1,17 +1,29 @@
 {
   "name": "ship-feature",
-  "version": "1.0.0",
-  "description": "Skill /ship-feature untuk Claude Code dan Antigravity: orkestrasi PRD ke implementasi, review, dan QA dengan sub-agent.",
+  "version": "1.1.0",
+  "description": "The /ship-feature skill and six native agents for Claude Code and Antigravity: PRD to implementation, two-stage review, and QA with a human approval gate.",
   "bin": {
-    "ship-feature": "bin/install.js"
+    "ship-feature": "scripts/install.js"
   },
   "files": [
-    "bin",
-    "skills/ship-feature"
+    "scripts/install.js",
+    "skills/ship-feature",
+    "agents",
+    "agents-claude"
   ],
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/mluthfiich/ship-feature.git"
+  },
+  "homepage": "https://github.com/mluthfiich/ship-feature#readme",
+  "bugs": {
+    "url": "https://github.com/mluthfiich/ship-feature/issues"
+  },
+  "author": "mluthfiich",
   "license": "MIT",
   "scripts": {
-    "test": "node --test"
+    "test": "node --test",
+    "build:agents": "node scripts/build-agents.js"
   },
   "engines": {
     "node": ">=18"
@@ -20,6 +32,7 @@
     "claude-code",
     "antigravity",
     "agent-skill",
+    "subagents",
     "ship-feature"
   ]
 }

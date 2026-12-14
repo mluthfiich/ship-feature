@@ -1,0 +1,127 @@
+#!/usr/bin/env node
+// Generates the native agent files for both platforms from the one canonical
+// source, skills/ship-feature/references/agent-roles.md. Only the frontmatter
+// differs per platform. `--check` exits 1 if a generated file is out of date.
+const fs = require('node:fs');
+const path = require('node:path');
+
+const root = path.join(__dirname, '..');
+const rolesFile = path.join(root, 'skills', 'ship-feature', 'references', 'agent-roles.md');
+const SHARED = 'Shared bar (all roles)';
+const NOTE = '<!-- Generated from skills/ship-feature/references/agent-roles.md by scripts/build-agents.js. Do not edit by hand. -->';
+
+// Frontmatter data only. Tool names: Claude Code uses its built-in tool names;
+// Antigravity uses the tool names its documentation lists. Read-only roles get
+// no edit/write tool on either platform.
+const AGENTS = [
+  {
+    name: 'pm-architect',
+    heading: 'PM & Architect',
+    description: 'Phase 1 of /ship-feature. Principal PM and Architect: turns a feature request and PRD into docs/task-contract.md (scope, API contract, ownership, atomic tasks, acceptance criteria). Read-only on application code; never implements.',
+    claude: { tools: 'Read, Grep, Glob, Write, Edit' },
+    antigravity: { tools: ['read_file', 'write_file', 'edit_file', 'run_command', 'send_message'], policy: 'sandbox' },
+  },
+  {
+    name: 'backend-engineer',
+    heading: 'Backend engineer',
+    description: 'Phase 2 of /ship-feature. Principal backend engineer: implements the approved contract with TDD, inside the Backend paths the contract assigns. Never edits Frontend files or the contract.',
+    claude: { tools: 'Read, Grep, Glob, Edit, Write, Bash, PowerShell' },
+    antigravity: { tools: ['read_file', 'edit_file', 'write_file', 'run_command', 'send_message'] },
+  },
+  {
+    name: 'frontend-engineer',
+    heading: 'Frontend engineer',
+    description: 'Phase 2 of /ship-feature. Principal frontend engineer: implements the approved contract in the existing design system, inside the Frontend paths the contract assigns. Never edits Backend files or the contract.',
+    claude: { tools: 'Read, Grep, Glob, Edit, Write, Bash, PowerShell' },
+    antigravity: { tools: ['read_file', 'edit_file', 'write_file', 'run_command', 'send_message'] },
+  },
+  {
+    name: 'spec-compliance-reviewer',
+    heading: 'Spec compliance reviewer',
+    description: 'Phase 3 of /ship-feature, stage 1. Principal reviewer for fidelity to the request, PRD, and task contract: missing, wrong, or extra behavior, and whether each test can fail. Read-only; never changes code.',
+    claude: { tools: 'Read, Grep, Glob, Bash, PowerShell', disallowed: 'Write, Edit, NotebookEdit' },
+    antigravity: { tools: ['read_file', 'run_command', 'send_message'], policy: 'sandbox' },
+  },
+  {
+    name: 'quality-unslop-reviewer',
+    heading: 'Quality and security reviewer',
+    description: 'Phase 3 of /ship-feature, stage 2. Principal reviewer for code quality (Ponytail, Unslop) and application security in one pass with one findings list. Read-only; never changes code or runs exploits.',
+    claude: { tools: 'Read, Grep, Glob, Bash, PowerShell', disallowed: 'Write, Edit, NotebookEdit' },
+    antigravity: { tools: ['read_file', 'run_command', 'send_message'], policy: 'sandbox' },
+  },
+  {
+    name: 'qa-engineer',
+    heading: 'QA engineer',
+    description: 'Phase 4 of /ship-feature. Independent principal QA engineer: verifies the acceptance criteria against the real build, runs tests and smoke checks, and reports PASS, FAIL, or BLOCKED with evidence. Does not edit application code.',
+    claude: { tools: 'Read, Grep, Glob, Bash, PowerShell', disallowed: 'Write, Edit, NotebookEdit' },
+    antigravity: { tools: ['read_file', 'run_command', 'send_message'] },
+  },
+];
+
+function sections(markdown) {
+  const out = {};
+  let current = null;
+  for (const line of markdown.replace(/\r\n/g, '\n').split('\n')) {
+    const m = /^## (.+)$/.exec(line);
+    if (m) { current = m[1].trim(); out[current] = []; } else if (current) out[current].push(line);
+  }
+  for (const k of Object.keys(out)) out[k] = out[k].join('\n').trim();
+  return out;
+}
+
+const q = (s) => JSON.stringify(s);
+
+function claudeFrontmatter(a) {
+  const lines = ['---', `name: ${a.name}`, `description: ${q(a.description)}`, `tools: ${a.claude.tools}`];
+  if (a.claude.disallowed) lines.push(`disallowedTools: ${a.claude.disallowed}`);
+  return [...lines, '---'].join('\n');
+}
+
+function antigravityFrontmatter(a) {
+  const lines = [
+    '---',
+    `name: ${a.name}`,
+    `description: ${q(a.description)}`,
+    `tools: [${a.antigravity.tools.join(', ')}]`,
+    'subagent: true',
+    'mainAgent: false',
+    'model: inherit',
+  ];
+  if (a.antigravity.policy) lines.push(`commandExecutionPolicy: ${a.antigravity.policy}`);
+  return [...lines, '---'].join('\n');
+}
+
+function build() {
+  const sec = sections(fs.readFileSync(rolesFile, 'utf8'));
+  if (!sec[SHARED]) throw new Error(`agent-roles.md has no "## ${SHARED}" section`);
+  const files = [];
+  for (const a of AGENTS) {
+    if (!sec[a.heading]) throw new Error(`agent-roles.md has no "## ${a.heading}" section`);
+    const body = `${NOTE}\n\n# ${a.heading}\n\n${sec[a.heading]}\n\n## ${SHARED}\n\n${sec[SHARED]}\n`;
+    files.push({ path: path.join('agents-claude', `${a.name}.md`), content: `${claudeFrontmatter(a)}\n\n${body}` });
+    files.push({ path: path.join('agents', `${a.name}.md`), content: `${antigravityFrontmatter(a)}\n\n${body}` });
+  }
+  return files;
+}
+
+module.exports = { AGENTS, build, sections };
+
+if (require.main === module) {
+  const check = process.argv.includes('--check');
+  let stale = 0;
+  for (const f of build()) {
+    const dest = path.join(root, f.path);
+    const have = fs.existsSync(dest) ? fs.readFileSync(dest, 'utf8').replace(/\r\n/g, '\n') : null;
+    if (check) {
+      if (have !== f.content) { console.error(`out of date: ${f.path}`); stale += 1; }
+    } else {
+      fs.mkdirSync(path.dirname(dest), { recursive: true });
+      fs.writeFileSync(dest, f.content);
+      console.log(`wrote ${f.path}`);
+    }
+  }
+  if (check) {
+    if (stale) { console.error('Run: node scripts/build-agents.js'); process.exit(1); }
+    console.log('agent files are up to date');
+  }
+}

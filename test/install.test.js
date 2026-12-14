@@ -4,10 +4,10 @@ const { spawnSync } = require('node:child_process');
 const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
+const { AGENTS } = require('../scripts/build-agents.js');
+const { parseArgs } = require('../scripts/install.js');
 
-const script = path.join(__dirname, '..', 'bin', 'install.js');
-const run = (cwd, ...args) => spawnSync(process.execPath, [script, ...args], { cwd, encoding: 'utf8' });
-const tmp = () => fs.mkdtempSync(path.join(os.tmpdir(), 'ship-feature-'));
+const script = path.join(__dirname, '..', 'scripts', 'install.js');
 const skillFiles = [
   'SKILL.md',
   'references/ponytail-rules.md',
@@ -15,42 +15,198 @@ const skillFiles = [
   'references/security-checklist.md',
   'references/agent-roles.md',
 ];
+const agentFiles = AGENTS.map((a) => `${a.name}.md`);
 
-test('installs both platforms into the current project', () => {
-  const dir = tmp();
-  const res = run(dir);
+// Every run gets its own project folder and its own fake home, so the real
+// user folders are never read or written.
+function sandbox() {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'ship-feature-'));
+  const cwd = path.join(root, 'project');
+  const home = path.join(root, 'home');
+  fs.mkdirSync(cwd);
+  fs.mkdirSync(home);
+  const run = (...args) => spawnSync(process.execPath, [script, ...args], {
+    cwd,
+    encoding: 'utf8',
+    env: { ...process.env, HOME: home, USERPROFILE: home },
+  });
+  return { root, cwd, home, run };
+}
+
+const exists = (...p) => fs.existsSync(path.join(...p));
+function assertInstalled(skillRoot, agentRoot) {
+  for (const f of skillFiles) assert.ok(exists(skillRoot, 'ship-feature', f), `${skillRoot}/${f}`);
+  for (const f of agentFiles) assert.ok(exists(agentRoot, f), `${agentRoot}/${f}`);
+}
+
+test('default: both platforms into the project, nothing in the home folder', () => {
+  const s = sandbox();
+  const res = s.run();
   assert.strictEqual(res.status, 0, res.stderr);
-  for (const root of ['.claude', '.agents']) {
-    for (const f of skillFiles) {
-      assert.ok(fs.existsSync(path.join(dir, root, 'skills', 'ship-feature', f)), `${root}/${f}`);
-    }
-  }
-});
-
-test('refuses to overwrite without --force, overwrites with it', () => {
-  const dir = tmp();
-  run(dir);
-  const marker = path.join(dir, '.claude', 'skills', 'ship-feature', 'SKILL.md');
-  fs.writeFileSync(marker, 'edited');
-
-  const skipped = run(dir);
-  assert.strictEqual(skipped.status, 1);
-  assert.strictEqual(fs.readFileSync(marker, 'utf8'), 'edited');
-
-  const forced = run(dir, '--force');
-  assert.strictEqual(forced.status, 0, forced.stderr);
-  assert.match(fs.readFileSync(marker, 'utf8'), /^---\r?\nname: ship-feature/);
+  assertInstalled(path.join(s.cwd, '.claude', 'skills'), path.join(s.cwd, '.claude', 'agents'));
+  assertInstalled(path.join(s.cwd, '.agents', 'skills'), path.join(s.cwd, '.agents', 'agents'));
+  assert.deepStrictEqual(fs.readdirSync(s.home), []);
 });
 
 test('--claude installs only Claude Code', () => {
-  const dir = tmp();
-  assert.strictEqual(run(dir, '--claude').status, 0);
-  assert.ok(fs.existsSync(path.join(dir, '.claude', 'skills', 'ship-feature')));
-  assert.ok(!fs.existsSync(path.join(dir, '.agents')));
+  const s = sandbox();
+  assert.strictEqual(s.run('--claude').status, 0);
+  assertInstalled(path.join(s.cwd, '.claude', 'skills'), path.join(s.cwd, '.claude', 'agents'));
+  assert.ok(!exists(s.cwd, '.agents'));
 });
 
-test('rejects unknown options', () => {
-  const res = run(tmp(), '--bogus');
+test('--antigravity installs only Antigravity', () => {
+  const s = sandbox();
+  assert.strictEqual(s.run('--antigravity').status, 0);
+  assertInstalled(path.join(s.cwd, '.agents', 'skills'), path.join(s.cwd, '.agents', 'agents'));
+  assert.ok(!exists(s.cwd, '.claude'));
+});
+
+test('--claude --antigravity together mean both platforms', () => {
+  const s = sandbox();
+  const res = s.run('--claude', '--antigravity');
+  assert.strictEqual(res.status, 0, res.stderr);
+  assertInstalled(path.join(s.cwd, '.claude', 'skills'), path.join(s.cwd, '.claude', 'agents'));
+  assertInstalled(path.join(s.cwd, '.agents', 'skills'), path.join(s.cwd, '.agents', 'agents'));
+});
+
+test('--global --claude installs under ~/.claude and leaves the project alone', () => {
+  const s = sandbox();
+  const res = s.run('--global', '--claude');
+  assert.strictEqual(res.status, 0, res.stderr);
+  assertInstalled(path.join(s.home, '.claude', 'skills'), path.join(s.home, '.claude', 'agents'));
+  assert.deepStrictEqual(fs.readdirSync(s.cwd), []);
+});
+
+test('--global --antigravity installs under ~/.gemini/config only, not ~/.agents', () => {
+  const s = sandbox();
+  const res = s.run('--global', '--antigravity');
+  assert.strictEqual(res.status, 0, res.stderr);
+  assertInstalled(path.join(s.home, '.gemini', 'config', 'skills'), path.join(s.home, '.gemini', 'config', 'agents'));
+  assert.ok(!exists(s.home, '.agents'), 'must not create a duplicate under ~/.agents');
+  assert.deepStrictEqual(fs.readdirSync(s.cwd), []);
+});
+
+test('--global with no platform flag installs both global locations', () => {
+  const s = sandbox();
+  const res = s.run('--global');
+  assert.strictEqual(res.status, 0, res.stderr);
+  assertInstalled(path.join(s.home, '.claude', 'skills'), path.join(s.home, '.claude', 'agents'));
+  assertInstalled(path.join(s.home, '.gemini', 'config', 'skills'), path.join(s.home, '.gemini', 'config', 'agents'));
+});
+
+test('parseArgs: platform selection and flags', () => {
+  assert.deepStrictEqual(parseArgs([]).platforms, ['claude', 'antigravity']);
+  assert.deepStrictEqual(parseArgs(['--claude']).platforms, ['claude']);
+  assert.deepStrictEqual(parseArgs(['--antigravity']).platforms, ['antigravity']);
+  assert.deepStrictEqual(parseArgs(['--antigravity', '--claude']).platforms, ['claude', 'antigravity']);
+  const p = parseArgs(['--global', '--force', '--bogus']);
+  assert.ok(p.global && p.force);
+  assert.deepStrictEqual(p.unknown, ['--bogus']);
+});
+
+test('rejects unknown options with usage and exit 1', () => {
+  const s = sandbox();
+  const res = s.run('--bogus');
   assert.strictEqual(res.status, 1);
   assert.match(res.stderr, /--bogus/);
+  assert.match(res.stderr, /Usage/);
+  assert.deepStrictEqual(fs.readdirSync(s.cwd), []);
+});
+
+test('--help exits 0 and documents every flag and destination', () => {
+  const res = sandbox().run('--help');
+  assert.strictEqual(res.status, 0);
+  for (const needle of ['--claude', '--antigravity', '--global', '--force', '.gemini/config/skills']) {
+    assert.ok(res.stdout.includes(needle), needle);
+  }
+});
+
+test('an existing installation is protected without --force, and the exit code says so', () => {
+  const s = sandbox();
+  s.run('--claude');
+  const marker = path.join(s.cwd, '.claude', 'skills', 'ship-feature', 'SKILL.md');
+  fs.writeFileSync(marker, 'edited');
+
+  const res = s.run();
+  assert.strictEqual(res.status, 1);
+  assert.match(res.stderr, /--force/);
+  assert.strictEqual(fs.readFileSync(marker, 'utf8'), 'edited');
+  assertInstalled(path.join(s.cwd, '.agents', 'skills'), path.join(s.cwd, '.agents', 'agents'));
+});
+
+test('--force replaces the installation and keeps unrelated user files', () => {
+  const s = sandbox();
+  s.run('--claude');
+  const marker = path.join(s.cwd, '.claude', 'skills', 'ship-feature', 'SKILL.md');
+  fs.writeFileSync(marker, 'edited');
+  const mine = path.join(s.cwd, '.claude', 'agents', 'my-own-agent.md');
+  fs.writeFileSync(mine, 'mine');
+  fs.mkdirSync(path.join(s.cwd, '.claude', 'skills', 'other-skill'));
+
+  const res = s.run('--claude', '--force');
+  assert.strictEqual(res.status, 0, res.stderr);
+  assert.match(fs.readFileSync(marker, 'utf8'), /^---\r?\nname: ship-feature/);
+  assert.strictEqual(fs.readFileSync(mine, 'utf8'), 'mine');
+  assert.ok(exists(s.cwd, '.claude', 'skills', 'other-skill'));
+  const leftovers = fs.readdirSync(path.join(s.cwd, '.claude', 'skills')).filter((n) => /\.(tmp|bak)/.test(n));
+  assert.deepStrictEqual(leftovers, []);
+});
+
+test("a user's own agent with the same name blocks the platform without --force, and nothing is half-installed", () => {
+  const s = sandbox();
+  fs.mkdirSync(path.join(s.cwd, '.claude', 'agents'), { recursive: true });
+  const theirs = path.join(s.cwd, '.claude', 'agents', 'backend-engineer.md');
+  fs.writeFileSync(theirs, 'theirs');
+
+  const res = s.run('--claude');
+  assert.strictEqual(res.status, 1);
+  assert.strictEqual(fs.readFileSync(theirs, 'utf8'), 'theirs');
+  assert.ok(!exists(s.cwd, '.claude', 'skills', 'ship-feature'));
+});
+
+test('a failure part-way rolls back and restores the previous installation', () => {
+  const s = sandbox();
+  s.run('--claude');
+  const marker = path.join(s.cwd, '.claude', 'skills', 'ship-feature', 'SKILL.md');
+  fs.writeFileSync(marker, 'edited');
+  // Block the agents destination: a file where a folder is needed.
+  fs.rmSync(path.join(s.cwd, '.claude', 'agents'), { recursive: true });
+  fs.writeFileSync(path.join(s.cwd, '.claude', 'agents'), 'not a folder');
+
+  const res = s.run('--claude', '--force');
+  assert.strictEqual(res.status, 1);
+  assert.match(res.stderr, /Failed for Claude Code/);
+  assert.strictEqual(fs.readFileSync(marker, 'utf8'), 'edited');
+  assert.strictEqual(fs.readFileSync(path.join(s.cwd, '.claude', 'agents'), 'utf8'), 'not a folder');
+  const leftovers = fs.readdirSync(path.join(s.cwd, '.claude', 'skills')).filter((n) => /\.(tmp|bak)/.test(n));
+  assert.deepStrictEqual(leftovers, []);
+});
+
+test('a fresh install that fails leaves no skill folder and the other platform still installs', () => {
+  const s = sandbox();
+  fs.mkdirSync(path.join(s.cwd, '.claude'));
+  fs.writeFileSync(path.join(s.cwd, '.claude', 'agents'), 'not a folder');
+
+  const res = s.run();
+  assert.strictEqual(res.status, 1);
+  assert.ok(!exists(s.cwd, '.claude', 'skills', 'ship-feature'));
+  assertInstalled(path.join(s.cwd, '.agents', 'skills'), path.join(s.cwd, '.agents', 'agents'));
+});
+
+test('an incomplete package is refused with a clear message and writes nothing', () => {
+  const s = sandbox();
+  const pkg = path.join(s.root, 'pkg');
+  fs.mkdirSync(path.join(pkg, 'scripts'), { recursive: true });
+  fs.copyFileSync(script, path.join(pkg, 'scripts', 'install.js'));
+
+  const res = spawnSync(process.execPath, [path.join(pkg, 'scripts', 'install.js')], {
+    cwd: s.cwd,
+    encoding: 'utf8',
+    env: { ...process.env, HOME: s.home, USERPROFILE: s.home },
+  });
+  assert.strictEqual(res.status, 1);
+  assert.match(res.stderr, /incomplete/);
+  assert.match(res.stderr, /SKILL\.md/);
+  assert.deepStrictEqual(fs.readdirSync(s.cwd), []);
 });

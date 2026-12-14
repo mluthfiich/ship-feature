@@ -1,4 +1,6 @@
 node_modules/
 docs/task-contract.md
 .claude/skills/
+.claude/agents/
 .agents/skills/
+.agents/agents/

@@ -1,0 +1,117 @@
+const { test } = require('node:test');
+const assert = require('node:assert');
+const { spawnSync } = require('node:child_process');
+const fs = require('node:fs');
+const path = require('node:path');
+const { AGENTS } = require('../scripts/build-agents.js');
+
+const root = path.join(__dirname, '..');
+const read = (...p) => fs.readFileSync(path.join(root, ...p), 'utf8');
+const json = (...p) => JSON.parse(read(...p));
+const exists = (...p) => fs.existsSync(path.join(root, ...p));
+
+const pkg = json('package.json');
+const claudePlugin = json('.claude-plugin', 'plugin.json');
+const claudeMarket = json('.claude-plugin', 'marketplace.json');
+const agyPlugin = json('.antigravity-plugin', 'plugin.json');
+const agyMarket = json('.agents', 'plugins', 'marketplace.json');
+
+const REPO = 'https://github.com/mluthfiich/ship-feature';
+// Keys allowed by the Antigravity plugin schema (additionalProperties is false).
+const AGY_KEYS = ['$schema', 'name', 'displayName', 'description', 'version', 'disabled', 'logo',
+  'suggestedPrompts', 'skills', 'author', 'homepage', 'repository', 'license', 'keywords', 'extensions'];
+
+test('every manifest is valid JSON with the same name and version', () => {
+  const entry = claudeMarket.plugins.find((p) => p.name === 'ship-feature');
+  assert.ok(entry, 'marketplace lists the plugin');
+  for (const [where, v] of [['package.json', pkg.version], ['.claude-plugin/plugin.json', claudePlugin.version],
+    ['claude marketplace entry', entry.version], ['.antigravity-plugin/plugin.json', agyPlugin.version]]) {
+    assert.match(v, /^\d+\.\d+\.\d+$/, `${where} has a semver version`);
+    assert.strictEqual(v, pkg.version, `${where} matches package.json`);
+  }
+  for (const n of [pkg.name, claudePlugin.name, agyPlugin.name]) assert.strictEqual(n, 'ship-feature');
+});
+
+test('metadata points at the real repository and declares the license', () => {
+  assert.strictEqual(pkg.license, 'MIT');
+  assert.strictEqual(claudePlugin.license, 'MIT');
+  assert.strictEqual(agyPlugin.license, 'MIT');
+  assert.strictEqual(claudePlugin.repository, REPO);
+  assert.strictEqual(agyPlugin.repository, REPO);
+  assert.strictEqual(claudePlugin.homepage, REPO);
+  assert.strictEqual(agyPlugin.homepage, REPO);
+  assert.ok(claudePlugin.author && claudePlugin.author.name, 'Claude plugin has an author');
+  assert.ok(agyPlugin.author, 'Antigravity plugin has an author');
+  assert.ok(exists('LICENSE'));
+});
+
+test('Claude plugin declares exactly the six agents and every path resolves', () => {
+  assert.ok(Array.isArray(claudePlugin.agents));
+  const names = claudePlugin.agents.map((p) => {
+    assert.ok(p.startsWith('./'), `${p} must start with ./`);
+    assert.ok(p.endsWith('.md'), `${p} must be a .md file, not a directory`);
+    assert.ok(exists(p), `${p} exists`);
+    return path.basename(p, '.md');
+  });
+  assert.deepStrictEqual([...names].sort(), AGENTS.map((a) => a.name).sort());
+  assert.strictEqual(new Set(names).size, names.length, 'agent names are unique');
+  assert.ok(exists('skills', 'ship-feature', 'SKILL.md'), 'default skills/ folder holds the skill');
+});
+
+test('Claude marketplace has the required fields and a resolvable source', () => {
+  assert.ok(claudeMarket.name && claudeMarket.owner && claudeMarket.owner.name);
+  const entry = claudeMarket.plugins[0];
+  assert.ok(entry.name && entry.source);
+  assert.ok(entry.source.startsWith('./'));
+  assert.ok(exists('.claude-plugin', 'plugin.json'), 'the source folder holds the plugin manifest');
+});
+
+test('Antigravity plugin uses only schema keys, a valid name, and finds its components', () => {
+  for (const k of Object.keys(agyPlugin)) assert.ok(AGY_KEYS.includes(k), `unknown key "${k}" (schema is closed)`);
+  assert.match(agyPlugin.name, /^[a-z0-9]+(-[a-z0-9]+)*$/);
+  assert.strictEqual(agyPlugin.$schema, 'https://antigravity.google/schemas/v1/plugin.json');
+  assert.ok(agyPlugin.displayName && agyPlugin.description);
+  assert.ok(exists('skills', 'ship-feature', 'SKILL.md'));
+  const found = fs.readdirSync(path.join(root, 'agents')).filter((f) => f.endsWith('.md')).map((f) => path.basename(f, '.md'));
+  assert.deepStrictEqual(found.sort(), AGENTS.map((a) => a.name).sort(), 'agents/ holds exactly the six agents');
+});
+
+test('Antigravity marketplace file parses and lists this plugin', () => {
+  // The format of this file is not documented by Antigravity; this only checks structure.
+  assert.ok(Array.isArray(agyMarket.plugins));
+  assert.ok(agyMarket.plugins.some((p) => p.name === agyPlugin.name));
+});
+
+test('package.json: bin target and shipped files exist, installer can find its sources', () => {
+  assert.strictEqual(pkg.bin['ship-feature'], 'scripts/install.js');
+  assert.ok(!exists('bin'), 'no bin/ folder: Claude Code would treat it as plugin executables');
+  for (const f of pkg.files) assert.ok(exists(f), `files entry ${f} exists`);
+  for (const needed of ['scripts/install.js', 'skills/ship-feature', 'agents', 'agents-claude']) {
+    assert.ok(pkg.files.includes(needed), `files ships ${needed}`);
+  }
+  assert.match(pkg.engines.node, />=18/);
+});
+
+test('CI runs the tests on pushes to main and on pull requests across OSes and Node versions', () => {
+  const ci = read('.github', 'workflows', 'ci.yml');
+  assert.match(ci, /push:\s*\n\s*branches: \[main\]/);
+  assert.match(ci, /pull_request:/);
+  assert.match(ci, /run: npm test/);
+  assert.match(ci, /build-agents\.js --check/);
+  for (const os of ['ubuntu-latest', 'windows-latest', 'macos-latest']) assert.ok(ci.includes(os), os);
+  assert.match(ci, /node: \[18,/);
+});
+
+test('npm pack includes the installer, skill, and both agent folders', () => {
+  const res = spawnSync('npm', ['pack', '--dry-run', '--json', '--ignore-scripts'], { cwd: root, encoding: 'utf8', shell: true });
+  assert.strictEqual(res.status, 0, res.stderr);
+  const files = JSON.parse(res.stdout)[0].files.map((f) => f.path.replace(/\\/g, '/'));
+  for (const a of AGENTS) {
+    assert.ok(files.includes(`agents/${a.name}.md`), `agents/${a.name}.md`);
+    assert.ok(files.includes(`agents-claude/${a.name}.md`), `agents-claude/${a.name}.md`);
+  }
+  for (const f of ['scripts/install.js', 'skills/ship-feature/SKILL.md', 'skills/ship-feature/references/agent-roles.md']) {
+    assert.ok(files.includes(f), f);
+  }
+  assert.ok(!files.some((f) => f.startsWith('test/') || f.startsWith('docs/')), 'tests and docs are not shipped');
+});
