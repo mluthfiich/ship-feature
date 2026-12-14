@@ -61,7 +61,8 @@ The approval word is `lanjut` (Indonesian for "continue"); an equally clear appr
 - Node.js 18 or newer for the installer.
 - The skill needs a platform that can spawn sub-agents. If none is available, the skill stops and asks your permission for a serial fallback; it does not pretend to run in parallel.
 - Tested in Claude Code: discovery, invocation, approval gate, resume, review, remediation, and QA.
-- Antigravity in VS Code: not yet tested (discovery, invocation, sub-agents). The file layout follows its official documentation.
+- Antigravity: tested only through the `agy` CLI in headless mode (`agy --print`), not in the VS Code panel. Observed: the skill is discovered, `/ship-feature` expands, the preflight runs, and the orchestrator calls `invoke_subagent`. Not observed: the orchestrator waiting for the sub-agent. In two headless runs (model `gemini-4-hydrogen-low`) the run ended right after the spawn, so `docs/task-contract.md` was never written and the approval gate was not reached. Whether the cause is the model or headless mode is unknown. Use the VS Code panel or an interactive session, and check that the contract file exists before you approve anything.
+- Antigravity headless mode soft-denies shell commands that have no allow rule. On Windows (PowerShell) a `command(...)` rule must match the whole line, so use `command(regex:...)` in `permissions.allow`.
 - Parallel execution has not been shown to overlap; the only thing observed is two agents launched in one batch.
 
 ## Uninstall
