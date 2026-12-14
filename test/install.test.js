@@ -8,7 +8,12 @@ const path = require('node:path');
 const script = path.join(__dirname, '..', 'bin', 'install.js');
 const run = (cwd, ...args) => spawnSync(process.execPath, [script, ...args], { cwd, encoding: 'utf8' });
 const tmp = () => fs.mkdtempSync(path.join(os.tmpdir(), 'ship-feature-'));
-const skillFiles = ['SKILL.md', 'references/ponytail-rules.md', 'references/unslop-checklist.md'];
+const skillFiles = [
+  'SKILL.md',
+  'references/ponytail-rules.md',
+  'references/unslop-checklist.md',
+  'references/security-checklist.md',
+];
 
 test('installs both platforms into the current project', () => {
   const dir = tmp();

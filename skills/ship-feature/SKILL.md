@@ -24,7 +24,7 @@ Write workflow documents (the task contract, the reports) in the language of the
 ## Preflight (before any delegation)
 
 1. Confirm the active workspace root.
-2. Read `references/ponytail-rules.md` and `references/unslop-checklist.md` (paths relative to this skill's folder).
+2. Read `references/ponytail-rules.md`, `references/unslop-checklist.md`, and `references/security-checklist.md` (paths relative to this skill's folder).
 3. Read the PRD and the project instructions: `AGENTS.md`, `CLAUDE.md`, README, contributor guide, configuration.
 4. Check the working tree (`git status` if it is a Git repo) and note any existing user changes; do not touch them.
 5. Check which sub-agent and concurrency mechanisms this platform actually offers, and record the result. If there are no isolated sub-agents, or no parallel execution, report the capability gap and ask for approval of a fallback before continuing.
@@ -34,7 +34,7 @@ If `docs/task-contract.md` already exists, read it first. Its state decides the 
 
 ## How to delegate
 
-One agent = one task. Give each agent: its role, the content or path of the approved `docs/task-contract.md`, the paths it may change, the relevant `references/*.md`, and the report format (files changed, commands, actual results, risks). Do not give context the task does not need. Each agent writes its result into the Workflow State of the contract, or returns it to you to record.
+One agent = one task. Give each agent: its role, the content or path of the approved `docs/task-contract.md`, the paths it may change, the relevant `references/*.md`, and the report format (files changed, commands, actual results, risks). Do not give context the task does not need. Implementation agents self-check against `references/unslop-checklist.md` and `references/security-checklist.md` before reporting done. Each agent writes its result into the Workflow State of the contract, or returns it to you to record.
 
 ## Phase 1: PM & Architect (sequential)
 
@@ -93,14 +93,16 @@ Spawn `backend-engineer` and `frontend-engineer` in one parallel batch only if t
 
 If an agent needs a contract change, it stops and reports. The orchestrator proposes the change to the user, updates the contract once approved, then distributes it to both agents (see `references/ponytail-rules.md`).
 
-## Phase 3: Two-Stage Review (parallel)
+## Phase 3: Two-Stage Review, including security (parallel)
 
 Once both workers are done, spawn two independent reviewers in one parallel batch (same parallel rules as Phase 2). Both review `git diff` and the implementation, without changing code. If it is not a Git repo, compare against the list of files the workers reported.
 
 - `spec-compliance-reviewer`: compare with the PRD, the original request, `docs/task-contract.md`, the acceptance criteria, the API/DTO contract, and the ownership boundaries. Look for missing requirements, wrong behavior, unhandled edge cases, scope creep, and DTO/API mismatches.
-- `quality-unslop-reviewer`: compare with `references/ponytail-rules.md`, `references/unslop-checklist.md`, the repo conventions, and the design system. Look for over-engineering, unneeded dependencies, useless wrappers, duplication, layer leakage, bad error handling, debug residue, weak types, generic UI, and missing UI states.
+- `quality-unslop-reviewer` (code review and security review in one pass, one findings list): compare with `references/ponytail-rules.md`, `references/unslop-checklist.md`, `references/security-checklist.md`, the repo conventions, and the design system.
+  - Code review: look for over-engineering, unneeded dependencies, useless wrappers, duplication, layer leakage, bad error handling, debug residue, weak types, generic UI, and missing UI states.
+  - Security review: walk `references/security-checklist.md` against the diff. Report only what applies, with evidence, and name the checklist areas that do not apply. Read-only: never run exploits or destructive probes, and do not install a scanner without the user's approval.
 
-Finding format (all fields required): ID; severity Critical/Major/Minor/Informational; category; file + location; evidence from the diff; why it violates the contract or rule; the correction requested; the responsible agent.
+Finding format (all fields required): ID; severity Critical/Major/Minor/Informational; category; file + location; evidence from the diff; why it violates the contract or rule; the correction requested; the responsible agent. Security findings use category `security`, name the checklist item, and take their severity from the guide in `references/security-checklist.md`.
 
 Remediation:
 - Critical and Major must be fixed before QA. Send a specific correction ticket to the owning Backend/Frontend agent; re-run the affected tests and the relevant reviewer on the changed diff.
@@ -109,7 +111,7 @@ Remediation:
 
 ## Phase 4: QA (sequential)
 
-Only after all Critical/Major findings are resolved. Delegate to an independent QA agent. QA: inspect the final diff against the acceptance criteria; run the relevant unit and integration tests; API/contract tests if available; E2E/Playwright only if already installed and configured; verify the happy path, validation errors, authorization errors, and not-found/conflict cases where relevant; migrations and rollback if present and safe to test; regressions in affected flows; the relevant build, type-check, and lint. Record the commands and actual results. Distinguish PASS, FAIL, BLOCKED, SKIPPED, NOT RUN, and flaky.
+Only after all Critical/Major findings are resolved. Delegate to an independent QA agent. QA: inspect the final diff against the acceptance criteria; run the relevant unit and integration tests; API/contract tests if available; E2E/Playwright only if already installed and configured; verify the happy path, validation errors, authorization errors, and not-found/conflict cases where relevant, and that every Critical/Major security finding fixed in Phase 3 is covered by a test or a recorded manual check; migrations and rollback if present and safe to test; regressions in affected flows; the relevant build, type-check, and lint. Record the commands and actual results. Distinguish PASS, FAIL, BLOCKED, SKIPPED, NOT RUN, and flaky.
 
 Do not add an E2E framework/dependency or new test infrastructure without the user's approval. If it is unavailable, do the strongest verification possible and report the gap.
 
