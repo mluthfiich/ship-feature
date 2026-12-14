@@ -45,7 +45,7 @@ test('metadata points at the real repository and declares the license', () => {
   assert.ok(exists('LICENSE'));
 });
 
-test('Claude plugin declares exactly the seven agents and every path resolves', () => {
+test('Claude plugin declares exactly the nine agents and every path resolves', () => {
   assert.ok(Array.isArray(claudePlugin.agents));
   const names = claudePlugin.agents.map((p) => {
     assert.ok(p.startsWith('./'), `${p} must start with ./`);
@@ -73,7 +73,7 @@ test('Antigravity plugin uses only schema keys, a valid name, and finds its comp
   assert.ok(agyPlugin.displayName && agyPlugin.description);
   assert.ok(exists('skills', 'ship-feature', 'SKILL.md'));
   const found = fs.readdirSync(path.join(root, 'agents')).filter((f) => f.endsWith('.md')).map((f) => path.basename(f, '.md'));
-  assert.deepStrictEqual(found.sort(), AGENTS.map((a) => a.name).sort(), 'agents/ holds exactly the seven agents');
+  assert.deepStrictEqual(found.sort(), AGENTS.map((a) => a.name).sort(), 'agents/ holds exactly the nine agents');
 });
 
 test('Antigravity marketplace file parses and lists this plugin', () => {

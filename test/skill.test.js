@@ -26,10 +26,10 @@ function frontmatter(source) {
 }
 
 // No shell and no write tool: a shell can write files, so these are the only truly read-only roles.
-const STRICT = ['pm-architect', 'ui-ux-designer', 'spec-compliance-reviewer', 'quality-unslop-reviewer'];
+const STRICT = ['pm-architect', 'researcher', 'ui-ux-designer', 'seo-specialist', 'spec-compliance-reviewer', 'quality-unslop-reviewer'];
 const SHELL = ['Bash', 'PowerShell'];
 const WRITE = ['Edit', 'Write', 'NotebookEdit'];
-const CLAUDE_TOOLS = new Set(['Read', 'Grep', 'Glob', 'Edit', 'Write', 'Bash', 'PowerShell', 'NotebookEdit']);
+const CLAUDE_TOOLS = new Set(['Read', 'Grep', 'Glob', 'Edit', 'Write', 'Bash', 'PowerShell', 'NotebookEdit', 'WebSearch', 'WebFetch']);
 const CLAUDE_FORBIDDEN_IN_PLUGINS = ['hooks', 'mcpServers', 'permissionMode'];
 const AGY_TOOLS = new Set(['read_file', 'edit_file', 'write_file', 'run_command', 'send_message', 'search_web']);
 const AGY_MODELS = new Set(['inherit', 'flash', 'pro', 'flash_lite']);
@@ -55,7 +55,7 @@ test('every reference SKILL.md names exists, and no reference is orphaned', () =
   for (const f of onDisk) assert.ok(named.has(f), `references/${f} is never mentioned by SKILL.md`);
 });
 
-test('SKILL.md delegates to all seven agents by name and keeps the four phases and the gate', () => {
+test('SKILL.md delegates to all nine agents by name and keeps the four phases and the gate', () => {
   const src = text(skillDir, 'SKILL.md');
   for (const a of AGENTS) assert.ok(src.includes(`\`${a.name}\``), `SKILL.md names ${a.name}`);
   for (const heading of ['## Phase 1', '## Human Approval Gate', '## Phase 2', '## Phase 3', '## Phase 4', '## Final report']) {
@@ -83,7 +83,7 @@ test('audit is part of the one review pass: skill, reviewer profile, and checkli
     assert.match(body, /audit-checklist\.md/, `${platformDir}: reviewer walks the audit checklist`);
     assert.match(body, /pre-existing/, `${platformDir}: reviewer marks pre-existing findings`);
   }
-  assert.strictEqual(AGENTS.length, 7, 'UI/UX is the seventh specialist; audit remains folded into the quality reviewer');
+  assert.strictEqual(AGENTS.length, 9, 'Researcher, UI/UX, and SEO are dedicated specialists; audit remains folded into the quality reviewer');
 });
 
 test('agent-roles.md holds the shared bar and one section per agent', () => {
@@ -125,6 +125,34 @@ test('UI/UX designer is a read-only pre-approval specialist with a Frontend hand
   }
 });
 
+test('Researcher and SEO specialist are read-only web-research agents with explicit applicability', () => {
+  const sec = sections(text(skillDir, 'references', 'agent-roles.md'));
+  for (const [name, artifact] of [['Researcher', 'docs/research-brief.md'], ['SEO specialist', 'docs/seo-spec.md']]) {
+    const profile = sec[name];
+    assert.ok(profile, `${name} canonical profile exists`);
+    assert.match(profile, /read-only/i);
+    assert.match(profile, /no shell/i);
+    assert.ok(profile.includes(artifact));
+  }
+  assert.match(sec['Researcher'], /publication\/update date/i);
+  assert.match(sec['SEO specialist'], /structured data/i);
+  assert.match(sec['SEO specialist'], /Never promise search ranking/i);
+  const skill = text(skillDir, 'SKILL.md');
+  for (const phase of ['Phase 1A: Researcher', 'Phase 1B: UI/UX Designer', 'Phase 1C: SEO specialist']) assert.ok(skill.includes(phase));
+  for (const artifact of ['docs/research-brief.md', 'docs/ui-ux-spec.md', 'docs/seo-spec.md']) assert.ok(skill.includes(artifact));
+  for (const dir of ['agents', 'agents-claude']) for (const name of ['researcher', 'seo-specialist']) {
+    const { data } = frontmatter(text(root, dir, `${name}.md`));
+    assert.strictEqual(data.name, name);
+    if (dir === 'agents') {
+      assert.ok(data.tools.includes('search_web') && data.tools.includes('read_file'));
+      assert.ok(!data.tools.includes('run_command') && !data.tools.includes('write_file'));
+    } else {
+      assert.ok(data.tools.includes('WebSearch') && data.tools.includes('WebFetch'));
+      assert.ok(!data.tools.includes('Bash') && !data.tools.includes('Write'));
+    }
+  }
+});
+
 test('generated agent files are in sync with agent-roles.md', () => {
   for (const f of build()) {
     assert.strictEqual(text(root, f.path), f.content, `${f.path} is stale: run node scripts/build-agents.js`);
@@ -132,7 +160,7 @@ test('generated agent files are in sync with agent-roles.md', () => {
 });
 
 for (const [platform, dir] of [['Claude Code', 'agents-claude'], ['Antigravity', 'agents']]) {
-  test(`${platform}: seven agents with unique names, real descriptions, and role text`, () => {
+  test(`${platform}: nine agents with unique names, real descriptions, and role text`, () => {
     const files = fs.readdirSync(path.join(root, dir)).filter((f) => f.endsWith('.md')).sort();
     assert.deepStrictEqual(files, AGENTS.map((a) => `${a.name}.md`).sort());
     const names = new Set();
