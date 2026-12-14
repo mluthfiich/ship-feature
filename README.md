@@ -2,6 +2,8 @@
 
 The `/ship-feature` skill for Claude Code and Antigravity (VS Code). One command orchestrates a feature from PRD to verification: PM/Architect, Backend, Frontend, two reviewers, then QA, with a human approval gate before any implementation.
 
+![ship-feature workflow: Plan, Approve, Build, Review, Verify, Report](assets/ship-feature-flow.svg)
+
 ## Install
 
 Pick one method. Do not combine several methods for the same project.
@@ -52,7 +54,7 @@ Do not install globally and per project for the same project; two copies with th
 
 The flow: analysis and `docs/task-contract.md`, stop and wait for you to reply `lanjut` (Indonesian for "continue"), Backend and Frontend implementation with TDD, spec and quality review, then QA and a final report. Workflow state is kept in `docs/task-contract.md` so it can resume after a context change. The skill never commits, pushes, or deploys.
 
-The skill's instructions are written in Indonesian, and the approval word is `lanjut`. An equally clear approval in another language is accepted.
+The approval word is `lanjut` (Indonesian for "continue"); an equally clear approval such as "continue" or "approved" also works. The skill's instructions are in English, except the frontmatter `description`, which stays in Indonesian, verbatim from the original spec.
 
 ## Requirements and limitations
 

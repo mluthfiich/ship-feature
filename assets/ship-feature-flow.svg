@@ -1,0 +1,93 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 960 336" width="960" height="336" role="img" aria-labelledby="t d">
+  <title id="t">ship-feature workflow</title>
+  <desc id="d">Six steps from PRD to verified feature: Plan, Approve, Build, Review, Verify, Report. Approval is required before Build. Critical or Major review findings loop back to Build.</desc>
+  <style>
+    :root { --bg:#ffffff; --line:#d0d7de; --box:#f6f8fa; --fg:#1f2328; --muted:#59636e; --accent:#0969da; --gate:#9a6700; }
+    @media (prefers-color-scheme: dark) {
+      :root { --bg:#0d1117; --line:#30363d; --box:#161b22; --fg:#e6edf3; --muted:#9198a1; --accent:#4493f8; --gate:#d29922; }
+    }
+    text { font-family: -apple-system, "Segoe UI", Helvetica, Arial, sans-serif; fill: var(--fg); }
+    .muted { fill: var(--muted); }
+    .card { fill: var(--bg); stroke: var(--line); }
+    .box { fill: var(--box); stroke: var(--line); stroke-width: 1.5; }
+    .gatebox { stroke: var(--gate); }
+    .rail { stroke: var(--line); stroke-width: 2; fill: none; }
+    .arrow { fill: var(--muted); }
+    .loop { fill: none; stroke: var(--muted); stroke-width: 1.5; stroke-dasharray: 5 5; animation: march 1s linear infinite; }
+    .hl { opacity: 0; fill: var(--accent); fill-opacity: .12; stroke: var(--accent); stroke-width: 2; animation: on 12s linear infinite; }
+    .hl.gate { fill: var(--gate); stroke: var(--gate); }
+    .packet { fill: var(--accent); }
+    .s2 { animation-delay: 1.8s; } .s3 { animation-delay: 3.6s; } .s4 { animation-delay: 5.4s; }
+    .s5 { animation-delay: 7.2s; } .s6 { animation-delay: 9s; }
+    @keyframes on { 0% { opacity: 0 } 2% { opacity: 1 } 13% { opacity: 1 } 16% { opacity: 0 } 100% { opacity: 0 } }
+    @keyframes march { to { stroke-dashoffset: -10 } }
+    @media (prefers-reduced-motion: reduce) { .hl, .loop { animation: none; } .packet { display: none; } }
+  </style>
+  <defs>
+    <marker id="a" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path class="arrow" d="M0 0L10 5L0 10z"/></marker>
+  </defs>
+
+  <rect class="card" x="0.5" y="0.5" width="959" height="335" rx="12"/>
+  <text x="16" y="34" font-size="16" font-weight="600">From PRD to verified feature</text>
+  <text class="muted" x="16" y="54" font-size="12">One command. Six steps. Human approval before any code.</text>
+
+  <path class="rail" d="M16 165 H944"/>
+  <g fill="none" stroke="var(--muted)" stroke-width="1.5">
+    <path d="M146 165 H172" marker-end="url(#a)"/><path d="M306 165 H332" marker-end="url(#a)"/>
+    <path d="M466 165 H492" marker-end="url(#a)"/><path d="M626 165 H652" marker-end="url(#a)"/>
+    <path d="M786 165 H812" marker-end="url(#a)"/>
+  </g>
+
+  <rect class="box" x="16" y="110" width="128" height="110" rx="8"/>
+  <rect class="box gatebox" x="176" y="110" width="128" height="110" rx="8"/>
+  <rect class="box" x="336" y="110" width="128" height="110" rx="8"/>
+  <rect class="box" x="496" y="110" width="128" height="110" rx="8"/>
+  <rect class="box" x="656" y="110" width="128" height="110" rx="8"/>
+  <rect class="box" x="816" y="110" width="128" height="110" rx="8"/>
+
+  <rect class="hl" x="16" y="110" width="128" height="110" rx="8"/>
+  <rect class="hl gate s2" x="176" y="110" width="128" height="110" rx="8"/>
+  <rect class="hl s3" x="336" y="110" width="128" height="110" rx="8"/>
+  <rect class="hl s4" x="496" y="110" width="128" height="110" rx="8"/>
+  <rect class="hl s5" x="656" y="110" width="128" height="110" rx="8"/>
+  <rect class="hl s6" x="816" y="110" width="128" height="110" rx="8"/>
+
+  <g text-anchor="middle">
+    <text x="80" y="137" font-size="15" font-weight="600">1 Plan</text>
+    <text x="80" y="194" font-size="12">PM &amp; Architect</text>
+    <text class="muted" x="80" y="210" font-size="11">task-contract.md</text>
+
+    <text x="240" y="137" font-size="15" font-weight="600">2 Approve</text>
+    <text x="240" y="194" font-size="12">Human gate</text>
+    <text class="muted" x="240" y="210" font-size="11">waits for lanjut</text>
+
+    <text x="400" y="137" font-size="15" font-weight="600">3 Build</text>
+    <text x="400" y="194" font-size="12">Backend + Frontend</text>
+    <text class="muted" x="400" y="210" font-size="11">TDD, parallel batch</text>
+
+    <text x="560" y="137" font-size="15" font-weight="600">4 Review</text>
+    <text x="560" y="194" font-size="12">Spec + Quality</text>
+    <text class="muted" x="560" y="210" font-size="11">parallel reviewers</text>
+
+    <text x="720" y="137" font-size="15" font-weight="600">5 Verify</text>
+    <text x="720" y="194" font-size="12">Independent QA</text>
+    <text class="muted" x="720" y="210" font-size="11">evidence per AC</text>
+
+    <text x="880" y="137" font-size="15" font-weight="600">6 Report</text>
+    <text x="880" y="194" font-size="12">Final report</text>
+    <text class="muted" x="880" y="210" font-size="11">no push or deploy</text>
+  </g>
+
+  <path class="loop" d="M240 108 V100 Q240 94 234 94 H86 Q80 94 80 100 V106" marker-end="url(#a)"/>
+  <text class="muted" x="160" y="88" font-size="11" text-anchor="middle">changes requested</text>
+
+  <path class="loop" d="M560 222 V256 Q560 262 554 262 H406 Q400 262 400 256 V226" marker-end="url(#a)"/>
+  <text class="muted" x="480" y="284" font-size="12" text-anchor="middle">Critical or Major finding: fix ticket, then re-review</text>
+
+  <text class="muted" x="16" y="320" font-size="11">State lives in docs/task-contract.md, so a run can resume after a context change.</text>
+
+  <circle class="packet" r="5" cx="0" cy="0" opacity="0">
+    <animateMotion dur="12s" repeatCount="indefinite" path="M80 165 H880" keyPoints="0;1;1" keyTimes="0;0.75;1" calcMode="linear"/>
+    <animate attributeName="opacity" values="0;1;1;0;0" keyTimes="0;0.02;0.78;0.82;1" dur="12s" repeatCount="indefinite"/>
+  </circle>
+</svg>
