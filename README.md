@@ -125,7 +125,7 @@ Last checked against Claude Code 2.1.346 and `agy` 1.5.30 on Windows.
 | Antigravity CLI headless: Phase 4 (QA), resuming a phase left `running`, the final report | **Not run** |
 | Antigravity panel in VS Code | **Not tested** |
 | Parallel execution actually overlapping | **Not verified** |
-| Tests on Ubuntu, Windows, and macOS with Node 18, 22, and 24 | **Verified** in GitHub Actions: the first run passed 9 of 9 jobs (on the commit before the audit was added) |
+| Tests on Ubuntu, Windows, and macOS with Node 18, 22, and 24 | **Verified** in GitHub Actions: 9 of 9 jobs passed on the first run, and again on the commit that added the audit (`1bf09d2`) |
 | Audit in the review pass (checklist, reviewer profile, skill wording) | **Partially verified**: structure and wording by the tests; behavior checked once by a reviewer on a sample with planted flaws (7 of 7 found); not run end to end on either platform |
 | Marketplace publication | **Not ready**: no logo or icon (`agy` and `claude plugin validate` both warn) |
 
