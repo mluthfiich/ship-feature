@@ -2,7 +2,7 @@
 
 This document defines the benchmark protocol, configuration mapping, status vocabulary, per-run record contract, and formulas for evaluating **Ship-Feature** against direct coding-agent execution across three scenarios.
 
-The benchmark currently contains **historical exploratory attempts only**. The pilot-first C0–C3 protocol has **NOT RUN** because provider quotas blocked native runtime execution. Deterministic CLI/context measurements are reported separately from live model runs.
+The benchmark currently contains **historical exploratory attempts only**. The pilot-first C0–C3 protocol has **NOT RUN**: no pilot cell has launched. Antigravity quota is available as of 2026-12-16; Claude Code is blocked by a real HTTP 429 weekly limit until `2026-12-17 07:00 Asia/Jakarta`. Deterministic CLI/context measurements and the four isolated reviewer runs are reported separately from live model runs.
 
 ---
 
@@ -137,12 +137,39 @@ Raw historical source files [`results/baseline-results.json`](results/baseline-r
 ### 7.1 Telemetry collected
 
 - **Runtime wall time:** from CLI JSON telemetry (`duration_seconds` / `duration_ms`), plus per-agent ISO-8601 intervals from `workflow-check.js timing` where recorded. If the runtime does not expose per-phase splits, `duration_scope` states the partial scope and splits are `NOT AVAILABLE`.
+- **Time accounting:** wall clock, active execution, planning, implementation, review, QA, human approval waiting, provider waiting, retry, and blocked time are recorded as separate fields under `time_accounting`; they are never inferred from one another. See §7.2.
 - **Tokens:** runtime-reported fields only. Claude Code exposes input/output/cache-read/cache-creation usage including subagents; Antigravity reports `total_tokens = input_tokens + output_tokens` with cache reads separate. Partial or quota-stopped usage is retained as raw telemetry but is never treated as a completed treatment total.
 - **Quality and scope:** `npm test` pass/fail counts, build status, `git diff --stat`, untouched user-file checks, and rubric scoring (current 0–5 scale for new runs; legacy 0–10 scores preserved for historical runs).
 - **Rework:** review/QA-driven rework loops or defect cycles for completed runs. Historical exploratory records have no completed review/QA cycle, so `rework.status` is `NOT AVAILABLE` with `value: null`.
 - **Deterministic overhead:** exact UTF-8 stdout bytes and wall-clock milliseconds for shipped CLIs (`workflow-check.js`, `context-pack.js`, `qa-isolate.js`) and file sizes such as `SKILL.md`. These measure deterministic orchestration/context overhead only — not model tokens or end-to-end feature time.
 
-### 7.2 Formulas
+### 7.2 Time accounting
+
+Every attempted run may record an optional `time_accounting` object. Fields are independent measurements, not a decomposition inferred from the total. When the runtime exposes only total duration, `wall_clock_seconds` may be populated and every sub-field is `NOT AVAILABLE`; `wall_clock_seconds` must never be presented as active execution time.
+
+| Field | Definition |
+|---|---|
+| `wall_clock_seconds` | Elapsed time from launch to terminal outcome, including all waits. This is the envelope. |
+| `active_execution_seconds` | Time an agent/model is actively executing, as reported by runtime telemetry or agent intervals. Never estimated as wall clock minus waits. |
+| `planning_seconds` | Phase 1 planning, research, and contract work, excluding provider waiting and retries. |
+| `implementation_seconds` | Phase 2 implementation work, excluding review-driven rework, provider waiting, and retries. |
+| `review_seconds` | Phase 3 reviewer execution, including both reviewers; excludes adjudication/rework and provider waiting. |
+| `qa_seconds` | Phase 4 isolated QA execution, including the test command; excludes provider waiting and retries. |
+| `human_approval_wait_seconds` | Time from an approval request until the human responds, including waiting through non-working hours. |
+| `provider_wait_seconds` | Time spent waiting for provider capacity, rate limits, or quota availability, including explicit 429 backoff. |
+| `retry_seconds` | Time spent re-executing the same phase/run after a transient or provider failure. Rework after a review finding is not a retry; record it as review-driven impl/review time or under `rework`. |
+| `blocked_seconds` | Time during which no work could proceed because of a recorded blocker other than provider waiting. |
+| `unattributed_seconds` | Wall-clock remainder not assigned to the fields above, reported rather than silently redistributed. |
+
+Accounting rules:
+
+1. **Non-overlap:** phase fields must not double-count the same second. Provider waiting and retry time are carved out of the phase in which they occurred.
+2. **Envelope check:** when all fields are available, `wall_clock_seconds` should equal the sum of the non-overlapping fields plus `unattributed_seconds` within measurement tolerance; a mismatch is recorded, not hidden.
+3. **No inference:** a missing split stays `null` with status `NOT AVAILABLE`; byte counts, token counts, or wall clock are not converted into phase durations.
+4. **Human wait is not agent time:** approval waiting is reported separately and never counted as planning, implementation, review, or QA.
+5. **Blocked runs:** a quota-stopped or interrupted run still records its measured wall clock and any real splits, but it is not a completed treatment run.
+
+### 7.3 Formulas
 
 - **Speed improvement (%)** = `((C0 duration - treatment duration) / C0 duration) * 100`. Negative means slower.
 - **Token reduction (%)** = `((C0 tokens - treatment tokens) / C0 tokens) * 100`, computed only within the same runtime campaign and token schema.
@@ -151,7 +178,7 @@ Raw historical source files [`results/baseline-results.json`](results/baseline-r
 
 A formula is evaluated only when completed same-runtime paired runs exist (`workflow_completed: true`, full telemetry, verified artifact/QA/review completion). Otherwise its result is **`NOT AVAILABLE`**. No completed same-runtime direct-vs-treatment pair exists today.
 
-### 7.3 Separating deterministic measurements from runtime results
+### 7.4 Separating deterministic measurements from runtime results
 
 Deterministic CLI measurements are exact and reproducible locally, but they do not substitute for a live model run. They are never combined with runtime token totals or used to claim end-to-end speed or quality effects.
 
@@ -161,7 +188,8 @@ Deterministic CLI measurements are exact and reproducible locally, but they do n
 
 - **Current rubric:** 0–5 anchored criteria with weights 25/20/15/15/15/10; see [`evaluation/quality-rubric.md`](evaluation/quality-rubric.md).
 - **Historical scores:** legacy 0–10 scores from the seven historical blinded artifacts are preserved with `quality.scale: "legacy-0-10"` and `rescaled_to_0_5: false`. They are not silently converted to the new scale and are not re-scored.
-- **Independent reviewer evaluation:** the ground-truth dataset under `benchmark/reviewer-ground-truth/` evaluates reviewer finding precision/recall/severity separately. Dataset integrity is deterministic; native evaluation is `NOT RUN`.
+- **Independent reviewer evaluation:** the ground-truth dataset under `benchmark/reviewer-ground-truth/` evaluates reviewer finding precision/recall/severity separately. Dataset and run-record integrity are deterministic and `VERIFIED`; the native evaluation is `PARTIALLY VERIFIED` from four Antigravity runs (precision 85.7%, recall 100%, exact severity 66.7%, within-one 100%, zero missed expected findings; one run per reviewer-case cell, one runtime/model, main-agent role variants, one adjudicator).
+- **Native Phase 1A smoke:** `benchmark/native-smoke/` records an isolated Antigravity PM/Architect run that returned a validator-accepted 15-section lean contract (8 ACs) on a disposable fixture. It is `PARTIALLY VERIFIED` and is **not** a protocol cell, not a benchmark run, and not full workflow E2E; it has one run, one runtime/model, and a main-agent variant.
 
 ---
 
@@ -171,8 +199,8 @@ Deterministic CLI measurements are exact and reproducible locally, but they do n
 
 | Campaign | Runtime / model | Pilot cells completed | Valid runs / target | Status | Blocker |
 |---|---|---:|---:|---|---|
-| `claude-code` | Claude Code 2.1.331 / `claude-sonnet-5-5` | 0 / 12 | 0 / 36 | `NOT RUN` | Weekly account quota exhausted; reported reset `2026-12-17T07:00 Asia/Jakarta`. |
-| `antigravity-cli` | Antigravity CLI 1.5.17 / `gemini-4-carbon-medium` | 0 / 12 | 0 / 36 | `NOT RUN` | Individual quota `RESOURCE_EXHAUSTED` (429). |
+| `claude-code` | Claude Code 2.1.331 / `claude-sonnet-5-5` | 0 / 12 | 0 / 36 | `NOT RUN` | Weekly account quota exhausted (HTTP 429 `usage_limit_reached`); reported reset `2026-12-17T07:00 Asia/Jakarta`. |
+| `antigravity-cli` | Antigravity CLI 1.5.17 / `gemini-4-carbon-medium` (pinned campaign config; current installed CLI is 1.5.31 / `gemini-4-neon-high`) | 0 / 12 | 0 / 36 | `NOT RUN` | Not started. Quota was `RESOURCE_EXHAUSTED` (429) at the 2026-12-15 attempts; quota is available at the 2026-12-16 preflight, but no protocol cell has launched. |
 
 ### 9.2 Historical exploratory attempts (do not count toward protocol target)
 
@@ -198,5 +226,5 @@ Historical exploratory records live in [`results/runs/`](results/runs/README.md)
 - Historical attempts are exploratory single samples; the blind quality evaluation used one evaluator on one sample per cell.
 - Runtime token schemas differ and are never pooled across runtimes.
 - Byte measurements are not tokens and do not measure model latency.
-- Hardening commits `44bb97f` and `f5ae049` have local macOS Node 24.22.1 verification (133 tests: 132 pass, 1 Windows-only skip) and passed CI runs #44 and #45 (9/9 jobs each); Windows CI #45 ran 133/133 tests with 0 skipped. Native E2E and live protocol campaigns remain `NOT RUN`/`BLOCKED` by quotas.
+- Hardening commits `44bb97f` and `f5ae049` have local macOS Node 24.22.1 verification (133 tests: 132 pass, 1 Windows-only skip) and passed CI runs #44 and #45 (9/9 jobs each); Windows CI #45 ran 133/133 tests with 0 skipped. Documentation/evidence `8c2dae2` passed CI #46 (9/9 jobs); the current uncommitted tree runs 135 tests locally (134 pass, 1 skip). Native E2E and the live protocol campaign remain `NOT RUN`; Claude Code is blocked by the weekly limit, and Antigravity quota is available.
 - QA isolation is disposable-copy integrity and verification, not a kernel/network sandbox.

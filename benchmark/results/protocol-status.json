@@ -21,7 +21,7 @@
       "target_runs_per_cell": 3,
       "target_total_runs": 36,
       "valid_completed_runs": 0,
-      "blocker": "Claude Code weekly quota exhausted before protocol campaign; no pilot cell launched.",
+      "blocker": "Claude Code weekly quota exhausted (HTTP 429 usage_limit_reached) before the protocol campaign; no pilot cell launched. Reported reset 2026-12-17 07:00 Asia/Jakarta.",
       "cells": [
         {
           "cell_id": "C0/greenfield",
@@ -192,7 +192,7 @@
       "target_runs_per_cell": 3,
       "target_total_runs": 36,
       "valid_completed_runs": 0,
-      "blocker": "Antigravity individual quota hit RESOURCE_EXHAUSTED (429); no pilot cell launched.",
+      "blocker": "Campaign not started. Antigravity quota was RESOURCE_EXHAUSTED (429) at the 2026-12-15 attempts; quota was available at the 2026-12-16 preflight, but no pilot cell has launched.",
       "cells": [
         {
           "cell_id": "C0/greenfield",

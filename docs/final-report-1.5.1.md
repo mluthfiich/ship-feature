@@ -1,5 +1,7 @@
 # ship-feature 1.5.1 — Final Delivery Report
 
+> **Historical report.** This document records the verification of code state `d5ee687` on 2026-12-15 and is preserved as historical evidence. It is **not** the current-state report. Later commits include hardening `44bb97f`/`f5ae049`, the documentation/evidence sync `8c2dae2`, CI runs #44–#46, and subsequent reviewer/benchmark evaluation. Its quota reset times, runtime versions, and `NOT RUN` claims describe that historical moment and must not be presented as current. See [`README.md`](../README.md), [`docs/improvement-audit.md`](improvement-audit.md), [`docs/reviewer-evaluation.md`](reviewer-evaluation.md), and [`benchmark/results/benchmark-report.md`](../benchmark/results/benchmark-report.md) for current status.
+
 **Repository:** `github.com/mluthfiich/ship-feature`  
 **Baseline:** `d7c60bc` (v1.5.0)  
 **Verified code HEAD:** `d5ee687` (pushed to `origin/main`)  

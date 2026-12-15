@@ -1,0 +1,98 @@
+{
+  "schema_version": 1,
+  "kind": "native-antigravity-phase1a-smoke",
+  "status": "PARTIALLY VERIFIED",
+  "reason": "One native Antigravity run of the current PM/Architect role prompt completed Phase 1A on a disposable brownfield fixture and returned a 15-section draft contract that passed the repository contract validator. This is not full workflow E2E: the orchestrator, approval gate, other eight agents, subagent lifecycle, and Phases 2-4 were not exercised, and only one runtime/model and one run are recorded.",
+  "source": {
+    "repository_head": "8c2dae2f1612534f810a1f509d4bdf7185549630",
+    "hardening_source": "f5ae049046c7cd2e037832545ac0b8def2e9c31b",
+    "agent_source": "agents/pm-architect.md",
+    "agent_source_sha256": "df6191ab4855116c09f42ffb231adc0524b4acbcf65fd6b492a4b3b32bdf722c",
+    "role_body_sha256": "d193f64c3ab15fa44eb70a74c91dd7b70a3415cfc76c340d790af619ab74ed18",
+    "agent_variant": "Temporary main-agent variant `rgt-pm-architect` with the identical role body and the declared read-only tools [read_file, send_message]. The subagent-only frontmatter (`subagent: true`, `mainAgent: false`) was not loadable through `agy --agent` 1.5.31, the same limitation recorded for the reviewer evaluation."
+  },
+  "runtime": {
+    "name": "Antigravity CLI",
+    "version": "1.5.31",
+    "model_label": "Gemini 4 Neon (High)",
+    "model_id": "gemini-4-neon-high",
+    "command": "agy --agent rgt-pm-architect --model gemini-4-neon-high --output-format json --print-timeout 300s -p \"$(cat prompt.txt)\"",
+    "working_directory": "disposable fixture `/private/tmp/sf-phase1-smoke`"
+  },
+  "fixture": {
+    "description": "Disposable brownfield bookmark API: Node.js 20+ ESM, zero runtime dependencies, node:http server, in-memory store, two baseline node:test tests. Includes AGENTS.md conventions, README.md, package.json, src/server.js, src/store.js, and test/bookmarks.test.js. The preserved test file is stored as test/bookmarks.test.js.txt so `node --test` at the repository root does not discover and execute the inert fixture copy; validation.txt records the original baseline command and result.",
+    "feature_request": "Add PATCH /api/bookmarks/:id to update a bookmark's title and URL. Return 400 for invalid input, 404 for an unknown id, and add regression tests. Keep zero runtime dependencies and do not change authentication.",
+    "mode": "lean",
+    "baseline_tests": {
+      "command": "node --test test/bookmarks.test.js",
+      "tests": 2,
+      "pass": 2,
+      "fail": 0,
+      "duration_ms": 71.935709
+    }
+  },
+  "attempted_at": "2026-12-16",
+  "finished_at_exact": "NOT RECORDED (the raw CLI JSON records duration_seconds, not an absolute timestamp)",
+  "result": {
+    "exit_code": 0,
+    "cli_status": "SUCCESS",
+    "duration_seconds": 92.662735,
+    "num_turns": 1,
+    "usage": {
+      "input_tokens": 15956,
+      "output_tokens": 13728,
+      "thinking_tokens": 8552,
+      "cache_read_tokens": 8338,
+      "total_tokens": 29684
+    },
+    "conversation_id": "64e3e628-41eb-4636-8b0b-b32bee145a40",
+    "contract_sections": 15,
+    "routing_agents": 9,
+    "orchestrator_writes_by_runner": [
+      "docs/task-contract.md (extracted from the returned response)"
+    ],
+    "agent_writes_observed": "None: no tracked src/ or test/ file changed from the fixture baseline commit; only runner-created prompt/run files and the extracted docs/task-contract.md were present as untracked files."
+  },
+  "contract_validation": {
+    "command": "node skills/ship-feature/scripts/workflow-check.js validate task-contract docs/task-contract.md --compact",
+    "ok": true,
+    "not_applicable": false,
+    "sha256": "a0e0c9c3744f",
+    "contract_revision": "rev-a0e0c9c3744f",
+    "ac_count": 8,
+    "warnings": [],
+    "log": "validation.txt"
+  },
+  "completed": [
+    "Phase 1A PM/Architect pass 1 discovery on the current role prompt",
+    "Nine-agent routing plan (pm-architect/backend/reviewers/QA REQUIRED; researcher/UI/SEO/frontend NOT_APPLICABLE with reasons)",
+    "15-section lean draft task contract with 8 acceptance criteria",
+    "Repository contract validation passed with no warnings"
+  ],
+  "not_completed": [
+    "Orchestrator execution and Workflow State write",
+    "Phase 1F human approval gate",
+    "Native subagent lifecycle/profile and platform tool-allowlist enforcement",
+    "The other eight agents",
+    "Phases 2-4 (implementation, two-stage review, QA)",
+    "Claude Code native run",
+    "Repeat runs or variance estimate",
+    "Full native workflow E2E",
+    "Live benchmark protocol cells or campaign"
+  ],
+  "limitations": [
+    "One run on one runtime/model.",
+    "Main-agent variant, not the declared subagent profile; subagent lifecycle was not exercised.",
+    "The fixture is disposable and small; it is not a benchmark scenario or a production repository.",
+    "The role output was extracted and written by the runner; the agent itself is read-only.",
+    "No approval gate, implementation, reviewer, or QA evidence exists for this fixture.",
+    "This smoke does not establish speed, token-efficiency, quality, or reliability superiority."
+  ],
+  "artifacts": {
+    "raw_cli_json": "run.json",
+    "prompt": "prompt.txt",
+    "contract": "contract.md",
+    "validation_log": "validation.txt",
+    "fixture": "fixture/"
+  }
+}

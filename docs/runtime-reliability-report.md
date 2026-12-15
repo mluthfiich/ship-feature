@@ -1,11 +1,11 @@
 # Ship-Feature Runtime Reliability Report
 
 **Repository:** `mluthfiich/ship-feature`
-**Baseline:** `main` at `f5ae049046c7cd2e037832545ac0b8def2e9c31b` (hardening commits `44bb97f` and `f5ae049`, pushed to `origin/main`; documentation/evidence sync committed separately)
+**Baseline:** `main` at `8c2dae2f1612534f810a1f509d4bdf7185549630` (documentation/evidence sync; hardening source `f5ae049046c7cd2e037832545ac0b8def2e9c31b`; CI #46 passed on `8c2dae2`)
 **Historical phase baseline:** `b141525970a90764548beefc05498b8a316011f6`
-**Date:** 2026-12-15
+**Date:** 2026-12-16
 **Scope:** deterministic workflow state, CLI behavior, context-pack generation, QA isolation lifecycle, and recovery/error handling.
-**Overall status:** deterministic behavior **VERIFIED locally on macOS Node 24.22.1 (133 tests)** and in **CI runs #44/#45 (9/9 jobs each; Windows #45 ran 133/133 tests, 0 skipped)**; native runtime E2E on the hardening tree **`NOT RUN` / `BLOCKED`** by provider quota; Windows process-tree execution **`VERIFIED` on Windows CI run #45** (not executed locally on the macOS host).
+**Overall status:** deterministic behavior **VERIFIED locally on macOS Node 24.22.1 at hardening source `f5ae049` (133 tests)** and in **CI runs #44/#45/#46 (9/9 jobs each; Windows #45 ran 133/133 tests, 0 skipped)**; the current working tree adds documentation and reviewer-dataset regression tests and runs **135 tests locally (134 pass, 1 Windows-only skip)** but is uncommitted; an isolated native Phase 1A PM/Architect smoke is **`PARTIALLY VERIFIED`** (one Antigravity run, valid 15-section contract); full native runtime E2E on the hardening tree **`NOT RUN`** (Claude Code blocked by a real 429 weekly limit; Antigravity quota available); Windows process-tree execution **`VERIFIED` on Windows CI runs #45/#46** (not executed locally on the macOS host).
 
 ---
 
@@ -78,7 +78,7 @@ Detailed before/after evidence and test names are also in [`benchmark/results/be
 - **Failure:** timeout or `SIGINT`/`SIGTERM` killed only the direct child process. A background grandchild could continue after QA returned and cleanup ran.
 - **Fix:** On POSIX, the child is spawned with `detached: true` to create a process group; `killTree` sends the signal to `-child.pid` with fallback to direct child, escalating to `SIGKILL` after 2 seconds via `killTimer`. During finalize, lingering group members are reaped with `SIGKILL`. On Windows, `killTree` invokes `taskkill /pid <pid> /T /F` before direct `child.kill` so descendants are killed before the parent disappears.
 - **Verification:** `timeout terminates the QA child process tree, including a background grandchild` runs on all platforms (timeout 1200 ms on Windows, 400 ms elsewhere); existing timeout and signal interruption tests pass. On Windows CI run #45 (Node 22), the process-tree test passed and the suite reported 133 tests, 133 pass, 0 fail, 0 skipped.
-- **Status:** POSIX path `VERIFIED` locally and in CI; Windows path `VERIFIED` on Windows CI run #45 (not executed locally on the macOS host).
+- **Status:** POSIX path `VERIFIED` locally and in CI; Windows path `VERIFIED` on Windows CI runs #45/#46 (not executed locally on the macOS host).
 
 ### SF-D19 — QA finalization and failure paths could escape unstructured (High)
 
@@ -113,14 +113,15 @@ The committed target already included fail-closed task-graph parsing, API-protoc
 
 | Check | Result | Log |
 |---|---|---|
-| `npm test` (current tree, macOS Node 24.22.1) | **PASS** — 133 tests, 132 pass, 0 fail, 1 skip (Windows-only platform test on macOS), duration 2329.48925 ms | `/private/tmp/sf-postci-npm-test.log` |
+| `npm test` (hardening source `f5ae049`, macOS Node 24.22.1) | **PASS** — 133 tests, 132 pass, 0 fail, 1 skip (Windows-only platform test on macOS), duration 2329.48925 ms | `/private/tmp/sf-postci-npm-test.log` |
+| `npm test` (current uncommitted working tree after `8c2dae2`, macOS Node 24.22.1) | **PASS** — 135 tests, 134 pass, 0 fail, 1 skip, duration 2331.435875 ms; adds the reviewer-ground-truth checker regression test | `/private/tmp/sf-final-npm-test.log` |
 | `test/qa-isolation.test.js` | 25 tests: 24 pass, 1 skip | included in above |
 | `node scripts/build-agents.js --check` | **PASS** — agent files up to date | `/private/tmp/sf-postci-agent-check.log` |
 | `agy plugin validate --strict .` | **PASS** — icon notice only | `/private/tmp/sf-postci-agy-validate.log` |
 | `claude plugin validate .` | **PASS** — icon warning only | `/private/tmp/sf-postci-claude-validate.log` |
-| `node benchmark/reviewer-ground-truth/check-dataset.js` | **PASS (`VERIFIED`)** — deterministic dataset integrity only | `/private/tmp/sf-postci-reviewer-ground-truth-check.log` |
+| `node benchmark/reviewer-ground-truth/check-dataset.js` | **PASS (`VERIFIED`)** — deterministic dataset/run-record integrity plus metric arithmetic recomputed from four recorded Antigravity runs; reviewer accuracy itself is `PARTIALLY VERIFIED` | `/private/tmp/sf-postci-reviewer-ground-truth-check.log` |
 
-Test delta since `77d7989` (`122` committed tests): **+11 tests** — 1 context-pack all-nine-profile test, 1 workflow CLI fail-closed test, and 9 QA tests (ownership marker creation/removal/refusal, process-tree timeout, cleanup refusal `BLOCKED`, fingerprint failure `BLOCKED`, spawn failure `BLOCKED`, log-write failure `BLOCKED`, concurrent unique logs, CLI missing/invalid args). The existing `--env` test now also asserts stderr redaction.
+Test delta since `77d7989` (`122` committed tests): **+11 tests at `f5ae049`** — 1 context-pack all-nine-profile test, 1 workflow CLI fail-closed test, and 9 QA tests (ownership marker creation/removal/refusal, process-tree timeout, cleanup refusal `BLOCKED`, fingerprint failure `BLOCKED`, spawn failure `BLOCKED`, log-write failure `BLOCKED`, concurrent unique logs, CLI missing/invalid args). The current uncommitted tree adds 2 reviewer-ground-truth checker tests, for 135 total. The existing `--env` test now also asserts stderr redaction.
 
 ### 4.2 Smoke checks
 
@@ -143,9 +144,12 @@ Historical `77d7989` values remain 1,183 / 238 / 1,187 bytes; the +13 bytes is t
 
 - **Committed `77d7989`:** GitHub Actions run #43, id `49578083414`, success, 9/9 jobs (Ubuntu, Windows, macOS 15 Intel × Node 18, 22, 24), created `2026-12-15T15:36:20Z`, updated `2026-12-15T15:37:06Z`.
 - **Hardening commits `44bb97f` and `f5ae049`:** CI runs #44 (`49587526720` on `44bb97f`) and #45 (`49587908435` on `f5ae049`) each succeeded 9/9 jobs (Ubuntu, Windows, macOS 15 Intel × Node 18, 22, 24), created `2026-12-15T16:18:47Z` and `2026-12-15T16:20:31Z`. On `f5ae049`, Windows CI ran 133/133 tests with 0 skipped including the QA process-tree test (Node 22 log `/private/tmp/sf-ci-45-windows-node22.log`); macOS/Linux retain the Windows-only shim skip. Local macOS Darwin 27.2.0 arm64, Node v24.22.1: 133 tests (132 pass, 1 Windows-only skip).
-- **Windows process-tree path:** QA process-tree test and Windows-only npm shim test both pass on Windows CI run #45 (Node 22: 133 tests, 133 pass, 0 fail, 0 skipped); `taskkill /pid <pid> /T /F` runs before direct `child.kill`. **Not executed locally on the macOS host.**
-- **Linux path:** CI #44/#45 Ubuntu jobs passed (133 tests, 1 Windows-only shim skip); not executed locally.
-- **Native runtime E2E on hardening tree:** **`NOT RUN` / `BLOCKED`** by quota (Antigravity 429; Claude Code weekly quota). Historical native E2E runs predate hardening commits `44bb97f`/`f5ae049`.
+- **Documentation/evidence commit `8c2dae2`:** CI run #46 (id `49652614449`), success, 9/9 jobs; the Windows job passed 133/133 tests with 0 skipped. This commit contains the hardening source plus documentation/evidence sync, and it remains the current `main`/`origin/main`.
+- **Windows process-tree path:** QA process-tree test and Windows-only npm shim test both pass on Windows CI runs #45 and #46 (Node 22: 133 tests, 133 pass, 0 fail, 0 skipped); `taskkill /pid <pid> /T /F` runs before direct `child.kill`. **Not executed locally on the macOS host.**
+- **Linux path:** CI #44/#45/#46 Ubuntu jobs passed (133 tests, 1 Windows-only shim skip); not executed locally.
+- **Native Phase 1A smoke (current role prompt):** **`PARTIALLY VERIFIED`** — one Antigravity CLI 1.5.31 / Gemini 4 Neon (High) run on a disposable brownfield fixture returned a 15-section lean contract with 8 ACs and a nine-agent routing plan; `validate task-contract` passed (`a0e0c9c3744f`, zero warnings), exit 0, 92.662735 s, 29,684 total tokens. It used a temporary main-agent variant and did not change tracked fixture files. It does not exercise the orchestrator, approval gate, remaining eight roles, or Phases 2–4. Evidence: [`benchmark/native-smoke/phase1a-20261216/`](../benchmark/native-smoke/phase1a-20261216/status.json).
+- **Native runtime E2E on hardening tree:** **`NOT RUN`**. Claude Code is blocked by a real HTTP 429 `usage_limit_reached` weekly limit until `2026-12-17 07:00 Asia/Jakarta`; Antigravity quota is available. Historical native E2E runs predate hardening commits `44bb97f`/`f5ae049`. The four Antigravity reviewer runs and the isolated Phase 1A smoke are not full workflow E2E.
+- **Native reviewer evaluation:** **`PARTIALLY VERIFIED`** — four Antigravity CLI 1.5.31 runs (both reviewer roles × both cases), precision 85.7%, recall 100%, exact severity 66.7%, within-one severity 100%, zero missed expected findings. One run per reviewer-case cell, one runtime/model, main-agent role variants. See [`docs/reviewer-evaluation.md`](reviewer-evaluation.md).
 
 ---
 
@@ -157,7 +161,8 @@ Historical `77d7989` values remain 1,183 / 238 / 1,187 bytes; the +13 bytes is t
 - QA timeout terminates the process group on POSIX including background grandchildren (current tree test).
 - QA finalize returns structured `BLOCKED` on cleanup refusal, fingerprint failure, spawn failure, and log-write failure instead of rejecting/throwing (current tree tests).
 - Concurrent QA runs do not overwrite each other's logs; log files are `0600` and exclusive (current tree test).
-- Gate/state logic is exercised by a broad deterministic suite (133 tests locally; 122 committed tests previously passed 9/9 CI jobs).
+- Gate/state logic is exercised by a broad deterministic suite (133 tests at `f5ae049`; the current tree runs 135 tests locally, and 122 committed tests previously passed 9/9 CI jobs).
+- The reviewer-ground-truth checker recomputes precision, recall, false-positive rate, severity accuracy, overlap, evidence completeness, and actionability from four raw Antigravity runs, and the regression test requires tampered metrics, finding IDs, and severity counts to fail.
 
 ---
 
@@ -165,13 +170,14 @@ Historical `77d7989` values remain 1,183 / 238 / 1,187 bytes; the +13 bytes is t
 
 | Risk / limit | Status | Detail |
 |---|---|---|
-| Native runtime orchestration of current tree | `BLOCKED` / `NOT RUN` | Provider quotas prevented running current uncommitted code through Claude Code/Antigravity; deterministic tests only. |
-| Windows process-tree termination | `NOT RUN` locally | `taskkill /T /F` path is code-reviewed; POSIX process-group behavior verified locally; Windows shim test is skipped on macOS. |
-| CI on current tree | `NOT RUN` | Changes are uncommitted; Node 18/22/24 × Ubuntu/Windows/macOS 15 Intel not exercised for current edits. Only Node 24.22.1 on macOS locally. |
+| Native runtime orchestration of current tree | `NOT RUN` (full E2E); Phase 1A smoke `PARTIALLY VERIFIED` | No full workflow E2E exists on the hardening commits. One isolated Antigravity PM/Architect run returned a valid contract; the orchestrator, approval gate, other agents, review, and QA were not exercised. Claude Code is blocked by a real 429 weekly limit; Antigravity quota is available. |
+| Windows process-tree termination | `VERIFIED` on Windows CI #45/#46; `NOT RUN` locally | `taskkill /T /F` path passed on Windows CI; POSIX process-group behavior verified locally; Windows shim test is skipped on macOS. |
+| CI on current tree | `NOT RUN` (uncommitted) | CI #46 covers `8c2dae2`; the current uncommitted edits add docs, reviewer records, and one test. Node 18/22/24 × Ubuntu/Windows/macOS 15 Intel have not been exercised for those local edits. |
+| Reviewer precision/recall | `PARTIALLY VERIFIED` | Four actual Antigravity runs: precision 85.7%, recall 100%, exact severity 66.7%, within-one 100%, missed 0. One run per reviewer-case cell, one runtime/model, main-agent variants, one adjudicator. |
 | Escaped/new-session descendants | Known limitation | POSIX process-group kill covers the QA group; a descendant that deliberately starts a new session/process group or daemonizes is outside group cleanup. No kernel/cgroup sandbox is claimed. |
 | Ownership marker threat model | Known limitation | Markers prevent accidental deletion of unrelated temp-prefix directories and prove copy provenance for normal operation. They are not a hostile same-user security boundary; a same-user process able to read/write the temp directory could create a plausible marker. Marker checks reject symlinks/non-regular/oversized/mismatched records. |
 | Filesystem copy isolation | Known limitation | QA works in a disposable copy without `.git`, credential files/directories, with symlink-escape blocking, environment allowlist, secret redaction, logs outside copy, and before/after fingerprints. It is **not** a kernel/network sandbox; external side effects (shared DB, network) are not prevented unless host sandboxing is used. |
-| Partial/interrupted recovery | Verified deterministically, native E2E partial | `resume` fails closed on `BLOCKED`/unknown statuses and stale artifacts; current-tree native recovery not run due quota. |
+| Partial/interrupted recovery | Verified deterministically, native E2E not run | `resume` fails closed on `BLOCKED`/unknown statuses and stale artifacts; hardening-commit native recovery not run. |
 | Atomic cleanup failures | Handled as `BLOCKED` | Cleanup failure/fingerprint failure/log-write failure now return structured `BLOCKED`; operator still needs to inspect preserved logs and temporary directories. |
 | Temp evidence durability | Known limitation | Raw logs live in `/private/tmp`; repository JSON embeds measurements and paths but temp files are not durable repository artifacts. |
 
@@ -182,15 +188,18 @@ Historical `77d7989` values remain 1,183 / 238 / 1,187 bytes; the +13 bytes is t
 | Area | Status | Evidence |
 |---|---|---|
 | Lifecycle invariants and fail-closed resume | `VERIFIED` (deterministic tests); historical native runs only | `test/workflow.test.js`, `77d7989` committed suite, historical E2E docs |
-| CLI input/flag guards (SF-D16, SF-D21) | `VERIFIED` locally | Current 133-test run |
+| CLI input/flag guards (SF-D16, SF-D21) | `VERIFIED` locally | Current 135-test run; 133 at `f5ae049` |
 | Context-pack all-nine profiles (SF-D15) | `VERIFIED` locally | `test/context-pack.test.js` |
 | QA ownership markers (SF-D17) | `VERIFIED` locally | `test/qa-isolation.test.js` |
-| QA process-tree termination (SF-D18) | POSIX `VERIFIED`; Windows `NOT RUN` locally | `test/qa-isolation.test.js` |
+| QA process-tree termination (SF-D18) | POSIX `VERIFIED` locally; Windows `VERIFIED` in CI #45/#46 | `test/qa-isolation.test.js` |
 | QA structured finalize/spawn/log failures (SF-D19) | `VERIFIED` locally | `test/qa-isolation.test.js` |
 | QA unique exclusive logs (SF-D20) | `VERIFIED` locally | `test/qa-isolation.test.js` |
-| Current-tree CI matrix | `NOT RUN` | Uncommitted changes |
-| Committed `77d7989` CI | `VERIFIED` | GitHub Actions run #43, 9/9 |
-| Native runtime E2E on current tree | `BLOCKED` / `NOT RUN` | Quota |
+| Current-tree CI matrix | `NOT RUN` (uncommitted edits) | CI #46 covers `8c2dae2` |
+| Committed `8c2dae2` CI | `VERIFIED` | GitHub Actions run #46, 9/9 |
+| Reviewer ground-truth dataset/run arithmetic | `VERIFIED` | `check-dataset.js`; regression test |
+| Native reviewer precision/recall | `PARTIALLY VERIFIED` | Four Antigravity runs; one per reviewer-case cell |
+| Native Phase 1A PM/Architect smoke | `PARTIALLY VERIFIED` | One Antigravity run; valid 15-section contract, 8 ACs; main-agent variant |
+| Native runtime E2E on hardening commits | `NOT RUN` | Full orchestrator/approval/implementation/review/QA path not run; Claude Code 429; Antigravity available |
 | Kernel/network sandbox | `NOT AVAILABLE` / not claimed | Documented limitation |
 
 ---
@@ -198,8 +207,8 @@ Historical `77d7989` values remain 1,183 / 238 / 1,187 bytes; the +13 bytes is t
 ## 8. Next reliability priorities
 
 1. Commit/push under explicit authorization, then run the 9-job CI matrix on the current tree; specifically exercise the Windows-only shim and `taskkill /T /F` process-tree paths on Windows CI.
-2. Re-run the current-tree smoke and QA flows natively in Claude Code and Antigravity when quotas reset; do not claim native E2E for current edits until observed.
-3. Add a Windows-native test for process-tree termination (skipped test becomes executable on Windows runner).
+2. The isolated Phase 1A smoke is recorded; extend it to the orchestrator, approval gate, implementation, two-stage review, and QA in Antigravity while quota is available. Do not claim full native E2E for current edits until observed, and retry Claude Code after `2026-12-17 07:00 Asia/Jakarta`.
+3. Repeat the four Antigravity reviewer-case cells at least three times each and add a second adjudicator before treating precision/severity values as stable or calibrated.
 4. Keep structured `BLOCKED` fields in future QA changes; add tests whenever a new failure path is introduced.
 5. Preserve the explicit non-claim that QA isolation is disposable-copy integrity, not a kernel/network sandbox.
 
@@ -207,10 +216,11 @@ Historical `77d7989` values remain 1,183 / 238 / 1,187 bytes; the +13 bytes is t
 
 ## 9. Evidence index
 
-- Current test log: `/private/tmp/sf-postci-npm-test.log`
+- Current test log: `/private/tmp/sf-postci-npm-test.log` (133 tests at `f5ae049`); current-tree log `/private/tmp/sf-final-npm-test.log` (135 tests)
 - Current agent check: `/private/tmp/sf-postci-agent-check.log`
 - Current validators: `/private/tmp/sf-postci-agy-validate.log`, `/private/tmp/sf-postci-claude-validate.log`
-- Reviewer dataset check: `/private/tmp/sf-postci-reviewer-ground-truth-check.log`
+- Reviewer dataset check: `/private/tmp/sf-postci-reviewer-ground-truth-check.log`; raw Antigravity runs: [`benchmark/reviewer-ground-truth/runs/`](../benchmark/reviewer-ground-truth/runs/)
+- Native Phase 1A smoke: [`benchmark/native-smoke/phase1a-20261216/`](../benchmark/native-smoke/phase1a-20261216/status.json) (raw run, prompt, contract, validation, fixture)
 - Current QA remeasurement: `/private/tmp/sf-current-qa-measurements.json`
 - Repository records: [`benchmark/results/post-improvement-results.json`](../benchmark/results/post-improvement-results.json), [`benchmark/results/benchmark-report.md`](../benchmark/results/benchmark-report.md), [`docs/improvement-audit.md`](improvement-audit.md)
 - Tests: [`test/workflow.test.js`](../test/workflow.test.js), [`test/context-pack.test.js`](../test/context-pack.test.js), [`test/qa-isolation.test.js`](../test/qa-isolation.test.js)

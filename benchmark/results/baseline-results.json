@@ -1644,8 +1644,8 @@
     "Workflow metadata/documentation was excluded from the blind copies so scoring reflects implementation/tests; workflow completion and overhead are reported separately.",
     "Partial/timeout context (Antigravity A greenfield summary timeout; Antigravity B-baseline bugfix incomplete review/QA) was disclosed after scoring."
   ],
-  "documented_at": "2026-12-15",
-  "current_repository_head": "f5ae049046c7cd2e037832545ac0b8def2e9c31b",
+  "documented_at": "2026-12-16",
+  "current_repository_head": "8c2dae2f1612534f810a1f509d4bdf7185549630",
   "working_tree_state": "Hardening source commits 44bb97f and f5ae049 are pushed to origin/main; CI runs #44/#45 passed 9/9 jobs each (Windows #45 ran 133/133 tests with 0 skipped including the QA process-tree test). Documentation/evidence sync is committed separately. No merge, release, publish, or deploy performed.",
   "protocol_version": "C0-C3-pilot-12x3-v1",
   "protocol_mapping": {
@@ -1679,7 +1679,7 @@
   "comparison_csv": "benchmark/results/comparison.csv",
   "protocol_status_ref": "benchmark/results/protocol-status.json",
   "current_container_context": {
-    "base_commit": "f5ae049046c7cd2e037832545ac0b8def2e9c31b",
+    "base_commit": "8c2dae2f1612534f810a1f509d4bdf7185549630",
     "branch": "main",
     "hardening_commits": [
       "44bb97f8f22a55b9f704417700ee501a467bf714",
@@ -1712,10 +1712,22 @@
         "updated_at": "2026-12-15T16:21:10Z",
         "url": "https://github.com/mluthfiich/ship-feature/actions/runs/49587908435",
         "windows_node22_result": "133 tests, 133 pass, 0 fail, 0 skipped; process-tree test passed"
+      },
+      {
+        "provider": "GitHub Actions",
+        "run_id": 49652614449,
+        "run_number": 46,
+        "head_sha": "8c2dae2f1612534f810a1f509d4bdf7185549630",
+        "status": "completed",
+        "conclusion": "success",
+        "jobs_passed": 9,
+        "jobs_total": 9,
+        "url": "https://github.com/mluthfiich/ship-feature/actions/runs/49652614449",
+        "windows_node22_result": "133 tests, 133 pass, 0 fail, 0 skipped"
       }
     ],
-    "windows_process_tree_verification": "VERIFIED on Windows CI run #45 (Node 22 log); not executed locally on the macOS host.",
-    "current_source_ci": "PASS (hardening commits 44bb97f and f5ae049; documentation/evidence sync committed separately)",
+    "windows_process_tree_verification": "VERIFIED on Windows CI runs #45/#46 (Node 22 log); not executed locally on the macOS host.",
+    "current_source_ci": "PASS (hardening commits 44bb97f and f5ae049; documentation/evidence commit 8c2dae2 passed CI #46; no CI run for the current uncommitted tree)",
     "historical_target_ci": {
       "provider": "GitHub Actions",
       "run_id": 49578083414,
@@ -1728,6 +1740,7 @@
       "created_at": "2026-12-15T15:36:20Z",
       "updated_at": "2026-12-15T15:37:06Z",
       "url": "https://github.com/mluthfiich/ship-feature/actions/runs/49578083414"
-    }
+    },
+    "documentation_evidence_commit": "8c2dae2f1612534f810a1f509d4bdf7185549630"
   }
 }

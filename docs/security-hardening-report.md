@@ -1,11 +1,11 @@
 # Ship-Feature Security Hardening Report
 
 **Repository:** `mluthfiich/ship-feature`
-**Baseline:** `main` at `f5ae049046c7cd2e037832545ac0b8def2e9c31b` (hardening commits `44bb97f` and `f5ae049`, pushed to `origin/main`; documentation/evidence sync committed separately)
+**Baseline:** `main` at `8c2dae2f1612534f810a1f509d4bdf7185549630` (documentation/evidence sync; hardening source `f5ae049046c7cd2e037832545ac0b8def2e9c31b`; CI #46 passed on `8c2dae2`)
 **Historical phase baseline:** `b141525970a90764548beefc05498b8a316011f6`
-**Date:** 2026-12-15
+**Date:** 2026-12-16
 **Scope:** security-relevant controls in Ship-Feature's orchestration scripts, agent boundaries, and QA isolation, plus security-relevant fixes in the current hardening.
-**Overall status:** deterministic security controls and regressions **VERIFIED locally (133 tests) and in CI runs #44/#45 (9/9 jobs each; Windows #45 ran 133/133 tests, 0 skipped)**; Windows process-tree path **`VERIFIED` on Windows CI #45** (not executed locally on the macOS host); native E2E on the hardening tree **`BLOCKED` / `NOT RUN`** by quota. This is an internal engineering review, **not** an external security audit or penetration test.
+**Overall status:** deterministic security controls and regressions **VERIFIED locally at hardening source `f5ae049` (133 tests) and in CI runs #44/#45/#46 (9/9 jobs each; Windows #45/#46 ran 133/133 tests, 0 skipped)**; the current working tree adds documentation and reviewer-dataset tests and runs **135 tests locally (134 pass, 1 Windows-only skip)** but is uncommitted; Windows process-tree path **`VERIFIED` on Windows CI #45/#46** (not executed locally on the macOS host); native E2E on the hardening tree **`NOT RUN`** (Claude Code blocked by a real 429 weekly limit; Antigravity quota available). This is an internal engineering review, **not** an external security audit or penetration test.
 
 ---
 
@@ -35,7 +35,7 @@
 - No claim of kernel, VM, container, or network isolation. QA isolation is filesystem copy isolation plus verification.
 - No claim that ownership markers defend against a hostile same-user attacker; they are deletion-safety/provenance checks.
 - No penetration test, fuzzing campaign, dependency CVE scan, or external security review was performed. The repository has zero runtime dependencies.
-- No claim that platform-enforced tool allowlists or `inheritMcp: false` were runtime-observed on hardening commits `44bb97f`/`f5ae049`; native E2E is quota-blocked. Historical observations predate these commits.
+- No claim that platform-enforced tool allowlists or `inheritMcp: false` were runtime-observed on hardening commits `44bb97f`/`f5ae049`; full native E2E is `NOT RUN`. The four Antigravity reviewer runs and the isolated Phase 1A smoke preserved the declared read-only tool lists but did not exercise platform allowlist enforcement. Historical observations predate these commits.
 - Antigravity `commandExecutionPolicy: sandbox` runtime effect is not verified end to end.
 
 ---
@@ -98,18 +98,20 @@ Implementation: `skills/ship-feature/scripts/qa-isolate.js`.
 
 | Check | Result | Evidence |
 |---|---|---|
-| `npm test` (current tree, macOS Node 24.22.1) | **PASS** — 133 tests, 132 pass, 0 fail, 1 skip (Windows-only platform test on macOS) | `/private/tmp/sf-postci-npm-test.log` |
+| `npm test` (hardening source `f5ae049`, macOS Node 24.22.1) | **PASS** — 133 tests, 132 pass, 0 fail, 1 skip (Windows-only platform test on macOS) | `/private/tmp/sf-postci-npm-test.log` |
+| `npm test` (current uncommitted tree after `8c2dae2`) | **PASS** — 135 tests, 134 pass, 0 fail, 1 skip | `/private/tmp/sf-final-npm-test.log` |
 | QA isolation suite | 25 tests: 24 pass, 1 skip | `test/qa-isolation.test.js` |
 | Agent generation sync | **PASS** | `/private/tmp/sf-postci-agent-check.log` |
 | Antigravity strict plugin validation | **PASS** (icon note only; 9 agents; tests pin read-only tool lists and `inheritMcp: false`) | `/private/tmp/sf-postci-agy-validate.log` |
 | Claude Code plugin validation | **PASS** (icon warning only) | `/private/tmp/sf-postci-claude-validate.log` |
-| Reviewer ground-truth dataset integrity | **PASS (`VERIFIED`)** — deterministic marker/reference checks only | `/private/tmp/sf-postci-reviewer-ground-truth-check.log` |
+| Reviewer ground-truth dataset/run integrity | **PASS (`VERIFIED`)** — deterministic marker/reference checks plus recomputed metric arithmetic from four recorded Antigravity runs; reviewer accuracy is `PARTIALLY VERIFIED` | `/private/tmp/sf-postci-reviewer-ground-truth-check.log` |
 | Current-tree CI | **`NOT RUN`** (uncommitted) | — |
-| Committed `77d7989` CI | **PASS** — run #43 (`49578083414`), 9/9 jobs | GitHub Actions |
-| Windows local execution | **`NOT RUN`** — QA `taskkill` tree path and Windows shim test not executed locally | — |
-| Native runtime E2E current tree | **`NOT RUN` / `BLOCKED`** by quota | — |
+| Committed `8c2dae2` CI | **PASS** — run #46 (`49652614449`), 9/9 jobs | GitHub Actions |
+| Windows local execution | **`NOT RUN`** — QA `taskkill` tree path and Windows shim test not executed locally; both passed on Windows CI #45/#46 | — |
+| Native Phase 1A smoke (current role prompt) | **`PARTIALLY VERIFIED`** — one Antigravity PM/Architect run returned a valid 15-section contract; read-only fixture files unchanged. It did not exercise platform tool-allowlist enforcement, the orchestrator, gate, other agents, or Phases 2–4 | [`benchmark/native-smoke/phase1a-20261216/`](../benchmark/native-smoke/phase1a-20261216/status.json) |
+| Native runtime E2E on hardening commits | **`NOT RUN`** — only the isolated Phase 1A smoke exists; full orchestrator/approval/implementation/review/QA path not run. Claude Code blocked by a real 429 weekly limit; Antigravity quota available | [`benchmark/native-smoke/`](../benchmark/native-smoke/README.md) |
 
-### 5.2 Security-relevant regression tests (current tree)
+### 5.2 Security-relevant regression tests (hardening and current tree)
 
 - `qa-isolate.js run fails closed on unknown flags, missing flag values, invalid timeout, and missing workspace`
 - `explicit --env opt-in passes one named variable and redacts its value from output and logs` (asserts stdout, stderr, and log redaction)
@@ -121,7 +123,7 @@ Implementation: `skills/ship-feature/scripts/qa-isolate.js`.
 - `prepareCopy creates an ownership marker and safeCleanup removes both copy and marker`
 - `safeCleanup requires a matching ownership marker and leaves unowned prefix directories untouched`
 - `safeCleanup refuses to delete paths outside the QA temp prefix`
-- `timeout terminates the QA child process tree, including a background grandchild` (POSIX; skip on Windows)
+- `timeout terminates the QA child process tree, including a background grandchild` (all platforms; Windows passed in CI #45/#46)
 - `runIsolated returns structured BLOCKED when ownership-marker cleanup refusal occurs`
 - `runIsolated returns structured BLOCKED when the post-run workspace fingerprint fails`
 - `runIsolated returns structured BLOCKED when the QA command cannot be spawned`
@@ -130,11 +132,15 @@ Implementation: `skills/ship-feature/scripts/qa-isolate.js`.
 - `qa-isolate.js CLI fails closed on missing or invalid fingerprint, verify, prepare, and cleanup arguments`
 - `workflow-check CLI fails closed with clear errors instead of stack traces for missing or invalid inputs`
 - `every canonical agent heading resolves for single-profile extraction`
+- `reviewer ground-truth checker verifies the recorded native evaluation and recomputed metrics` (current uncommitted tree)
+- `reviewer ground-truth checker rejects tampered metrics, adjudication, and severity counts` (current uncommitted tree)
 
-### 5.3 Historical evidence (pre-current tree)
+### 5.3 Historical evidence (pre-hardening)
 
 - Committed `77d7989` had 122 tests and passed CI run #43 (9/9 matrix) including Windows.
-- Historical native E2E observations (Claude Code / Antigravity) showed read-only agents using only read tools, QA cleanup/workspace fingerprint behavior, and reviewer parallel execution. These predate current uncommitted edits and do not prove current-tree native behavior.
+- Historical native E2E observations (Claude Code / Antigravity) showed read-only agents using only read tools, QA cleanup/workspace fingerprint behavior, and reviewer parallel execution. These predate hardening commits `44bb97f`/`f5ae049` and the current uncommitted edits; they do not prove current-tree native behavior.
+- The four Antigravity reviewer runs on 2026-12-16 are isolated reviewer-accuracy evidence, not a security assessment or full E2E; they did not exercise platform tool-allowlist enforcement.
+- The isolated Phase 1A PM/Architect smoke on 2026-12-16 is native role-prompt evidence with a read-only tool list, not a security assessment; it did not exercise platform tool-allowlist enforcement, `inheritMcp: false`, approval, implementation, review, or QA.
 - Historical blind quality evaluation and exploratory benchmark runs are documented separately; they are not security assessments.
 
 ---
@@ -145,21 +151,21 @@ Implementation: `skills/ship-feature/scripts/qa-isolate.js`.
 |---|---|---|
 | Kernel/network isolation for QA | `NOT AVAILABLE` / not claimed | Disposable copy does not stop network calls or changes outside repo; host sandbox (`commandExecutionPolicy: sandbox`) runtime effect unverified. |
 | Hostile same-user tampering with ownership markers | Known limitation | Marker checks are provenance/deletion-safety, not an adversarial security boundary. |
-| Platform enforcement of read-only tool allowlists | Historical observations only; current tree `NOT RUN` | Tests pin manifests/profiles, not runtime enforcement; web content is data by instruction only. |
-| `inheritMcp: false` runtime effect | `NOT RUN` / not observed on current tree | Historical 1.5.0 probe showed inherited MCP tools before the field was added; 1.5.30 accepts field but full E2E hit quota. |
+| Platform enforcement of read-only tool allowlists | Historical observations only; hardening commits `NOT RUN` natively | Tests pin manifests/profiles, not runtime enforcement; the Antigravity reviewer harness used the declared read-only tool list but did not prove platform enforcement; web content is data by instruction only. |
+| `inheritMcp: false` runtime effect | `NOT RUN` / not observed on hardening commits | Historical 1.5.0 probe showed inherited MCP tools before the field was added; 1.5.31 accepted the field, but no full E2E exercised it. |
 | Credential/secret pattern coverage | Pattern-based | Credential exclusions and secret redaction are pattern/allowlist-based; novel secret formats or secrets in unexpected files may not be caught. |
-| Process cleanup on Windows | `NOT RUN` locally | `taskkill /T /F` path not executed on Windows in this environment. |
+| Process cleanup on Windows | `NOT RUN` locally; `VERIFIED` on Windows CI #45/#46 | `taskkill /T /F` path passed on Windows CI; not executed locally on the macOS host. |
 | Escaped daemon/new-session descendants | Known limitation | POSIX group kill does not cover descendants that detach into a new session/process group. |
 | External/network side effects | Known limitation | QA copy isolation cannot prevent code from contacting network services or shared databases. |
 | Penetration testing / fuzzing / CVE audit | `NOT RUN` | None performed; zero runtime dependencies limits supply-chain surface but no formal audit exists. |
-| Current uncommitted tree CI | `NOT RUN` | CI run #43 covers `77d7989` only. |
+| Current uncommitted tree CI | `NOT RUN` | CI run #46 covers `8c2dae2` only; local edits are documentation, reviewer records, and one test. |
 
 ---
 
 ## 7. Priorities
 
-1. Run the 9-job CI matrix (including Windows) after authorized commit/push; add/execute a Windows test for QA process-tree termination.
-2. Re-run native E2E on the current tree when quotas reset to observe tool-allowlist and `inheritMcp: false` behavior.
+1. Commit/push under explicit authorization, then run the 9-job CI matrix on the current tree; Windows CI already passed the process-tree test on #45/#46.
+2. Run a native hardening-commit E2E in Antigravity while quota is available to observe tool-allowlist and `inheritMcp: false` behavior; retry Claude Code after `2026-12-17 07:00 Asia/Jakarta`.
 3. Consider adding a same-user threat-model note to user-facing docs if QA is ever expected to run in multi-tenant/shared temp environments; current documentation already states isolation is not a kernel sandbox.
 4. Keep fail-closed `BLOCKED` behavior and redaction tests for every new QA/CLI failure path.
 5. Do not add speculative security tooling or dependencies without a concrete requirement.
@@ -171,15 +177,15 @@ Implementation: `skills/ship-feature/scripts/qa-isolate.js`.
 | Control / Area | Status |
 |---|---|
 | Approval gate & revision binding | `VERIFIED` by deterministic tests |
-| Two independent reviewers / mandatory QA invariants | `VERIFIED` by deterministic tests; native current tree `NOT RUN` |
+| Two independent reviewers / mandatory QA invariants | `VERIFIED` by deterministic tests; full native E2E `NOT RUN`; reviewer accuracy `PARTIALLY VERIFIED`; Phase 1A smoke `PARTIALLY VERIFIED` |
 | QA workspace/copy/symlink/credential/env/redaction/fingerprint controls | `VERIFIED` by local tests |
 | Ownership markers (SF-D17) | `VERIFIED` by local tests; deletion-safety scope documented |
-| Process-tree termination (SF-D18) | POSIX `VERIFIED`; Windows `NOT RUN` locally |
+| Process-tree termination (SF-D18) | POSIX `VERIFIED` locally; Windows `VERIFIED` in CI #45/#46 |
 | Structured BLOCKED finalization/spawn/log paths (SF-D19) | `VERIFIED` by local tests |
 | Unique exclusive `0600` QA logs (SF-D20) | `VERIFIED` by local tests |
 | CLI fail-closed guards (SF-D16, SF-D21) | `VERIFIED` by local tests |
-| Committed CI run #43 (`77d7989`) | `VERIFIED` 9/9 jobs |
-| Current-tree CI | `NOT RUN` |
+| Committed CI runs #44/#45/#46 | `VERIFIED` 9/9 jobs each |
+| Current-tree CI | `NOT RUN` (uncommitted) |
 | Kernel/network sandbox | `NOT AVAILABLE` / not claimed |
 | External security audit / penetration test | `NOT RUN` |
 
@@ -187,9 +193,9 @@ Implementation: `skills/ship-feature/scripts/qa-isolate.js`.
 
 ## 9. Evidence index
 
-- Current tests: `/private/tmp/sf-postci-npm-test.log` (133 tests: 132 pass, 1 skip)
+- Current tests: `/private/tmp/sf-postci-npm-test.log` (133 tests at `f5ae049`: 132 pass, 1 skip); current uncommitted tree log `/private/tmp/sf-final-npm-test.log` (135 tests: 134 pass, 1 skip)
 - Validators: `/private/tmp/sf-postci-agent-check.log`, `/private/tmp/sf-postci-agy-validate.log`, `/private/tmp/sf-postci-claude-validate.log`
-- Reviewer dataset integrity: `/private/tmp/sf-postci-reviewer-ground-truth-check.log`
+- Reviewer dataset integrity: `/private/tmp/sf-postci-reviewer-ground-truth-check.log`; raw runs: [`benchmark/reviewer-ground-truth/runs/`](../benchmark/reviewer-ground-truth/runs/)
 - QA remeasurement: `/private/tmp/sf-current-qa-measurements.json`
 - Current results record: [`benchmark/results/post-improvement-results.json`](../benchmark/results/post-improvement-results.json)
 - Defect audit: [`docs/improvement-audit.md`](improvement-audit.md)

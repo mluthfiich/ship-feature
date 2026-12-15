@@ -1,0 +1,17 @@
+fixture baseline: node --test test/bookmarks.test.js
+✔ GET /api/bookmarks returns an empty list initially (9.69175ms)
+✔ POST /api/bookmarks validates and creates a bookmark (4.313667ms)
+ℹ tests 2
+ℹ suites 0
+ℹ pass 2
+ℹ fail 0
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 71.935709
+
+contract validation: node skills/ship-feature/scripts/workflow-check.js validate task-contract docs/task-contract.md --compact
+{"ok":true,"notApplicable":false,"sha256":"a0e0c9c3744f","acCount":8,"warnings":[]}
+
+contract revision:
+rev-a0e0c9c3744f

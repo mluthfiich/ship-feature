@@ -4,7 +4,7 @@
   "repository": "https://github.com/mluthfiich/ship-feature",
   "baseline_commit": "b141525970a90764548beefc05498b8a316011f6",
   "working_branch": "main",
-  "benchmark_status": "PARTIAL — historical 77d7989 deterministic measurements preserved; hardening commits 44bb97f/f5ae049 verified locally and in CI (133 tests; CI #44/#45 passed 9/9 jobs each, Windows #45 ran 133/133 with 0 skipped); native E2E and live C0-C3 protocol campaign BLOCKED/NOT RUN by provider quotas.",
+  "benchmark_status": "PARTIAL — historical 77d7989 deterministic measurements preserved; hardening commits 44bb97f/f5ae049 verified locally and in CI (133 tests; CI #44/#45 passed 9/9 jobs each, Windows #45 ran 133/133 with 0 skipped); documentation/evidence commit 8c2dae2 passed CI #46 (9/9); current uncommitted tree runs 135 tests locally; native reviewer evaluation PARTIALLY VERIFIED from four Antigravity runs; native E2E and live C0-C3 protocol campaign NOT RUN (Claude Code 429; Antigravity quota available).",
   "working_tree_state": {
     "committed": true,
     "base_commit": "77d798972cefd6ca2ea2eb67d06cd9fecbd627d2",
@@ -12,7 +12,9 @@
       "44bb97f8f22a55b9f704417700ee501a467bf714",
       "f5ae049046c7cd2e037832545ac0b8def2e9c31b"
     ],
-    "note": "Hardening commits 44bb97f (CI #44, run 49587526720) and f5ae049 (CI #45, run 49587908435) are pushed to origin/main; each CI run passed 9/9 jobs, and Windows CI #45 ran 133/133 tests with 0 skipped including the QA process-tree test. Documentation/evidence sync is committed separately. No merge, release, publish, or deploy was performed."
+    "note": "Hardening commits 44bb97f (CI #44, run 49587526720) and f5ae049 (CI #45, run 49587908435) were pushed to origin/main; each CI run passed 9/9 jobs, and Windows CI #45 ran 133/133 tests with 0 skipped including the QA process-tree test. Documentation/evidence commit 8c2dae2 passed CI #46 (run 49652614449, 9/9 jobs). The current working tree adds uncommitted reviewer evaluation records, a checker regression test, and native Phase 1A smoke evidence. No merge, release, publish, or deploy was performed.",
+    "documentation_evidence_commit": "8c2dae2f1612534f810a1f509d4bdf7185549630",
+    "current_tree_committed": false
   },
   "environment": {
     "platform": "Darwin 27.2.0 arm64 (macOS)",
@@ -636,16 +638,17 @@
     "reviewer_ground_truth_ref": "benchmark/reviewer-ground-truth/evaluation-status.json"
   },
   "limitations": [
-    "No completed live C0-C3 protocol campaign exists; pilot cells and target 3 valid runs per cell (36 per runtime campaign) are NOT RUN or BLOCKED by provider quotas.",
+    "No completed live C0-C3 protocol campaign exists; pilot cells and target 3 valid runs per cell (36 per runtime campaign) are NOT RUN. Antigravity quota is available as of 2026-12-16; Claude Code is blocked by a real HTTP 429 weekly limit until 2026-12-17 07:00 Asia/Jakarta.",
     "Historical A/B-baseline exploratory runs are not a protocol campaign; legacy B-baseline at b141525 is explicitly not a C1-C3 configuration.",
     "Token totals are runtime-specific: Claude Code reports cache-read/cache-creation fields and Antigravity reports billed total_tokens = input + output. Cross-runtime totals are not directly comparable and are not combined.",
     "Deterministic byte counts are UTF-8 stdout sizes, not model tokens; no character-to-token conversion is used. Hardening-tree QA output is +13 bytes versus 77d7989 due to unique log naming.",
     "Antigravity resumed-run telemetry is cumulative; incremental values in baseline-results.json are computed as p2 minus p1 and labelled as such.",
     "The blind quality score is one evaluator legacy 0-10 artifact judgment on one sample per cell, not a statistical estimate or human consensus.",
-    "Hardening commits 44bb97f and f5ae049 have local macOS verification (133 tests: 132 pass, 1 Windows-only skip) and passed CI runs #44/#45 (9/9 jobs each); Windows CI #45 ran 133/133 with 0 skipped. Earlier committed 77d7989 passed CI run #43 (9/9 jobs).",
-    "Native E2E and native reviewer evaluation on the committed hardening tree are BLOCKED/NOT RUN by provider quotas; historical native E2E runs predate hardening commits 44bb97f/f5ae049.",
-    "QA isolation is disposable-copy integrity and verification (ownership markers, symlink blocking, allowlist, redaction, process-group termination), not a kernel/network sandbox; Windows process-tree behavior is VERIFIED on Windows CI #45 (not executed locally on the macOS host).",
-    "Reviewer ground-truth dataset exists and passes deterministic integrity checks, but reviewer precision/recall/severity metrics are NOT RUN because native reviewer runs were quota-blocked."
+    "Hardening commits 44bb97f and f5ae049 have local macOS verification (133 tests: 132 pass, 1 Windows-only skip) and passed CI runs #44/#45 (9/9 jobs each); documentation/evidence 8c2dae2 passed CI #46 (9/9); Windows CI #45/#46 ran 133/133 with 0 skipped. The current uncommitted tree runs 135 tests locally (134 pass, 1 skip).",
+    "Native E2E on the hardening tree is NOT RUN: Claude Code is blocked by a real 429 weekly limit until 2026-12-17 07:00 Asia/Jakarta; Antigravity quota is available. Historical native E2E runs predate hardening commits 44bb97f/f5ae049.",
+    "QA isolation is disposable-copy integrity and verification (ownership markers, symlink blocking, allowlist, redaction, process-group termination), not a kernel/network sandbox; Windows process-tree behavior is VERIFIED on Windows CI #45/#46 (not executed locally on the macOS host).",
+    "Reviewer ground-truth dataset and run-record integrity are VERIFIED, and native reviewer evaluation is PARTIALLY VERIFIED from four Antigravity runs (precision 85.7%, recall 100%, exact severity 66.7%, within-one 100%, zero missed expected findings). It has one run per reviewer-case cell, one runtime/model, main-agent role variants, and one adjudicator; no Claude Code run exists.",
+    "An isolated native Phase 1A PM/Architect smoke is PARTIALLY VERIFIED (one Antigravity run, valid 15-section contract, 8 ACs, main-agent variant, no tracked fixture writes), but full native E2E, approval, implementation, review, and QA remain NOT RUN."
   ],
   "evidence_paths": {
     "deterministic_source": "/private/tmp/sf-deterministic-results.json",
@@ -665,15 +668,21 @@
       "/private/tmp/sf-ci-44.json",
       "/private/tmp/sf-ci-45.json",
       "/private/tmp/sf-ci-44-windows-node22.log",
-      "/private/tmp/sf-ci-45-windows-node22.log"
+      "/private/tmp/sf-ci-45-windows-node22.log",
+      "GitHub Actions run #46 (id 49652614449) on 8c2dae2"
     ],
     "normalized_run_records": "benchmark/results/runs/",
     "comparison_csv": "benchmark/results/comparison.csv",
     "protocol_status": "benchmark/results/protocol-status.json",
-    "reviewer_ground_truth": "benchmark/reviewer-ground-truth/"
+    "reviewer_ground_truth": "benchmark/reviewer-ground-truth/",
+    "current_tree_test_log": "/private/tmp/sf-final-npm-test.log",
+    "current_tree_test_count": 135,
+    "reviewer_raw_runs": "benchmark/reviewer-ground-truth/runs/",
+    "reviewer_evaluation_status": "benchmark/reviewer-ground-truth/evaluation-status.json",
+    "native_smoke": "benchmark/native-smoke/phase1a-20261216/"
   },
-  "documented_at": "2026-12-15",
-  "current_repository_head": "f5ae049046c7cd2e037832545ac0b8def2e9c31b",
+  "documented_at": "2026-12-16",
+  "current_repository_head": "8c2dae2f1612534f810a1f509d4bdf7185549630",
   "protocol_version": "C0-C3-pilot-12x3-v1",
   "protocol_mapping": {
     "protocol_version": "C0-C3-pilot-12x3-v1",
@@ -697,14 +706,14 @@
   "comparison_csv": "benchmark/results/comparison.csv",
   "protocol_status_ref": "benchmark/results/protocol-status.json",
   "current_hardening_verification": {
-    "status": "VERIFIED (local deterministic tests and measurements plus CI runs #44/#45; native E2E and native reviewer evaluation BLOCKED/NOT RUN)",
+    "status": "VERIFIED (local deterministic tests and measurements plus CI runs #44/#45/#46; native E2E NOT RUN)",
     "base_commit": "77d798972cefd6ca2ea2eb67d06cd9fecbd627d2",
     "hardening_commits": [
       "44bb97f8f22a55b9f704417700ee501a467bf714",
       "f5ae049046c7cd2e037832545ac0b8def2e9c31b"
     ],
     "committed": true,
-    "commit_note": "Hardening source commits 44bb97f and f5ae049 are pushed to origin/main; CI runs #44/#45 passed 9/9 jobs each; documentation/evidence sync is committed separately.",
+    "commit_note": "Hardening source commits 44bb97f and f5ae049 and documentation/evidence commit 8c2dae2 are pushed to origin/main; CI runs #44/#45/#46 passed 9/9 jobs each. The current working tree adds uncommitted reviewer records and a checker test.",
     "findings_added": [
       "SF-D15",
       "SF-D16",
@@ -791,9 +800,96 @@
         "note": "Hardening-tree smoke matches the historical compact stdout byte count; not a new token measurement."
       }
     },
-    "ci_status": "CI runs #44 (49587526720 on 44bb97f) and #45 (49587908435 on f5ae049) succeeded 9/9 jobs each; Windows CI #45 ran 133 tests, 133 pass, 0 fail, 0 skipped including QA process-tree test. Historical 77d7989 CI run #43 (id 49578083414) succeeded 9/9 jobs. Documentation/evidence sync is committed separately.",
-    "windows_local_status": "NOT RUN locally on the macOS host (only macOS Node 24.22.1 executed there; 133 tests, 132 pass, 1 Windows-only skip); Windows process-tree path and Windows-only npm shim test are VERIFIED on Windows CI run #45 (Node 22 log: 133 tests, 133 pass, 0 fail, 0 skipped; process-tree test passed).",
-    "windows_process_tree_verification": "VERIFIED on Windows CI run #45 (Node 22 log); not executed locally on the macOS host.",
-    "native_runtime_e2e_status": "BLOCKED/NOT RUN by provider quotas on hardening commits 44bb97f/f5ae049; historical E2E runs predate those commits."
+    "ci_status": "CI runs #44 (49587526720 on 44bb97f), #45 (49587908435 on f5ae049), and #46 (49652614449 on 8c2dae2) succeeded 9/9 jobs each; Windows CI #45/#46 ran 133 tests, 133 pass, 0 fail, 0 skipped including QA process-tree test. Historical 77d7989 CI run #43 (id 49578083414) succeeded 9/9 jobs.",
+    "windows_local_status": "NOT RUN locally on the macOS host (only macOS Node 24.22.1 executed there; 133 tests at f5ae049, 132 pass, 1 Windows-only skip); Windows process-tree path and Windows-only npm shim test are VERIFIED on Windows CI runs #45/#46 (Node 22 log: 133 tests, 133 pass, 0 fail, 0 skipped; process-tree test passed).",
+    "windows_process_tree_verification": "VERIFIED on Windows CI runs #45/#46 (Node 22 log); not executed locally on the macOS host.",
+    "native_runtime_e2e_status": "PARTIALLY VERIFIED for one isolated Phase 1A PM/Architect smoke on the current role prompt (Antigravity CLI 1.5.31, valid 15-section contract, 8 ACs, one run, main-agent variant). Full native E2E remains NOT RUN: the orchestrator, approval gate, other eight agents, and Phases 2-4 were not exercised. Claude Code is blocked by a real HTTP 429 usage_limit_reached weekly limit until 2026-12-17 07:00 Asia/Jakarta; Antigravity quota is available.",
+    "current_uncommitted_tree": {
+      "status": "PARTIALLY VERIFIED (local tests only; no CI)",
+      "base_commit": "8c2dae2f1612534f810a1f509d4bdf7185549630",
+      "tests": 135,
+      "pass": 134,
+      "fail": 0,
+      "skipped": 1,
+      "duration_ms": 2331.435875,
+      "log": "/private/tmp/sf-final-npm-test.log",
+      "added_tests": 2,
+      "note": "Adds reviewer-ground-truth checker regression tests, reviewer evaluation records, and native Phase 1A smoke evidence; no runtime source change."
+    },
+    "native_reviewer_evaluation": {
+      "status": "PARTIALLY VERIFIED",
+      "runs": 4,
+      "runtime": "Antigravity CLI 1.5.31",
+      "model": "Gemini 4 Neon (High) / gemini-4-neon-high",
+      "cells": "both reviewer roles x both cases, one run per cell",
+      "metrics": {
+        "precision": 0.857143,
+        "recall": 1,
+        "false_positive_rate": 0.142857,
+        "severity_accuracy": 0.666667,
+        "within_one_level_severity": 1,
+        "missed_findings": 0,
+        "reviewer_overlap": 1,
+        "evidence_completeness": 1,
+        "actionability": 1
+      },
+      "limitations": [
+        "One run per reviewer-case cell; no variance estimate.",
+        "One runtime/model; Claude Code is blocked by HTTP 429 usage_limit_reached until 2026-12-17 07:00 Asia/Jakarta.",
+        "Main-agent role variants because subagent-only profiles were not loadable through agy --agent 1.5.31.",
+        "One adjudicator against author-assigned ground truth."
+      ],
+      "evidence": "benchmark/reviewer-ground-truth/evaluation-status.json and runs/"
+    }
+  },
+  "updated_at": "2026-12-16",
+  "native_smoke": {
+    "status": "PARTIALLY VERIFIED",
+    "kind": "antigravity-phase1a-pm-architect",
+    "attempted_at": "2026-12-16",
+    "source_head": "8c2dae2f1612534f810a1f509d4bdf7185549630",
+    "agent_source": "agents/pm-architect.md",
+    "agent_source_sha256": "df6191ab4855116c09f42ffb231adc0524b4acbcf65fd6b492a4b3b32bdf722c",
+    "runtime": "Antigravity CLI 1.5.31",
+    "model": "Gemini 4 Neon (High) / gemini-4-neon-high",
+    "profile_mode": "main-agent variant with identical role body and [read_file, send_message]; subagent-only profile not loadable through agy --agent 1.5.31",
+    "fixture": "disposable brownfield bookmark API (Node.js 20+ ESM, node:http, in-memory store, zero runtime dependencies, 2 baseline tests)",
+    "exit_code": 0,
+    "cli_status": "SUCCESS",
+    "duration_seconds": 92.662735,
+    "num_turns": 1,
+    "usage": {
+      "input_tokens": 15956,
+      "output_tokens": 13728,
+      "thinking_tokens": 8552,
+      "cache_read_tokens": 8338,
+      "total_tokens": 29684
+    },
+    "contract": {
+      "sections": 15,
+      "routing_agents": 9,
+      "ac_count": 8,
+      "validation_ok": true,
+      "sha256": "a0e0c9c3744f",
+      "revision": "rev-a0e0c9c3744f",
+      "warnings": []
+    },
+    "completed": [
+      "Phase 1A PM/Architect pass 1 discovery",
+      "Nine-agent routing plan",
+      "15-section lean draft contract with 8 ACs",
+      "Repository contract validation"
+    ],
+    "not_completed": [
+      "orchestrator and Workflow State write",
+      "Phase 1F human approval gate",
+      "native subagent lifecycle/profile and platform tool enforcement",
+      "the other eight agents",
+      "Phases 2-4 implementation, review, and QA",
+      "Claude Code",
+      "repeat runs and variance",
+      "full native workflow E2E"
+    ],
+    "evidence": "benchmark/native-smoke/phase1a-20261216/"
   }
 }

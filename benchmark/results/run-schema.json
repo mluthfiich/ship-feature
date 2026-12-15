@@ -66,6 +66,25 @@
     "duration_seconds": { "type": ["number", "null"] },
     "duration_scope": { "type": "string" },
     "timing": { "type": "object" },
+    "time_accounting": {
+      "type": "object",
+      "description": "Optional time decomposition for attempted runs. Wall clock is the envelope; sub-fields are independent measurements, never inferred from wall clock or bytes. Missing telemetry stays null with a status token. See benchmark/methodology.md section 7.2.",
+      "properties": {
+        "status": { "enum": ["VERIFIED", "PARTIALLY VERIFIED", "NOT RUN", "NOT AVAILABLE", "BLOCKED", "FAILED", "INFERRED"] },
+        "wall_clock_seconds": { "type": ["number", "null"], "minimum": 0 },
+        "active_execution_seconds": { "type": ["number", "null"], "minimum": 0 },
+        "planning_seconds": { "type": ["number", "null"], "minimum": 0 },
+        "implementation_seconds": { "type": ["number", "null"], "minimum": 0 },
+        "review_seconds": { "type": ["number", "null"], "minimum": 0 },
+        "qa_seconds": { "type": ["number", "null"], "minimum": 0 },
+        "human_approval_wait_seconds": { "type": ["number", "null"], "minimum": 0 },
+        "provider_wait_seconds": { "type": ["number", "null"], "minimum": 0 },
+        "retry_seconds": { "type": ["number", "null"], "minimum": 0 },
+        "blocked_seconds": { "type": ["number", "null"], "minimum": 0 },
+        "unattributed_seconds": { "type": ["number", "null"], "minimum": 0 },
+        "note": { "type": "string" }
+      }
+    },
     "tokens": {
       "type": "object",
       "required": ["status", "runtime_schema", "total_tokens", "runtime_reported", "comparable_across_runtimes", "note"],

@@ -3,7 +3,7 @@
   "dataset_version": "reviewer-ground-truth-v1",
   "documented_at": "2026-12-15",
   "dataset_integrity_status": "VERIFIED",
-  "native_reviewer_evaluation_status": "NOT RUN",
+  "native_reviewer_evaluation_status": "PARTIALLY VERIFIED",
   "status_vocabulary": [
     "VERIFIED",
     "PARTIALLY VERIFIED",

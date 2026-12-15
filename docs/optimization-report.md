@@ -1,11 +1,11 @@
 # Ship-Feature Optimization Report
 
-**Current baseline:** `main` at `f5ae049046c7cd2e037832545ac0b8def2e9c31b` (hardening commits `44bb97f` and `f5ae049`, pushed to `origin/main`; documentation/evidence sync committed separately)
+**Current baseline:** `main` at `8c2dae2f1612534f810a1f509d4bdf7185549630` (documentation/evidence sync; hardening source `f5ae049046c7cd2e037832545ac0b8def2e9c31b`; CI #46 passed on `8c2dae2`)
 **Historical phase baseline:** `b141525970a90764548beefc05498b8a316011f6`
-**Date:** 2026-12-15
+**Date:** 2026-12-16
 **Scope:** deterministic orchestration/context overhead and diagnostics; no weakening of approval, review, QA, ownership, or security safeguards.
 
-This report explains what was optimized, how it was measured, what the measurements do and do not prove, and what remains blocked. Historical deterministic measurements were captured on committed `77d7989`; the hardening tree (`44bb97f`/`f5ae049`) retains those optimizations and adds QA hardening (including a 13-byte log-suffix cost). The full benchmark status is in [`benchmark/results/benchmark-report.md`](../benchmark/results/benchmark-report.md); raw values are in [`benchmark/results/post-improvement-results.json`](../benchmark/results/post-improvement-results.json).
+This report explains what was optimized, how it was measured, what the measurements do and do not prove, and what remains blocked. Historical deterministic measurements were captured on committed `77d7989`; the hardening tree (`44bb97f`/`f5ae049`) retains those optimizations and adds QA hardening (including a 13-byte log-suffix cost). The documentation/evidence commit `8c2dae2` passed CI #46, and the current uncommitted tree adds reviewer evaluation records and a checker regression test. The full benchmark status is in [`benchmark/results/benchmark-report.md`](../benchmark/results/benchmark-report.md); raw values are in [`benchmark/results/post-improvement-results.json`](../benchmark/results/post-improvement-results.json).
 
 ---
 
@@ -162,10 +162,12 @@ This is a disclosed cost: the extra text documents the single-call check, Lean a
 | Committed `77d7989` CI | **PASS** — run #43 (`49578083414`), 9/9 jobs (Ubuntu/Windows/macOS 15 Intel × Node 18/22/24) |
 | Hardening commits `44bb97f`/`f5ae049` tests | Local macOS Node 24.22.1: **133 tests: 132 pass, 0 fail, 1 skip** (Windows-only shim); duration 2329.48925 ms; log `/private/tmp/sf-postci-npm-test.log`. Windows CI #45: **133/133 pass, 0 fail, 0 skipped** including process-tree test |
 | Hardening CI | **PASS** — runs #44 (`44bb97f`, `49587526720`) and #45 (`f5ae049`, `49587908435`), 9/9 jobs each (Ubuntu/Windows/macOS 15 Intel × Node 18/22/24) |
+| Documentation/evidence `8c2dae2` | **PASS** — CI #46 (`49652614449`), 9/9 jobs; Windows 133/133 pass, 0 skipped |
+| Current uncommitted tree tests | Local macOS Node 24.22.1: **135 tests: 134 pass, 0 fail, 1 skip**; duration 2331.435875 ms; log `/private/tmp/sf-final-npm-test.log`; CI `NOT RUN` |
 | Agent generation sync | PASS (hardening source tree `f5ae049`) `/private/tmp/sf-postci-agent-check.log` |
 | Antigravity plugin validator | PASS (hardening source tree; 1.5.31; icon note) `/private/tmp/sf-postci-agy-validate.log` |
 | Claude Code plugin validator | PASS (hardening source tree; 2.1.331; icon warning) `/private/tmp/sf-postci-claude-validate.log` |
-| Reviewer ground-truth dataset check | PASS (`VERIFIED`; 2 cases, 12 findings, 5 non-findings) `/private/tmp/sf-postci-reviewer-ground-truth-check.log` |
+| Reviewer ground-truth dataset check | PASS (`VERIFIED`; 2 cases, 12 findings, 5 non-findings; four raw Antigravity runs recomputed) `/private/tmp/sf-postci-reviewer-ground-truth-check.log` |
 
 ---
 
@@ -185,13 +187,15 @@ This is a disclosed cost: the extra text documents the single-call check, Lean a
 - **End-to-end speedup.** The 71% figure is CLI time for four gate calls vs one, not feature delivery time.
 - **Quality improvement.** No improved implementation was completed or scored on the current rubric; historical blind scores are legacy 0–10 and baseline-only plus one partial artifact.
 - **Generalization.** Deterministic measurements used one workspace/contract; different contracts may save more or less.
-- **Cross-platform/CI behavior.** Current uncommitted code was exercised locally on macOS Node 24.22.1 only; CI #43 covers committed `77d7989`.
-- **Reviewer accuracy.** Native reviewer evaluation is `NOT RUN`; dataset integrity does not measure precision/recall.
+- **Cross-platform/CI behavior.** The committed `8c2dae2` tree passed CI #46 (9/9 jobs); the current uncommitted edits were exercised locally on macOS Node 24.22.1 only and have no CI run.
+- **Reviewer accuracy.** The native reviewer evaluation is `PARTIALLY VERIFIED` from four Antigravity runs: precision 85.7%, recall 100%, exact severity 66.7%, within-one severity 100%, zero missed expected findings. It is one run per reviewer-case cell on one runtime/model with main-agent role variants; no Claude Code run or repeated-run variance exists.
+- **Native runtime coverage.** One isolated Antigravity Phase 1A PM/Architect smoke is `PARTIALLY VERIFIED`: it returned a validator-accepted 15-section contract with 8 ACs in 92.662735 s using 29,684 total tokens, without changing tracked fixture files. It is one run, uses a main-agent variant, and does not cover the orchestrator, approval gate, implementation, review, or QA; it is not a speed or token-efficiency measurement.
 
 ### Live protocol blocker
 
 - The pilot-first C0–C3 protocol requires 12 pilot cells per runtime campaign, then 3 valid runs per cell (36 total). Both runtime campaigns (`claude-code`, `antigravity-cli`) are **`NOT RUN`**: 0/12 pilot cells, 0/36 valid runs, 24 cells total. See [`benchmark/results/protocol-status.json`](../benchmark/results/protocol-status.json).
-- Historical exploratory attempts only: two C1 Lean Antigravity attempts were `BLOCKED` by `RESOURCE_EXHAUSTED` 429 during Phase 1A (Bug Fixing 240.567 s / 67,772 tokens; Brownfield 248.130 s / 108,911 tokens, only an invalid 8-line seed contract); Claude Code weekly quota reset reported `2026-12-17T07:00 Asia/Jakarta`.
+- Antigravity quota is available as of 2026-12-16; the campaign has not been started. Claude Code is blocked by a real HTTP 429 `usage_limit_reached` weekly limit until `2026-12-17T07:00 Asia/Jakarta`.
+- Historical exploratory attempts only: two C1 Lean Antigravity attempts were `BLOCKED` by `RESOURCE_EXHAUSTED` 429 during Phase 1A (Bug Fixing 240.567 s / 67,772 tokens; Brownfield 248.130 s / 108,911 tokens, only an invalid 8-line seed contract).
 - All 13 historical exploratory attempts are marked `counts_toward_protocol_target: false`; `LEGACY-B-BASELINE` at `b141525` is excluded from C0–C3.
 - No completed same-runtime paired run exists, so speed/token/quality/rework formulas are `NOT AVAILABLE`.
 
@@ -223,7 +227,7 @@ This is a disclosed cost: the extra text documents the single-call check, Lean a
 3. Repeat a separate 12-cell/36-run campaign for the second runtime; never pool runtime token totals.
 4. Record runtime token fields and per-phase timing; leave `NOT AVAILABLE` where the runtime does not expose splits; record every attempt as normalized per-run JSON and in `protocol-status.json`.
 5. Blind-score only completed artifacts on the current 0–5 rubric; keep legacy 0–10 scores separate.
-6. Run independent reviewer evaluation on ground-truth snapshots when quotas allow; report metrics only from real runs.
+6. Run independent reviewer evaluation on ground-truth snapshots and repeat each reviewer-case cell to at least three runs; report metrics only from real runs and keep runtime totals separate.
 7. Run the 9-job CI matrix after authorized commit/push.
 
 ### Engineering follow-up
@@ -271,15 +275,15 @@ Evidence:
 - [`benchmark/results/benchmark-report.md`](../benchmark/results/benchmark-report.md) — comprehensive report and evidence index.
 - [`benchmark/methodology.md`](../benchmark/methodology.md) — C0–C3 mapping, pilot-first protocol, formulas, status vocabulary.
 - [`benchmark/evaluation/quality-rubric.md`](../benchmark/evaluation/quality-rubric.md) — 0–5 rubric and legacy preservation.
-- [`benchmark/reviewer-ground-truth/`](../benchmark/reviewer-ground-truth/) — ground-truth dataset and `NOT RUN` evaluation status.
+- [`benchmark/reviewer-ground-truth/`](../benchmark/reviewer-ground-truth/) — ground-truth dataset, four raw Antigravity runs, and `PARTIALLY VERIFIED` reviewer evaluation.
 - [`docs/improvement-audit.md`](improvement-audit.md) — defect/fix audit SF-D01–D21 and test evidence.
 - [`docs/runtime-reliability-report.md`](runtime-reliability-report.md) — reliability analysis and platform boundaries.
 - [`docs/security-hardening-report.md`](security-hardening-report.md) — security controls, hardening, non-claims.
-- [`docs/reviewer-evaluation.md`](reviewer-evaluation.md) — reviewer evaluation design, dataset check, status.
-- `/private/tmp/sf-postci-npm-test.log` — current 133-test log.
+- [`docs/reviewer-evaluation.md`](reviewer-evaluation.md) — reviewer evaluation design, dataset check, measured metrics, limitations.
+- `/private/tmp/sf-postci-npm-test.log` — hardening 133-test log; `/private/tmp/sf-final-npm-test.log` — current uncommitted 135-test log.
 - `/private/tmp/sf-postci-agent-check.log`, `/private/tmp/sf-postci-agy-validate.log`, `/private/tmp/sf-postci-claude-validate.log` — current validator logs.
 - `/private/tmp/sf-current-qa-measurements.json` — current QA remeasurement source.
-- `/private/tmp/sf-postci-reviewer-ground-truth-check.log` — dataset integrity output.
+- `/private/tmp/sf-postci-reviewer-ground-truth-check.log` — dataset/run-record integrity output.
 - `/private/tmp/sf-deterministic-results.json` — historical deterministic source.
 - `/private/tmp/sf-agy-B-opt-bugfix-p1.json`, `/private/tmp/sf-agy-B-opt-brownfield-p1.json` — historical quota-blocked C1 attempts.
 
@@ -287,4 +291,4 @@ Evidence:
 
 ## 9. Conclusion
 
-The optimization work is measurable and conservative: fewer gate calls, consistent Lean compaction, stricter fail-closed validation, safer QA cleanup/process handling, and smaller routine QA output with full failure diagnostics retained. It does not establish a live performance, token, quality, or reviewer-accuracy win. Historical exploratory runs are excluded from the pilot-first 12-cell/36-run protocol, and both runtime campaigns are `NOT RUN` pending quota reset. The correct status is: **deterministic engineering improvements measured and verified locally; live protocol treatment effect `NOT AVAILABLE`; current-tree CI `NOT RUN` (committed `77d7989` CI #43 passed 9/9).**
+The optimization work is measurable and conservative: fewer gate calls, consistent Lean compaction, stricter fail-closed validation, safer QA cleanup/process handling, and smaller routine QA output with full failure diagnostics retained. It does not establish a live performance, token, quality, or reviewer-accuracy superiority. Historical exploratory runs are excluded from the pilot-first 12-cell/36-run protocol, and both runtime campaigns are `NOT RUN`; Antigravity quota is available, while Claude Code is blocked by the weekly limit until `2026-12-17T07:00 Asia/Jakarta`. The correct status is: **deterministic engineering improvements measured and verified locally; native reviewer evaluation `PARTIALLY VERIFIED` (four Antigravity runs; precision 85.7%, recall 100%, exact severity 66.7%); one Phase 1A smoke `PARTIALLY VERIFIED` (valid 15-section contract, one run, no full E2E); live protocol treatment effect `NOT AVAILABLE`; current-tree CI `NOT RUN` (committed `8c2dae2` CI #46 passed 9/9).**

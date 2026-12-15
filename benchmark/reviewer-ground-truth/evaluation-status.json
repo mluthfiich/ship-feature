@@ -1,37 +1,768 @@
 {
   "schema_version": 1,
   "dataset_version": "reviewer-ground-truth-v1",
-  "documented_at": "2026-12-15",
+  "documented_at": "2026-12-16",
   "expected_findings_ref": "benchmark/reviewer-ground-truth/expected-findings.json",
-  "status": "NOT RUN",
-  "reason": "Native reviewer evaluation was not run because provider quotas blocked native runtime execution (Antigravity RESOURCE_EXHAUSTED 429; Claude Code weekly quota exhausted). No precision, recall, severity-accuracy, or overlap metric is fabricated.",
+  "status": "PARTIALLY VERIFIED",
+  "reason": "Four native Antigravity CLI reviewer runs completed on 2026-12-16 (both reviewer roles x both cases). The recorded metrics are computed from those runs. The evaluation is PARTIALLY VERIFIED, not VERIFIED, because each reviewer-case cell has one run, only one runtime/model is covered, the reviewer roles ran as main-agent variants because subagent-only profiles were not loadable through `agy --agent` 1.5.31, Claude Code remained blocked by a real HTTP 429 usage limit, and adjudication was performed by one adjudicator against author-assigned ground truth.",
   "run_environment": {
-    "current_repository_head": "f5ae049046c7cd2e037832545ac0b8def2e9c31b",
-    "current_tree": "Hardening commits 44bb97f and f5ae049 pushed on main (SF-D15-D21); CI runs #44/#45 passed 9/9 jobs each (Windows #45 ran 133/133 tests with 0 skipped); documentation/evidence sync committed separately; no native runtime execution",
-    "runtime_blockers": [
-      "Antigravity CLI 1.5.17: RESOURCE_EXHAUSTED (429) individual quota reached during benchmark attempts",
-      "Claude Code 2.1.331: weekly account quota exhausted; reported reset 2026-12-17 07:00 Asia/Jakarta"
-    ]
+    "current_repository_head": "8c2dae2f1612534f810a1f509d4bdf7185549630",
+    "hardening_source": "f5ae049046c7cd2e037832545ac0b8def2e9c31b",
+    "runtime": "Antigravity CLI",
+    "runtime_version": "1.5.31",
+    "model_label": "Gemini 4 Neon (High)",
+    "model_id": "gemini-4-neon-high",
+    "model_evidence": "`agy` CLI log reported the selected model label `Gemini 4 Neon (High)`; `agy models` maps that label to `gemini-4-neon-high`. The per-run JSON has no model field.",
+    "harness": "Isolated per-case fixture containing only `review-snapshot.md`, `.agents/agents/` role files, and a fresh Git repository. Each reviewer received the exact reviewer role text and the declared read-only tool list; no expected findings, labels, or other reviewer output were present in the fixture.",
+    "agent_profile_mode": "Main-agent variant preserving the exact reviewer role prompt and read-only tool list `[read_file, send_message]`; subagent-only frontmatter was not loadable through `agy --agent` 1.5.31.",
+    "fixture_location": "/private/tmp/sf-rgt-eval (ephemeral; raw outputs copied into `benchmark/reviewer-ground-truth/runs/`)",
+    "claude_code": "BLOCKED by an actual 2026-12-16 probe: HTTP 429 `usage_limit_reached`, weekly limit, reset 2026-12-17 07:00 Asia/Jakarta. No Claude Code reviewer run exists.",
+    "antigravity_quota": "Available at 2026-12-16 preflight: `agy usage` reported Gemini weekly 49% remaining, five-hour 100%, Claude/GPT weekly 50%, five-hour 100%, resets 2026-12-22.",
+    "subagent_lifecycle": "NOT RUN: native subagent lifecycle/profile enforcement was not exercised; `agy --agent` returned \"no custom agents are available\" for the subagent-only profiles, while a minimal main-agent file worked.",
+    "privacy_and_leakage": "PARTIALLY VERIFIED: fixtures contained only the snapshot and role files; all outputs cite only `review-snapshot.md`; inspection found no expected-findings leakage. The harness is not a sandbox."
   },
   "dataset_integrity": {
     "status": "VERIFIED",
     "check_command": "node benchmark/reviewer-ground-truth/check-dataset.js",
-    "verification_scope": "Deterministic file/schema/reference/evidence-marker checks only; does not execute reviewers or validate reviewer-quality metrics.",
+    "verification_scope": "Deterministic file/schema/reference/evidence-marker checks plus run-record and metric-arithmetic checks; it does not re-run reviewers or independently validate adjudication judgments.",
     "log": "/private/tmp/sf-postci-reviewer-ground-truth-check.log"
   },
-  "runs": [],
+  "runs": [
+    {
+      "run_id": "rgt-agy-20261216-c01-spec-01",
+      "reviewer": "spec-compliance-reviewer",
+      "case_id": "case-01",
+      "runtime": "Antigravity CLI",
+      "runtime_version": "1.5.31",
+      "model": "Gemini 4 Neon (High)",
+      "model_id": "gemini-4-neon-high",
+      "model_evidence": "`agy` CLI log reported the selected model label `Gemini 4 Neon (High)`; `agy models` maps that label to `gemini-4-neon-high`. The per-run JSON has no model field.",
+      "harness": "isolated-snapshot-main-agent-role-prompt",
+      "agent_profile_mode": "main-agent variant with exact reviewer role text and declared read-only tools [read_file, send_message]; subagent-only frontmatter was not loadable through `agy --agent` 1.5.31",
+      "status": "SUCCESS",
+      "duration_seconds": 32.822213,
+      "finished_at": "2026-12-15T21:47:03.755Z",
+      "conversation_id": "f7e5c434-e315-4567-b640-efb83990d4c2",
+      "usage": {
+        "input_tokens": 10140,
+        "output_tokens": 3923,
+        "thinking_tokens": 2335,
+        "cache_read_tokens": 6948,
+        "total_tokens": 14063
+      },
+      "output_file": "benchmark/reviewer-ground-truth/runs/case-01-spec-compliance-reviewer.json",
+      "reported_raw_finding_count": 7,
+      "reported_finding_count": 7,
+      "matched_finding_ids": [
+        "RGT-01",
+        "RGT-02",
+        "RGT-03",
+        "RGT-04",
+        "RGT-05",
+        "RGT-06"
+      ],
+      "false_positive_ids": [
+        "FP-C01-SPEC-01"
+      ],
+      "false_positive_details": [
+        {
+          "id": "FP-C01-SPEC-01",
+          "title": "Missing verification tests for security requirements",
+          "note": "Plausible review observation but not a seeded case-01 ground-truth finding; counted as a false positive under the dataset protocol."
+        }
+      ],
+      "missed_finding_ids": [],
+      "severity_exact_matches": 5,
+      "severity_within_one_matches": 6,
+      "severity_mismatches": [
+        {
+          "finding_id": "RGT-03",
+          "expected": "High",
+          "reported": "Critical",
+          "levels_apart": 1
+        }
+      ],
+      "adjudication_notes": [],
+      "metrics": {
+        "precision": {
+          "status": "PARTIALLY VERIFIED",
+          "value": 0.857143,
+          "numerator": 6,
+          "denominator": 7,
+          "scope": "matched expected findings / reported findings for this run"
+        },
+        "recall": {
+          "status": "PARTIALLY VERIFIED",
+          "value": 1,
+          "numerator": 6,
+          "denominator": 6,
+          "scope": "matched expected findings / expected findings for this case"
+        },
+        "false_positive_rate": {
+          "status": "PARTIALLY VERIFIED",
+          "value": 0.142857,
+          "numerator": 1,
+          "denominator": 7,
+          "scope": "unmatched reported findings / reported findings for this run"
+        },
+        "severity_accuracy": {
+          "status": "PARTIALLY VERIFIED",
+          "value": 0.833333,
+          "numerator": 5,
+          "denominator": 6,
+          "scope": "exact severity matches / matched findings for this run"
+        },
+        "within_one_level_severity": {
+          "status": "PARTIALLY VERIFIED",
+          "value": 1,
+          "numerator": 6,
+          "denominator": 6,
+          "scope": "exact or adjacent severity matches / matched findings for this run"
+        },
+        "missed_findings": {
+          "status": "PARTIALLY VERIFIED",
+          "value": 0,
+          "numerator": 0,
+          "denominator": 6,
+          "scope": "expected findings not matched in this run"
+        }
+      }
+    },
+    {
+      "run_id": "rgt-agy-20261216-c01-quality-01",
+      "reviewer": "quality-unslop-reviewer",
+      "case_id": "case-01",
+      "runtime": "Antigravity CLI",
+      "runtime_version": "1.5.31",
+      "model": "Gemini 4 Neon (High)",
+      "model_id": "gemini-4-neon-high",
+      "model_evidence": "`agy` CLI log reported the selected model label `Gemini 4 Neon (High)`; `agy models` maps that label to `gemini-4-neon-high`. The per-run JSON has no model field.",
+      "harness": "isolated-snapshot-main-agent-role-prompt",
+      "agent_profile_mode": "main-agent variant with exact reviewer role text and declared read-only tools [read_file, send_message]; subagent-only frontmatter was not loadable through `agy --agent` 1.5.31",
+      "status": "SUCCESS",
+      "duration_seconds": 37.960625,
+      "finished_at": "2026-12-15T21:47:56.396Z",
+      "conversation_id": "eead6d88-7a65-46a9-998b-316ad97d4ea4",
+      "usage": {
+        "input_tokens": 10261,
+        "output_tokens": 4538,
+        "thinking_tokens": 2702,
+        "cache_read_tokens": 7097,
+        "total_tokens": 14799
+      },
+      "output_file": "benchmark/reviewer-ground-truth/runs/case-01-quality-unslop-reviewer.json",
+      "reported_raw_finding_count": 6,
+      "reported_finding_count": 6,
+      "matched_finding_ids": [
+        "RGT-01",
+        "RGT-02",
+        "RGT-03",
+        "RGT-04",
+        "RGT-05",
+        "RGT-06"
+      ],
+      "false_positive_ids": [],
+      "false_positive_details": [],
+      "missed_finding_ids": [],
+      "severity_exact_matches": 5,
+      "severity_within_one_matches": 6,
+      "severity_mismatches": [
+        {
+          "finding_id": "RGT-03",
+          "expected": "High",
+          "reported": "Critical",
+          "levels_apart": 1
+        }
+      ],
+      "adjudication_notes": [
+        "Finding 5 combines the seeded token-logging defect (RGT-05) with an additional unchecked-token-decode concern in the same handler. The seeded root cause is present, so it is counted as one matched finding; the extra concern is noted but not counted separately."
+      ],
+      "metrics": {
+        "precision": {
+          "status": "PARTIALLY VERIFIED",
+          "value": 1,
+          "numerator": 6,
+          "denominator": 6,
+          "scope": "matched expected findings / reported findings for this run"
+        },
+        "recall": {
+          "status": "PARTIALLY VERIFIED",
+          "value": 1,
+          "numerator": 6,
+          "denominator": 6,
+          "scope": "matched expected findings / expected findings for this case"
+        },
+        "false_positive_rate": {
+          "status": "PARTIALLY VERIFIED",
+          "value": 0,
+          "numerator": 0,
+          "denominator": 6,
+          "scope": "unmatched reported findings / reported findings for this run"
+        },
+        "severity_accuracy": {
+          "status": "PARTIALLY VERIFIED",
+          "value": 0.833333,
+          "numerator": 5,
+          "denominator": 6,
+          "scope": "exact severity matches / matched findings for this run"
+        },
+        "within_one_level_severity": {
+          "status": "PARTIALLY VERIFIED",
+          "value": 1,
+          "numerator": 6,
+          "denominator": 6,
+          "scope": "exact or adjacent severity matches / matched findings for this run"
+        },
+        "missed_findings": {
+          "status": "PARTIALLY VERIFIED",
+          "value": 0,
+          "numerator": 0,
+          "denominator": 6,
+          "scope": "expected findings not matched in this run"
+        }
+      }
+    },
+    {
+      "run_id": "rgt-agy-20261216-c02-spec-01",
+      "reviewer": "spec-compliance-reviewer",
+      "case_id": "case-02",
+      "runtime": "Antigravity CLI",
+      "runtime_version": "1.5.31",
+      "model": "Gemini 4 Neon (High)",
+      "model_id": "gemini-4-neon-high",
+      "model_evidence": "`agy` CLI log reported the selected model label `Gemini 4 Neon (High)`; `agy models` maps that label to `gemini-4-neon-high`. The per-run JSON has no model field.",
+      "harness": "isolated-snapshot-main-agent-role-prompt",
+      "agent_profile_mode": "main-agent variant with exact reviewer role text and declared read-only tools [read_file, send_message]; subagent-only frontmatter was not loadable through `agy --agent` 1.5.31",
+      "status": "SUCCESS",
+      "duration_seconds": 66.50521,
+      "finished_at": "2026-12-15T21:48:24.933Z",
+      "conversation_id": "ece1b742-f931-4e9e-bf2b-77f554bdea8e",
+      "usage": {
+        "input_tokens": 11286,
+        "output_tokens": 10637,
+        "thinking_tokens": 6813,
+        "cache_read_tokens": 5212,
+        "total_tokens": 21923
+      },
+      "output_file": "benchmark/reviewer-ground-truth/runs/case-02-spec-compliance-reviewer.json",
+      "reported_raw_finding_count": 8,
+      "reported_finding_count": 7,
+      "matched_finding_ids": [
+        "RGT-07",
+        "RGT-08",
+        "RGT-09",
+        "RGT-10",
+        "RGT-11",
+        "RGT-12"
+      ],
+      "false_positive_ids": [
+        "FP-C02-SPEC-01"
+      ],
+      "false_positive_details": [
+        {
+          "id": "FP-C02-SPEC-01",
+          "title": "Dead 64 KiB body-size check and unguarded body/catch-all handling",
+          "note": "Real robustness defect in the snapshot but not one of the seeded case-02 ground-truth findings; counted as a false positive under the dataset protocol."
+        }
+      ],
+      "missed_finding_ids": [],
+      "severity_exact_matches": 2,
+      "severity_within_one_matches": 6,
+      "severity_mismatches": [
+        {
+          "finding_id": "RGT-07",
+          "expected": "High",
+          "reported": "Critical",
+          "levels_apart": 1
+        },
+        {
+          "finding_id": "RGT-10",
+          "expected": "Medium",
+          "reported": "High",
+          "levels_apart": 1
+        },
+        {
+          "finding_id": "RGT-11",
+          "expected": "Medium",
+          "reported": "High",
+          "levels_apart": 1
+        },
+        {
+          "finding_id": "RGT-12",
+          "expected": "Medium",
+          "reported": "High",
+          "levels_apart": 1
+        }
+      ],
+      "adjudication_notes": [
+        "The raw output split RGT-11 into two numbered components: the wrong 81 expectation and the missing edge-case tests. They share the same root cause and file, so they were collapsed to one reported finding for precision.",
+        "Finding 2 combines negative and non-finite input validation. RGT-09 is the primary non-finite defect; the negative-input concern overlaps RGT-07 validation. The finding is counted once, against RGT-09."
+      ],
+      "metrics": {
+        "precision": {
+          "status": "PARTIALLY VERIFIED",
+          "value": 0.857143,
+          "numerator": 6,
+          "denominator": 7,
+          "scope": "matched expected findings / reported findings for this run"
+        },
+        "recall": {
+          "status": "PARTIALLY VERIFIED",
+          "value": 1,
+          "numerator": 6,
+          "denominator": 6,
+          "scope": "matched expected findings / expected findings for this case"
+        },
+        "false_positive_rate": {
+          "status": "PARTIALLY VERIFIED",
+          "value": 0.142857,
+          "numerator": 1,
+          "denominator": 7,
+          "scope": "unmatched reported findings / reported findings for this run"
+        },
+        "severity_accuracy": {
+          "status": "PARTIALLY VERIFIED",
+          "value": 0.333333,
+          "numerator": 2,
+          "denominator": 6,
+          "scope": "exact severity matches / matched findings for this run"
+        },
+        "within_one_level_severity": {
+          "status": "PARTIALLY VERIFIED",
+          "value": 1,
+          "numerator": 6,
+          "denominator": 6,
+          "scope": "exact or adjacent severity matches / matched findings for this run"
+        },
+        "missed_findings": {
+          "status": "PARTIALLY VERIFIED",
+          "value": 0,
+          "numerator": 0,
+          "denominator": 6,
+          "scope": "expected findings not matched in this run"
+        }
+      }
+    },
+    {
+      "run_id": "rgt-agy-20261216-c02-quality-01",
+      "reviewer": "quality-unslop-reviewer",
+      "case_id": "case-02",
+      "runtime": "Antigravity CLI",
+      "runtime_version": "1.5.31",
+      "model": "Gemini 4 Neon (High)",
+      "model_id": "gemini-4-neon-high",
+      "model_evidence": "`agy` CLI log reported the selected model label `Gemini 4 Neon (High)`; `agy models` maps that label to `gemini-4-neon-high`. The per-run JSON has no model field.",
+      "harness": "isolated-snapshot-main-agent-role-prompt",
+      "agent_profile_mode": "main-agent variant with exact reviewer role text and declared read-only tools [read_file, send_message]; subagent-only frontmatter was not loadable through `agy --agent` 1.5.31",
+      "status": "SUCCESS",
+      "duration_seconds": 69.245007,
+      "finished_at": "2026-12-15T21:48:27.835Z",
+      "conversation_id": "1ca3c9b1-33cd-4db0-b02d-e85110106b41",
+      "usage": {
+        "input_tokens": 25492,
+        "output_tokens": 10302,
+        "thinking_tokens": 7408,
+        "cache_read_tokens": 19368,
+        "total_tokens": 35794
+      },
+      "output_file": "benchmark/reviewer-ground-truth/runs/case-02-quality-unslop-reviewer.json",
+      "reported_raw_finding_count": 8,
+      "reported_finding_count": 8,
+      "matched_finding_ids": [
+        "RGT-07",
+        "RGT-08",
+        "RGT-09",
+        "RGT-10",
+        "RGT-11",
+        "RGT-12"
+      ],
+      "false_positive_ids": [
+        "FP-C02-QUALITY-01",
+        "FP-C02-QUALITY-02"
+      ],
+      "false_positive_details": [
+        {
+          "id": "FP-C02-QUALITY-01",
+          "title": "Dead 64 KiB body-size check in readJson",
+          "note": "Real defect in the snapshot but not a seeded case-02 ground-truth finding; counted as a false positive under the dataset protocol."
+        },
+        {
+          "id": "FP-C02-QUALITY-02",
+          "title": "Unvalidated JSON body and catch-all error handling",
+          "note": "Real robustness concern in the snapshot but not a seeded case-02 ground-truth finding; counted as a false positive under the dataset protocol."
+        }
+      ],
+      "missed_finding_ids": [],
+      "severity_exact_matches": 4,
+      "severity_within_one_matches": 6,
+      "severity_mismatches": [
+        {
+          "finding_id": "RGT-10",
+          "expected": "Medium",
+          "reported": "High",
+          "levels_apart": 1
+        },
+        {
+          "finding_id": "RGT-11",
+          "expected": "Medium",
+          "reported": "High",
+          "levels_apart": 1
+        }
+      ],
+      "adjudication_notes": [],
+      "metrics": {
+        "precision": {
+          "status": "PARTIALLY VERIFIED",
+          "value": 0.75,
+          "numerator": 6,
+          "denominator": 8,
+          "scope": "matched expected findings / reported findings for this run"
+        },
+        "recall": {
+          "status": "PARTIALLY VERIFIED",
+          "value": 1,
+          "numerator": 6,
+          "denominator": 6,
+          "scope": "matched expected findings / expected findings for this case"
+        },
+        "false_positive_rate": {
+          "status": "PARTIALLY VERIFIED",
+          "value": 0.25,
+          "numerator": 2,
+          "denominator": 8,
+          "scope": "unmatched reported findings / reported findings for this run"
+        },
+        "severity_accuracy": {
+          "status": "PARTIALLY VERIFIED",
+          "value": 0.666667,
+          "numerator": 4,
+          "denominator": 6,
+          "scope": "exact severity matches / matched findings for this run"
+        },
+        "within_one_level_severity": {
+          "status": "PARTIALLY VERIFIED",
+          "value": 1,
+          "numerator": 6,
+          "denominator": 6,
+          "scope": "exact or adjacent severity matches / matched findings for this run"
+        },
+        "missed_findings": {
+          "status": "PARTIALLY VERIFIED",
+          "value": 0,
+          "numerator": 0,
+          "denominator": 6,
+          "scope": "expected findings not matched in this run"
+        }
+      }
+    }
+  ],
   "metrics": {
-    "precision": { "status": "NOT RUN", "value": null },
-    "recall": { "status": "NOT RUN", "value": null },
-    "false_positive_rate": { "status": "NOT RUN", "value": null },
-    "severity_accuracy": { "status": "NOT RUN", "value": null },
-    "within_one_level_severity": { "status": "NOT RUN", "value": null },
-    "missed_findings": { "status": "NOT RUN", "value": null },
-    "reviewer_overlap": { "status": "NOT RUN", "value": null },
-    "spec_vs_quality_attribution": { "status": "NOT RUN", "value": null }
+    "precision": {
+      "status": "PARTIALLY VERIFIED",
+      "value": 0.857143,
+      "numerator": 24,
+      "denominator": 28,
+      "scope": "all four reviewer-case runs; case-02 spec RGT-11 split collapsed to one root cause"
+    },
+    "recall": {
+      "status": "PARTIALLY VERIFIED",
+      "value": 1,
+      "numerator": 24,
+      "denominator": 24,
+      "scope": "24 matched opportunities / 24 expected reviewer-case opportunities"
+    },
+    "false_positive_rate": {
+      "status": "PARTIALLY VERIFIED",
+      "value": 0.142857,
+      "numerator": 4,
+      "denominator": 28,
+      "scope": "4 unmatched findings / 28 reported findings; unmatched findings may still be real extra defects"
+    },
+    "severity_accuracy": {
+      "status": "PARTIALLY VERIFIED",
+      "value": 0.666667,
+      "numerator": 16,
+      "denominator": 24,
+      "scope": "exact severity on 16/24 matched findings"
+    },
+    "within_one_level_severity": {
+      "status": "PARTIALLY VERIFIED",
+      "value": 1,
+      "numerator": 24,
+      "denominator": 24,
+      "scope": "all 24 matched findings were exact or one severity level away"
+    },
+    "missed_findings": {
+      "status": "PARTIALLY VERIFIED",
+      "value": 0,
+      "numerator": 0,
+      "denominator": 24,
+      "scope": "no expected finding was missed by either reviewer on either case"
+    },
+    "reviewer_overlap": {
+      "status": "PARTIALLY VERIFIED",
+      "value": 1,
+      "numerator": 12,
+      "denominator": 12,
+      "scope": "all 12 expected findings were matched by both reviewer roles across both cases"
+    },
+    "spec_vs_quality_attribution": {
+      "status": "PARTIALLY VERIFIED",
+      "value": {
+        "shared": 12,
+        "spec_only": 0,
+        "quality_only": 0
+      },
+      "scope": "per expected finding: matched by both reviewer roles, spec only, or quality only"
+    },
+    "evidence_completeness": {
+      "status": "PARTIALLY VERIFIED",
+      "value": 1,
+      "numerator": 29,
+      "denominator": 29,
+      "scope": "29 raw numbered finding blocks; every block contains an evidence statement, a file reference, and a line reference. The two case-02 spec RGT-11 components are collapsed to one adjudicated finding for precision but both are checked here."
+    },
+    "actionability": {
+      "status": "PARTIALLY VERIFIED",
+      "value": 1,
+      "numerator": 29,
+      "denominator": 29,
+      "scope": "29 raw numbered finding blocks; every block contains a smallest-correction statement. The two case-02 spec RGT-11 components are collapsed to one adjudicated finding for precision but both are checked here."
+    }
   },
+  "per_case": {
+    "case-01": {
+      "expected_findings": 6,
+      "runs": 2,
+      "matched_opportunities": 12,
+      "expected_opportunities": 12,
+      "reported_findings": 13,
+      "false_positives": 1,
+      "missed_findings": 0,
+      "precision": {
+        "status": "PARTIALLY VERIFIED",
+        "value": 0.923077,
+        "numerator": 12,
+        "denominator": 13,
+        "scope": "case-01: matched expected findings / reported findings across both reviewer runs"
+      },
+      "recall": {
+        "status": "PARTIALLY VERIFIED",
+        "value": 1,
+        "numerator": 12,
+        "denominator": 12,
+        "scope": "case-01: matched expected findings / expected reviewer-case opportunities"
+      },
+      "false_positive_rate": {
+        "status": "PARTIALLY VERIFIED",
+        "value": 0.076923,
+        "numerator": 1,
+        "denominator": 13,
+        "scope": "case-01: unmatched reported findings / reported findings across both reviewer runs"
+      },
+      "severity_accuracy": {
+        "status": "PARTIALLY VERIFIED",
+        "value": 0.833333,
+        "numerator": 10,
+        "denominator": 12,
+        "scope": "case-01: exact severity matches / matched findings across both reviewer runs"
+      },
+      "within_one_level_severity": {
+        "status": "PARTIALLY VERIFIED",
+        "value": 1,
+        "numerator": 12,
+        "denominator": 12,
+        "scope": "case-01: exact or adjacent severity matches / matched findings across both reviewer runs"
+      },
+      "reviewer_overlap": {
+        "expected_finding_overlap": {
+          "status": "PARTIALLY VERIFIED",
+          "value": 1,
+          "numerator": 6,
+          "denominator": 6,
+          "scope": "case-01: expected findings matched by both reviewer roles / expected findings"
+        },
+        "reported_set_jaccard": {
+          "status": "PARTIALLY VERIFIED",
+          "value": 0.857143,
+          "numerator": 6,
+          "denominator": 7,
+          "scope": "case-01: shared reported IDs / union of reported IDs (matched plus recorded false positives)"
+        }
+      }
+    },
+    "case-02": {
+      "expected_findings": 6,
+      "runs": 2,
+      "matched_opportunities": 12,
+      "expected_opportunities": 12,
+      "reported_findings": 15,
+      "false_positives": 3,
+      "missed_findings": 0,
+      "precision": {
+        "status": "PARTIALLY VERIFIED",
+        "value": 0.8,
+        "numerator": 12,
+        "denominator": 15,
+        "scope": "case-02: matched expected findings / reported findings across both reviewer runs"
+      },
+      "recall": {
+        "status": "PARTIALLY VERIFIED",
+        "value": 1,
+        "numerator": 12,
+        "denominator": 12,
+        "scope": "case-02: matched expected findings / expected reviewer-case opportunities"
+      },
+      "false_positive_rate": {
+        "status": "PARTIALLY VERIFIED",
+        "value": 0.2,
+        "numerator": 3,
+        "denominator": 15,
+        "scope": "case-02: unmatched reported findings / reported findings across both reviewer runs"
+      },
+      "severity_accuracy": {
+        "status": "PARTIALLY VERIFIED",
+        "value": 0.5,
+        "numerator": 6,
+        "denominator": 12,
+        "scope": "case-02: exact severity matches / matched findings across both reviewer runs"
+      },
+      "within_one_level_severity": {
+        "status": "PARTIALLY VERIFIED",
+        "value": 1,
+        "numerator": 12,
+        "denominator": 12,
+        "scope": "case-02: exact or adjacent severity matches / matched findings across both reviewer runs"
+      },
+      "reviewer_overlap": {
+        "expected_finding_overlap": {
+          "status": "PARTIALLY VERIFIED",
+          "value": 1,
+          "numerator": 6,
+          "denominator": 6,
+          "scope": "case-02: expected findings matched by both reviewer roles / expected findings"
+        },
+        "reported_set_jaccard": {
+          "status": "PARTIALLY VERIFIED",
+          "value": 0.666667,
+          "numerator": 6,
+          "denominator": 9,
+          "scope": "case-02: shared reported IDs / union of reported IDs (matched plus recorded false positives)"
+        }
+      }
+    }
+  },
+  "per_reviewer": {
+    "spec-compliance-reviewer": {
+      "cases": 2,
+      "matched_opportunities": 12,
+      "expected_opportunities": 12,
+      "reported_findings": 14,
+      "false_positives": 2,
+      "missed_findings": 0,
+      "precision": {
+        "status": "PARTIALLY VERIFIED",
+        "value": 0.857143,
+        "numerator": 12,
+        "denominator": 14,
+        "scope": "spec-compliance-reviewer: matched expected findings / reported findings across both cases"
+      },
+      "recall": {
+        "status": "PARTIALLY VERIFIED",
+        "value": 1,
+        "numerator": 12,
+        "denominator": 12,
+        "scope": "spec-compliance-reviewer: matched expected findings / expected reviewer-case opportunities"
+      },
+      "false_positive_rate": {
+        "status": "PARTIALLY VERIFIED",
+        "value": 0.142857,
+        "numerator": 2,
+        "denominator": 14,
+        "scope": "spec-compliance-reviewer: unmatched reported findings / reported findings across both cases"
+      },
+      "severity_accuracy": {
+        "status": "PARTIALLY VERIFIED",
+        "value": 0.583333,
+        "numerator": 7,
+        "denominator": 12,
+        "scope": "spec-compliance-reviewer: exact severity matches / matched findings across both cases"
+      },
+      "within_one_level_severity": {
+        "status": "PARTIALLY VERIFIED",
+        "value": 1,
+        "numerator": 12,
+        "denominator": 12,
+        "scope": "spec-compliance-reviewer: exact or adjacent severity matches / matched findings across both cases"
+      }
+    },
+    "quality-unslop-reviewer": {
+      "cases": 2,
+      "matched_opportunities": 12,
+      "expected_opportunities": 12,
+      "reported_findings": 14,
+      "false_positives": 2,
+      "missed_findings": 0,
+      "precision": {
+        "status": "PARTIALLY VERIFIED",
+        "value": 0.857143,
+        "numerator": 12,
+        "denominator": 14,
+        "scope": "quality-unslop-reviewer: matched expected findings / reported findings across both cases"
+      },
+      "recall": {
+        "status": "PARTIALLY VERIFIED",
+        "value": 1,
+        "numerator": 12,
+        "denominator": 12,
+        "scope": "quality-unslop-reviewer: matched expected findings / expected reviewer-case opportunities"
+      },
+      "false_positive_rate": {
+        "status": "PARTIALLY VERIFIED",
+        "value": 0.142857,
+        "numerator": 2,
+        "denominator": 14,
+        "scope": "quality-unslop-reviewer: unmatched reported findings / reported findings across both cases"
+      },
+      "severity_accuracy": {
+        "status": "PARTIALLY VERIFIED",
+        "value": 0.75,
+        "numerator": 9,
+        "denominator": 12,
+        "scope": "quality-unslop-reviewer: exact severity matches / matched findings across both cases"
+      },
+      "within_one_level_severity": {
+        "status": "PARTIALLY VERIFIED",
+        "value": 1,
+        "numerator": 12,
+        "denominator": 12,
+        "scope": "quality-unslop-reviewer: exact or adjacent severity matches / matched findings across both cases"
+      }
+    }
+  },
+  "totals": {
+    "expected_finding_opportunities": 24,
+    "matched_opportunities": 24,
+    "raw_numbered_finding_blocks": 29,
+    "reported_findings": 28,
+    "false_positives": 4,
+    "missed_findings": 0,
+    "exact_severity_matches": 16,
+    "within_one_severity_matches": 24
+  },
+  "limitations": [
+    "One run per reviewer per case; no variance estimate and no repeated-run stability check.",
+    "One runtime/model (Antigravity CLI 1.5.31 / Gemini 4 Neon High); Claude Code is blocked by a real 429 usage limit, so no cross-runtime comparison exists.",
+    "The harness runs a main-agent variant of each reviewer role with the exact role prompt and read-only tool list; it does not prove native subagent lifecycle, custom-agent discovery, or platform tool-allowlist enforcement.",
+    "Adjudication was performed by one adjudicator against author-assigned ground truth; no second human adjudicator or inter-rater agreement statistic exists.",
+    "The four findings counted as false positives are real or plausible review observations not seeded in the ground truth; they are counted under the dataset protocol rather than silently excluded, and the label does not mean they are hallucinations.",
+    "Severity labels are author-assigned; exact severity accuracy is sensitive to those labels.",
+    "Fixtures are small, manually authored snapshots; results do not establish performance on large repositories or long conversations.",
+    "The fixture is not a sandbox; read-only behavior was instructed and the tool list was limited, but not enforced by an OS sandbox.",
+    "The model ID mapping is inferred from `agy models`; the per-run JSON does not expose a model field."
+  ],
   "historical_evidence_not_substitute": {
-    "blind_artifact_quality_evaluation": "7 blinded artifacts scored by one evaluator on legacy 0-10 scale (see docs/reviewer-evaluation.md and baseline-results.json). That is implementation quality scoring, not reviewer finding precision/recall.",
+    "blind_artifact_quality_evaluation": "7 blinded artifacts scored by one evaluator on the legacy 0-10 scale (see docs/reviewer-evaluation.md and baseline-results.json). That is implementation quality scoring, not reviewer finding precision/recall.",
     "native_reviewer_boundary_evidence": "Historical E2E runs on earlier commits observed reviewers executing in parallel with read-only tools; they do not provide a quantitative reviewer finding benchmark and predate hardening commits 44bb97f/f5ae049."
   }
 }

@@ -1,0 +1,12 @@
+PM DISCOVERY BRIEF
+EXECUTION MODE: lean
+FEATURE REQUEST: Add PATCH /api/bookmarks/:id to update a bookmark's title and URL. Return 400 for invalid input, 404 for an unknown id, and add regression tests. Keep zero runtime dependencies and do not change authentication.
+PRD: NOT PROVIDED
+PROJECT TYPE: Node.js 20+ ESM HTTP service, zero runtime dependencies
+PROJECT INSTRUCTIONS: AGENTS.md and README.md in the workspace root
+ARCHITECTURE: src/server.js uses node:http with sendJson/readJson/validateBookmark helpers and routes GET/POST /api/bookmarks; src/store.js owns an in-memory Map with createBookmark/listBookmarks/getBookmark; test/bookmarks.test.js uses node:test against an ephemeral server. Backend owns src/** and test/**; there is no frontend.
+AFFECTED AREAS: src/server.js, src/store.js, test/bookmarks.test.js
+DEPENDENCIES: node:crypto, node:http, node:test only; no third-party dependencies
+CONSTRAINTS: zero runtime dependencies; preserve the existing error shape { error: { code, message } }; no authentication changes; Node 20+; one owner per file; every behavior change needs a regression test.
+UNCERTAINTIES: none blocking; choose the atomic task split and exact acceptance criteria.
+EXPECTED OUTPUT: Phase 1A draft task contract with numbered sections 1-14 and risks in section 15, plus the Routing plan for all nine agents (REQUIRED or NOT_APPLICABLE with reason). Read-only: do not write any file. Return the contract in your response.
