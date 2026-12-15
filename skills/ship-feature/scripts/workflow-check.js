@@ -554,10 +554,22 @@ function pathWithinScope(candidatePath, scopePaths, opts = {}) {
   });
 }
 
+function normalizeTaskId(value) {
+  return String(value || '').replace(/^`|`$/g, '').trim().toUpperCase();
+}
+
+function isPlaceholderValue(value) {
+  const v = String(value || '').replace(/^`|`$/g, '').trim();
+  if (!v) return true;
+  return /^(?:tbd|todo|unknown|undefined|null|placeholder|\?+|-|<[^>]+>)$/i.test(v);
+}
+
 // Strict, deterministic API/DTO readiness evaluator for Section 7.
 // Missing API status NEVER defaults to AGREED. Explicit AGREED must pass
-// structural completeness checks (DTO/schema, error behavior, no unresolved decisions).
-// Explicit NOT_APPLICABLE requires a justification.
+// per-endpoint structural completeness checks (DTO/schema or consistent no-body,
+// auth, request/input, validation, error behavior, no unresolved decisions).
+// Explicit NOT_APPLICABLE requires an explicit non-placeholder Reason and must
+// not contradict any declared API interface.
 function evaluateApiReadiness(sec7) {
   // Normalize common Markdown bullet/bold/backtick wrappers on structured key-value lines
   // (e.g. "- **API status**: `AGREED`" -> "API status: AGREED") without loosening validation.
@@ -602,8 +614,11 @@ function evaluateApiReadiness(sec7) {
 
   const explicit = /^API status:\s*(AGREED|PARTIAL|UNRESOLVED|NOT_APPLICABLE)(.*)$/im.exec(text);
   if (!explicit) {
-    if (/^(?:not[_\s-]?applicable|none)\s*[:(-]\s*\S+/i.test(text)) {
-      return { status: 'NOT_APPLICABLE', explicit: false, complete: true, missing: [], reason: 'API contract justified as NOT_APPLICABLE' };
+    if (/^(?:not[_\s-]?applicable|none)\s*[:(—-]\s*\S+/i.test(text)) {
+      const legacyReason = text.replace(/^(?:not[_\s-]?applicable|none)\s*[:(—-]\s*/i, '').split('\n')[0].trim();
+      if (!isPlaceholderValue(legacyReason) && !/^(?:none|n\/a|not[_\s-]?applicable)$/i.test(legacyReason)) {
+        return { status: 'NOT_APPLICABLE', explicit: false, complete: true, missing: [], reason: `API contract justified as NOT_APPLICABLE (${legacyReason})` };
+      }
     }
     return {
       status: 'UNRESOLVED',
@@ -615,21 +630,42 @@ function evaluateApiReadiness(sec7) {
   }
 
   const declared = explicit[1].toUpperCase();
-  const restOnLine = (explicit[2] || '').replace(/^[\s:(-]+/, '').replace(/\)$/, '').trim();
+  const restOnLine = (explicit[2] || '').replace(/^[\s:(—-]+/, '').replace(/\)$/, '').trim();
   const otherLines = text.split('\n').map((l) => l.trim()).filter((l) => l && !/^API status:/i.test(l));
 
   if (declared === 'NOT_APPLICABLE') {
-    const hasJustification = restOnLine.length > 0 || otherLines.length > 0;
-    if (!hasJustification) {
+    const hasDeclaredInterface = /^Method:\s*(?:GET|POST|PUT|PATCH|DELETE|HEAD|OPTIONS)\b/im.test(text)
+      || /^Route:\s*\/\S*/im.test(text)
+      || /\b(?:GET|POST|PUT|PATCH|DELETE|HEAD|OPTIONS)\s+\/\S*/.test(text)
+      || /^Request(?:\s+DTO|\s+schema|\s+body)?:\s*\S+/im.test(text)
+      || /^Response(?:\s+DTO|\s+schema|\s+body)?:\s*\S+/im.test(text)
+      || /^Interface:\s*(?:HTTP|REST|GraphQL|gRPC|RPC|CLI|Event|Queue)\b/im.test(text);
+    if (hasDeclaredInterface) {
       return {
         status: 'UNRESOLVED',
         explicit: true,
         complete: false,
-        missing: ['justification'],
-        reason: 'API status: NOT_APPLICABLE requires an explicit justification',
+        missing: ['consistent NOT_APPLICABLE without declared interface'],
+        problems: ['API status: NOT_APPLICABLE contradicts declared API interface'],
+        reason: 'NOT_APPLICABLE contradicts declared API interface',
       };
     }
-    return { status: 'NOT_APPLICABLE', explicit: true, complete: true, missing: [], reason: `API contract NOT_APPLICABLE (${restOnLine || otherLines[0]})` };
+    const reasonLineMatch = /^Reason:\s*(.*)$/im.exec(text);
+    const justification = reasonLineMatch ? reasonLineMatch[1].trim() : restOnLine;
+    const isInvalidReason = !justification
+      || isPlaceholderValue(justification)
+      || /^(?:none|n\/a|not[_\s-]?applicable)$/i.test(justification)
+      || justification.replace(/\s+/g, '').length < 4;
+    if (isInvalidReason) {
+      return {
+        status: 'UNRESOLVED',
+        explicit: true,
+        complete: false,
+        missing: ['explicit Reason for NOT_APPLICABLE'],
+        reason: 'API status: NOT_APPLICABLE requires an explicit non-placeholder Reason (use "Reason: ..." or inline "API status: NOT_APPLICABLE — ...")',
+      };
+    }
+    return { status: 'NOT_APPLICABLE', explicit: true, complete: true, missing: [], reason: `API contract NOT_APPLICABLE (${justification})` };
   }
 
   if (declared === 'PARTIAL' || declared === 'UNRESOLVED') {
@@ -650,66 +686,184 @@ function evaluateApiReadiness(sec7) {
   const ifaceMatch = /^Interface:\s*(.+)$/im.exec(text);
   const ifaceType = ifaceMatch ? ifaceMatch[1].trim() : '';
   const looksHttp = /^http/i.test(ifaceType)
-    || /\b(?:GET|POST|PUT|PATCH|DELETE)\s+\/\S*/.test(text)
-    || /^Method:\s*(?:GET|POST|PUT|PATCH|DELETE)\b/im.test(text);
+    || /\b(?:GET|POST|PUT|PATCH|DELETE|HEAD|OPTIONS)\s+\/\S*/.test(text)
+    || /^Method:\s*(?:GET|POST|PUT|PATCH|DELETE|HEAD|OPTIONS)\b/im.test(text);
 
-  function validateHttpBlock(blockText, sharedText, label) {
+  function extractFieldLines(blockText, fieldRegex) {
+    const lines = blockText.split('\n');
+    for (let i = 0; i < lines.length; i += 1) {
+      const m = fieldRegex.exec(lines[i].trim());
+      if (m) {
+        const inlineVal = (m[1] || '').trim();
+        let nextNonEmpty = '';
+        for (let j = i + 1; j < lines.length; j += 1) {
+          const next = lines[j].trim();
+          if (!next) continue;
+          if (/^[A-Za-z][A-Za-z /()-]*:\s*/.test(next) || /^#/.test(next)) break;
+          nextNonEmpty = next;
+          break;
+        }
+        return { found: true, inlineVal, nextNonEmpty };
+      }
+    }
+    return { found: false, inlineVal: '', nextNonEmpty: '' };
+  }
+
+  function validateHttpBlock(blockText, sharedHeader, label) {
     const blockMissing = [];
-    const hasMethodAndRoute = /\b(?:GET|POST|PUT|PATCH|DELETE)\s+\/\S*/.test(blockText)
-      || (/^Method:\s*(?:GET|POST|PUT|PATCH|DELETE)\b/im.test(blockText) && /^Route:\s*\/\S*/im.test(blockText));
-    const hasAuth = /^Auth(?:entication|orization)?:\s*\S+/im.test(blockText)
-      || /^Auth(?:entication|orization)?:\s*\S+/im.test(sharedText)
-      || /\b(?:bearer\s+token|jwt|oauth|session\s+cookie|api[- ]key|public\s*\(no auth\)|unauthenticated|no\s+auth(?:entication)?\s+required)\b/i.test(blockText);
-    const hasRequestOrInput = /^(?:Request(?:\s+DTO|\s+schema|\s+body)?|Input|(?:Query|Path)\s+parameters?):\s*\S+/im.test(blockText)
-      || /\b(?:Request DTO|request body|input schema|(?:query|path) parameters?|no request body)\b/i.test(blockText);
-    // Strict: HTTP status codes alone (e.g. "-> 200" or "201") NEVER count as a response DTO/schema.
-    // Require explicit Response DTO/schema/body OR explicit no-body declaration (e.g. "Response: none (204 No Content)").
-    const hasResponseOrOutput = /^Response(?:\s+DTO|\s+schema|\s+body)?:\s*\S+/im.test(blockText)
-      || /\b(?:Response DTO|response body|output schema|no response body|204\s+No\s+Content)\b/i.test(blockText);
-    const hasValidation = /^Validation:/im.test(blockText)
-      || /^Validation:/im.test(sharedText)
-      || /\bvalidation\b/i.test(blockText);
-    const hasErrors = /^Errors?:/im.test(blockText)
-      || /^Errors?:/im.test(sharedText)
-      || /\b(?:4\d{2}|5\d{2}|VALIDATION_ERROR|UNAUTHORIZED|NOT_FOUND|CONFLICT|INTERNAL_ERROR)\b/.test(blockText);
-
     const prefix = label ? `${label}: ` : '';
+
+    // 1. Method & Route (strictly within this endpoint block)
+    const shorthandMatch = /^\s*(GET|POST|PUT|PATCH|DELETE|HEAD|OPTIONS)\s+(\/\S*)/im.exec(blockText);
+    const methodMatch = /^Method:\s*(GET|POST|PUT|PATCH|DELETE|HEAD|OPTIONS)\b/im.exec(blockText);
+    const routeMatch = /^Route:\s*(\/\S*)/im.exec(blockText);
+    const routePath = routeMatch ? routeMatch[1] : (shorthandMatch ? shorthandMatch[2] : '');
+    const hasMethodAndRoute = Boolean((methodMatch && routeMatch) || shorthandMatch);
     if (!hasMethodAndRoute) blockMissing.push(`${prefix}HTTP method and route`);
+
+    // 2. Authentication (endpoint-specific OR explicitly declared in sharedHeader)
+    const blockAuth = extractFieldLines(blockText, /^Auth(?:entication|orization)?:\s*(.*)$/i);
+    const sharedAuth = sharedHeader ? extractFieldLines(sharedHeader, /^Auth(?:entication|orization)?:\s*(.*)$/i) : { found: false, inlineVal: '', nextNonEmpty: '' };
+    const authVal = blockAuth.found ? (blockAuth.inlineVal || blockAuth.nextNonEmpty) : (sharedAuth.found ? (sharedAuth.inlineVal || sharedAuth.nextNonEmpty) : '');
+    const hasAuth = Boolean(authVal && !isPlaceholderValue(authVal));
     if (!hasAuth) blockMissing.push(`${prefix}authentication/authorization`);
+
+    // 3. Request / Input contract (strictly within this endpoint block; explicit even for GET/HEAD)
+    const reqField = extractFieldLines(blockText, /^(?:Request(?:\s+DTO|\s+schema|\s+body)?|Input|(?:Query|Path)\s+parameters?):\s*(.*)$/i);
+    const reqVal = reqField.found ? (reqField.inlineVal || reqField.nextNonEmpty) : '';
+    const hasExplicitNoReq = /^(?:Request|Input):\s*none\b/im.test(blockText) || /\bno\s+request\s+body\b/i.test(blockText);
+    const hasRequestOrInput = Boolean((reqField.found && reqVal && !isPlaceholderValue(reqVal)) || hasExplicitNoReq);
     if (!hasRequestOrInput) blockMissing.push(`${prefix}request/input schema`);
-    if (!hasResponseOrOutput) blockMissing.push(`${prefix}response DTO/schema (or explicit no-body)`);
+
+    // Path parameter validation: if route declares `:param` or `{param}`, require path parameter documentation.
+    const routeParamMatches = [...String(routePath || '').matchAll(/(?::([A-Za-z_]\w*)|\{([A-Za-z_]\w*)\})/g)];
+    if (routeParamMatches.length > 0) {
+      const hasPathParamDecl = /^Path\s+parameters?:\s*\S+/im.test(blockText)
+        || /\bpath\s+parameters?\b/i.test(blockText);
+      if (!hasPathParamDecl) {
+        blockMissing.push(`${prefix}path parameters declaration`);
+      }
+    }
+
+    // 4. Response DTO / No-Body Semantics (strictly within this endpoint block)
+    // Bare HTTP status codes (-> 200 / 201), bare "Response: none", "Response: undefined", and "Response: TBD" NEVER pass.
+    const respDtoField = extractFieldLines(blockText, /^Response\s+(?:DTO|schema|body):\s*(.*)$/i);
+    const respGenericField = extractFieldLines(blockText, /^Response:\s*(.*)$/i);
+    const respVal = respDtoField.found
+      ? (respDtoField.inlineVal || respDtoField.nextNonEmpty)
+      : (respGenericField.found ? (respGenericField.inlineVal || respGenericField.nextNonEmpty) : '');
+    const hasNoBodyDecl = /^Response(?:\s+body)?:\s*none\b/im.test(blockText) || /\bno\s+response\s+body\b/i.test(blockText);
+    const hasNoBodyStatus = /\b(?:204(?:\s+No\s+Content)?|205(?:\s+Reset\s+Content)?|304(?:\s+Not\s+Modified)?)\b/i.test(blockText);
+    const hasBodySuccessStatus = /^Success(?:\s+status)?:\s*(?:200|201|202)\b/im.test(blockText);
+    const respIsBareStatus = /^\d{3}(?:\s+[A-Za-z ]+)?$/.test(respVal);
+    const hasResponseDto = Boolean(
+      respVal
+      && !isPlaceholderValue(respVal)
+      && !/^none\b/i.test(respVal)
+      && !respIsBareStatus
+      && (respDtoField.found || respGenericField.found),
+    );
+
+    if (hasResponseDto && hasNoBodyStatus) {
+      blockMissing.push(`${prefix}contradictory response DTO with 204/no-body status`);
+    } else if (hasNoBodyDecl && hasBodySuccessStatus && !hasNoBodyStatus) {
+      blockMissing.push(`${prefix}contradictory no-body response with 200/201/202 status`);
+    } else if (hasNoBodyDecl && !hasNoBodyStatus) {
+      blockMissing.push(`${prefix}Response: none requires consistent no-body status (e.g. 204 No Content)`);
+    } else if (!hasResponseDto && !(hasNoBodyDecl && hasNoBodyStatus)) {
+      blockMissing.push(`${prefix}response DTO/schema (or explicit no-body with 204)`);
+    }
+
+    // 5. Validation rules (strictly within this endpoint block — never inherited from another endpoint)
+    const valField = extractFieldLines(blockText, /^Validation(?:\s+rules)?:\s*(.*)$/i);
+    const valVal = valField.found ? (valField.inlineVal || valField.nextNonEmpty) : '';
+    const hasValidation = Boolean(valField.found && valVal && !isPlaceholderValue(valVal));
     if (!hasValidation) blockMissing.push(`${prefix}validation rules`);
+
+    // 6. Error behavior (strictly within this endpoint block — bare "Errors: 400" without error detail is insufficient)
+    const errField = extractFieldLines(blockText, /^Errors?(?:\s+behavior)?:\s*(.*)$/i);
+    const errVal = errField.found ? (errField.inlineVal || errField.nextNonEmpty) : '';
+    const errIsBareCodeOnly = /^\d{3}(?:\s*,\s*\d{3})*$/.test(errVal);
+    const hasErrors = Boolean(errField.found && errVal && !isPlaceholderValue(errVal) && !errIsBareCodeOnly);
     if (!hasErrors) blockMissing.push(`${prefix}error behavior`);
+
     return blockMissing;
+  }
+
+  function splitHttpEndpointBlocks(fullText) {
+    const lines = fullText.split('\n');
+    const headingStarts = [];
+    lines.forEach((l, idx) => {
+      if (/^###\s+\S+/.test(l.trim())) headingStarts.push(idx);
+    });
+
+    const isEndpointStarter = (trimmed) => /^Method:\s*(?:GET|POST|PUT|PATCH|DELETE|HEAD|OPTIONS)\b/i.test(trimmed)
+      || /^(?:GET|POST|PUT|PATCH|DELETE|HEAD|OPTIONS)\s+\/\S*/.test(trimmed);
+
+    const blocks = [];
+    if (headingStarts.length > 0) {
+      const sharedHeader = lines.slice(0, headingStarts[0]).join('\n');
+      for (let i = 0; i < headingStarts.length; i += 1) {
+        const start = headingStarts[i];
+        const end = i + 1 < headingStarts.length ? headingStarts[i + 1] : lines.length;
+        const subLines = lines.slice(start, end);
+        // Also split if multiple endpoints were placed under one heading.
+        const innerStarts = [];
+        subLines.forEach((l, idx) => {
+          if (idx > 0 && isEndpointStarter(l.trim())) innerStarts.push(idx);
+        });
+        if (innerStarts.length > 1) {
+          const headingLine = subLines[0];
+          for (let j = 0; j < innerStarts.length; j += 1) {
+            const s = innerStarts[j];
+            const e = j + 1 < innerStarts.length ? innerStarts[j + 1] : subLines.length;
+            blocks.push(`${headingLine}\n${subLines.slice(s, e).join('\n')}`);
+          }
+        } else {
+          blocks.push(subLines.join('\n'));
+        }
+      }
+      return { sharedHeader, blocks };
+    }
+
+    const starterIndices = [];
+    lines.forEach((l, idx) => {
+      if (isEndpointStarter(l.trim())) starterIndices.push(idx);
+    });
+    if (starterIndices.length > 1) {
+      const sharedHeader = lines.slice(0, starterIndices[0]).join('\n');
+      for (let i = 0; i < starterIndices.length; i += 1) {
+        const start = starterIndices[i];
+        const end = i + 1 < starterIndices.length ? starterIndices[i + 1] : lines.length;
+        blocks.push(lines.slice(start, end).join('\n'));
+      }
+      return { sharedHeader, blocks };
+    }
+    return { sharedHeader: fullText, blocks: [fullText] };
   }
 
   if (otherLines.length === 0) {
     missing.push('interface definition');
   } else if (looksHttp) {
-    // Support multiple endpoints: split on repeated `Method:` or `### ` subheadings so every endpoint is validated.
-    const methodStarts = [];
-    const lines = text.split('\n');
-    lines.forEach((l, idx) => {
-      if (/^Method:\s*(?:GET|POST|PUT|PATCH|DELETE)\b/i.test(l.trim())) methodStarts.push(idx);
-    });
-    if (methodStarts.length > 1) {
-      const sharedHeader = lines.slice(0, methodStarts[0]).join('\n');
-      for (let i = 0; i < methodStarts.length; i += 1) {
-        const start = methodStarts[i];
-        const end = i + 1 < methodStarts.length ? methodStarts[i + 1] : lines.length;
-        const block = lines.slice(start, end).join('\n');
+    const { sharedHeader, blocks } = splitHttpEndpointBlocks(text);
+    if (blocks.length > 1) {
+      blocks.forEach((block, i) => {
         missing.push(...validateHttpBlock(block, sharedHeader, `endpoint #${i + 1}`));
-      }
+      });
     } else {
-      missing.push(...validateHttpBlock(text, text, ''));
+      missing.push(...validateHttpBlock(blocks[0], sharedHeader, ''));
     }
   } else {
     // Non-HTTP interface (CLI, Event, Library, Queue, RPC, IPC, etc.):
     // require interface/protocol, input contract, output contract, and error/failure behavior.
-    const hasIface = Boolean(ifaceType) || /\b(?:CLI|event|topic|queue|RPC|gRPC|IPC|library|function|export|interface)\b/i.test(text);
-    const hasInput = /^(?:Input|Request|Args?|Parameters?|Payload):/im.test(text) || /\b(?:input|args?|parameters?|payload)\b/i.test(text);
-    const hasOutput = /^(?:Output|Response|Returns?):/im.test(text) || /\b(?:output|returns?|result\s+schema|response\s+schema)\b/i.test(text);
-    const hasErrors = /^(?:Errors?|Failures?|Exit\s+codes?):/im.test(text) || /\b(?:error|failure|exit\s+code|exception|reject)\b/i.test(text);
+    const hasIface = Boolean(ifaceType && !isPlaceholderValue(ifaceType))
+      || /\b(?:CLI|event|topic|queue|RPC|gRPC|IPC|library|function|export|interface)\b/i.test(text);
+    const hasInput = /^(?:Input|Request|Args?|Parameters?|Payload):\s*(?!tbd\b|todo\b|undefined\b|unknown\b)\S+/im.test(text)
+      || /\b(?:input|args?|parameters?|payload)\b/i.test(text);
+    const hasOutput = /^(?:Output|Response|Returns?):\s*(?!tbd\b|todo\b|undefined\b|unknown\b)\S+/im.test(text)
+      || /\b(?:output|returns?|result\s+schema|response\s+schema)\b/i.test(text);
+    const hasErrors = /^(?:Errors?|Failures?|Exit\s+codes?):\s*(?!tbd\b|todo\b|undefined\b|unknown\b)\S+/im.test(text)
+      || /\b(?:error|failure|exit\s+code|exception|reject)\b/i.test(text);
     if (!hasIface) missing.push('interface/protocol identifier');
     if (!hasInput) missing.push('input contract');
     if (!hasOutput) missing.push('output contract');
@@ -931,7 +1085,7 @@ function parseContractDependencies(contractMarkdown, { caseInsensitivePaths = de
   const specialistDeps = {};
   const tasks = [];
   const problems = [...ownership.problems, ...(apiEval.problems || [])];
-  const seenTaskIds = new Set();
+  const seenTaskIds = new Map();
   const seenSpecialistDeclarations = new Set();
   let mode = null;
   let hasExplicitSpecialistDeps = false;
@@ -991,10 +1145,17 @@ function parseContractDependencies(contractMarkdown, { caseInsensitivePaths = de
         continue;
       }
       const id = parts[0].replace(/^`|`$/g, '').trim();
+      const canonicalId = normalizeTaskId(id);
       const owner = parts[1].replace(/^`|`$/g, '').replace(/^ship-feature:/i, '').trim();
-      if (!id) { problems.push(`task graph row missing task ID "${content}"`); continue; }
-      if (seenTaskIds.has(id)) { problems.push(`duplicate task ID "${id}"`); continue; }
-      seenTaskIds.add(id);
+      if (!canonicalId) { problems.push(`task graph row missing task ID "${content}"`); continue; }
+      if (seenTaskIds.has(canonicalId)) {
+        const prevId = seenTaskIds.get(canonicalId);
+        problems.push(prevId === id
+          ? `duplicate task ID "${id}"`
+          : `duplicate task ID "${id}" (conflicts with "${prevId}" after normalization)`);
+        continue;
+      }
+      seenTaskIds.set(canonicalId, id);
       if (!ROUTING_AGENTS.has(owner)) {
         problems.push(`task ${id} names unknown owner agent "${owner}"`);
       } else if (!WORKER_AGENTS.includes(owner)) {
@@ -1008,32 +1169,68 @@ function parseContractDependencies(contractMarkdown, { caseInsensitivePaths = de
       const deps = parseListField(fields.deps || fields.dep || '');
       const seenTaskDeps = new Set();
       for (const d of deps) {
-        if (seenTaskDeps.has(d)) problems.push(`task ${id} lists duplicate dependency "${d}"`);
-        seenTaskDeps.add(d);
+        const dCanon = normalizeTaskId(d);
+        if (seenTaskDeps.has(dCanon)) problems.push(`task ${id} lists duplicate dependency "${d}"`);
+        seenTaskDeps.add(dCanon);
       }
-      const paths = parseListField(fields.paths || fields.path || '');
+      const hasPathsField = Object.prototype.hasOwnProperty.call(fields, 'paths') || Object.prototype.hasOwnProperty.call(fields, 'path');
+      const rawPathsVal = (fields.paths !== undefined ? fields.paths : (fields.path !== undefined ? fields.path : '')).trim();
+      let nonWriting = false;
+      const reason = (fields.reason || '').trim();
+      let paths = [];
+      if (!hasPathsField) {
+        problems.push(`task ${id} is missing required paths: declaration (declare concrete paths or "paths: none | reason: ...")`);
+      } else if (!rawPathsVal) {
+        problems.push(`task ${id} has empty paths: declaration`);
+      } else if (isPlaceholderValue(rawPathsVal)) {
+        problems.push(`task ${id} has placeholder paths "${rawPathsVal}"`);
+      } else if (/^(?:none|n\/a|not[_\s-]?applicable)$/i.test(rawPathsVal)) {
+        if (!reason || isPlaceholderValue(reason) || /^(?:none|n\/a|not[_\s-]?applicable)$/i.test(reason)) {
+          problems.push(`task ${id} declares paths: none without an explicit non-writing reason (add "| reason: ...")`);
+        } else {
+          nonWriting = true;
+        }
+      } else {
+        paths = parseListField(rawPathsVal);
+        if (paths.length === 0) {
+          problems.push(`task ${id} has no concrete paths declared`);
+        }
+      }
       const acs = parseListField(fields.ac || fields.acs || '');
       const check = (fields.check || fields.completion || '').trim();
       if (!check) problems.push(`task ${id} is missing a completion check (check:)`);
+      const seenTaskPaths = new Set();
       for (const p of paths) {
-        if (!normalizeRelPath(p, pathOpts)) {
+        if (isPlaceholderValue(p)) {
+          problems.push(`task ${id} has placeholder path "${p}"`);
+          continue;
+        }
+        const normP = normalizeRelPath(p, pathOpts);
+        if (!normP) {
           problems.push(`task ${id} has invalid path "${p}"`);
-        } else if (ownership.hasCanonicalOwnership && WORKER_AGENTS.includes(owner)) {
-          // Verify task write path is within canonical permitted write scope (Sections 8/9/11).
-          const sharedReaderMatch = ownership.shared.find((sh) => pathsOverlap(p, sh.path, pathOpts) && sh.owner !== owner);
-          if (sharedReaderMatch) {
-            problems.push(`task ${id} (${owner}) writes to shared path "${p}" owned by ${sharedReaderMatch.owner}`);
-          } else {
-            const allowed = ownership.permittedWritePaths[owner] || [];
-            if (allowed.length === 0) {
-              problems.push(`task ${id} (${owner}) has no canonical write paths declared in Sections 8, 9, or 11`);
-            } else if (!pathWithinScope(p, allowed, pathOpts)) {
-              problems.push(`task ${id} (${owner}) path "${p}" is outside canonical write scope (${allowed.join(', ')})`);
+        } else {
+          if (seenTaskPaths.has(normP)) {
+            problems.push(`task ${id} declares duplicate path "${p}"`);
+            continue;
+          }
+          seenTaskPaths.add(normP);
+          if (ownership.hasCanonicalOwnership && WORKER_AGENTS.includes(owner)) {
+            // Verify task write path is within canonical permitted write scope (Sections 8/9/11).
+            const sharedReaderMatch = ownership.shared.find((sh) => pathsOverlap(p, sh.path, pathOpts) && sh.owner !== owner);
+            if (sharedReaderMatch) {
+              problems.push(`task ${id} (${owner}) writes to shared path "${p}" owned by ${sharedReaderMatch.owner}`);
+            } else {
+              const allowed = ownership.permittedWritePaths[owner] || [];
+              if (allowed.length === 0) {
+                problems.push(`task ${id} (${owner}) has no canonical write paths declared in Sections 8, 9, or 11`);
+              } else if (!pathWithinScope(p, allowed, pathOpts)) {
+                problems.push(`task ${id} (${owner}) path "${p}" is outside canonical write scope (${allowed.join(', ')})`);
+              }
             }
           }
         }
       }
-      tasks.push({ id, owner, deps, paths, acs, check });
+      tasks.push({ id, canonicalId, owner, deps, paths, nonWriting, reason, acs, check });
     }
   }
 
@@ -1066,13 +1263,15 @@ function parseContractDependencies(contractMarkdown, { caseInsensitivePaths = de
     if (owner === 'qa-engineer') return 4;
     return 99;
   };
-  const taskMap = new Map(tasks.map((t) => [t.id, t]));
+  const taskMap = new Map(tasks.map((t) => [normalizeTaskId(t.id), t]));
   for (const t of tasks) {
+    const tCanon = normalizeTaskId(t.id);
     for (const dep of t.deps) {
-      if (dep === t.id) problems.push(`task ${t.id} cannot depend on itself`);
-      else if (!taskMap.has(dep)) problems.push(`task ${t.id} depends on unknown task "${dep}"`);
+      const depCanon = normalizeTaskId(dep);
+      if (depCanon === tCanon) problems.push(`task ${t.id} cannot depend on itself`);
+      else if (!taskMap.has(depCanon)) problems.push(`task ${t.id} depends on unknown task "${dep}"`);
       else {
-        const depTask = taskMap.get(dep);
+        const depTask = taskMap.get(depCanon);
         if (phaseRank(t.owner) < phaseRank(depTask.owner)) {
           problems.push(`task ${t.id} (${t.owner}) cannot depend on later-phase task ${dep} (${depTask.owner})`);
         }
@@ -1080,22 +1279,23 @@ function parseContractDependencies(contractMarkdown, { caseInsensitivePaths = de
     }
   }
   const visitState = new Map();
-  function dfsCycle(id) {
-    const st = visitState.get(id) || 0;
+  function dfsCycle(canonId) {
+    const st = visitState.get(canonId) || 0;
     if (st === 1) return true;
     if (st === 2) return false;
-    visitState.set(id, 1);
-    const node = taskMap.get(id);
+    visitState.set(canonId, 1);
+    const node = taskMap.get(canonId);
     if (node) {
       for (const dep of node.deps) {
-        if (taskMap.has(dep) && dfsCycle(dep)) return true;
+        const depCanon = normalizeTaskId(dep);
+        if (taskMap.has(depCanon) && dfsCycle(depCanon)) return true;
       }
     }
-    visitState.set(id, 2);
+    visitState.set(canonId, 2);
     return false;
   }
   for (const t of tasks) {
-    if (dfsCycle(t.id)) {
+    if (dfsCycle(normalizeTaskId(t.id))) {
       problems.push(`circular dependency detected involving task ${t.id}`);
       break;
     }
@@ -1106,7 +1306,7 @@ function parseContractDependencies(contractMarkdown, { caseInsensitivePaths = de
   const workerTasks = tasks.filter((t) => WORKER_AGENTS.includes(t.owner));
   for (const t of workerTasks) {
     for (const depId of t.deps) {
-      const depTask = taskMap.get(depId);
+      const depTask = taskMap.get(normalizeTaskId(depId));
       if (depTask && WORKER_AGENTS.includes(depTask.owner) && depTask.owner !== t.owner) {
         crossWorkerDependencies.push({
           from: t.owner,
@@ -1179,12 +1379,15 @@ function validateDependencyState(deps, state) {
     ? new Map(state.routing.rows.map((r) => [r.name, r.decision]))
     : null;
 
-  // Fail closed when canonical ownership is declared but a required/active worker has an empty write scope.
+  // Fail closed when canonical ownership is declared but a required/active worker has an empty write scope
+  // (unless every declared task for that worker is explicitly non-writing).
   if (deps.ownership && deps.ownership.hasCanonicalOwnership) {
     for (const worker of WORKER_AGENTS) {
       const routedRequired = routingMap ? routingMap.get(worker) === 'REQUIRED' : false;
-      const hasTasks = (deps.tasks || []).some((t) => t.owner === worker);
-      const isActive = routedRequired || hasTasks;
+      const workerTasks = (deps.tasks || []).filter((t) => t.owner === worker);
+      const hasWritingTasks = workerTasks.some((t) => !t.nonWriting);
+      const onlyNonWritingTasks = workerTasks.length > 0 && !hasWritingTasks;
+      const isActive = (routedRequired && !onlyNonWritingTasks) || hasWritingTasks;
       const isNA = routingMap ? routingMap.get(worker) === 'NOT_APPLICABLE' : false;
       if (isActive && !isNA && (deps.ownership.permittedWritePaths[worker] || []).length === 0) {
         problems.push(`required worker ${worker} has empty canonical write paths`);
@@ -1192,11 +1395,12 @@ function validateDependencyState(deps, state) {
     }
   }
 
-  // Strict per-task identity and owner matching between Workflow State `Tasks:` and Section 12 `Task graph:`.
+  // Strict per-task identity and owner matching between Workflow State `Tasks:` and Section 12 `Task graph:`
+  // using canonical Task ID normalization.
   if (deps.hasExplicitTasks && state && Array.isArray(state.tasks) && state.tasks.length > 0) {
-    const taskDefMap = new Map((deps.tasks || []).map((t) => [t.id.toUpperCase(), t]));
+    const taskDefMap = new Map((deps.tasks || []).map((t) => [normalizeTaskId(t.id), t]));
     for (const row of state.tasks) {
-      const def = taskDefMap.get(String(row.id || '').toUpperCase());
+      const def = taskDefMap.get(normalizeTaskId(row.id));
       if (!def) {
         problems.push(`Workflow State task "${row.id}" is not declared in Section 12 Task graph`);
         continue;
@@ -1218,11 +1422,11 @@ function validateDependencyState(deps, state) {
       }
     }
   }
-  const taskMap = new Map((deps.tasks || []).map((t) => [t.id, t]));
+  const taskMap = new Map((deps.tasks || []).map((t) => [normalizeTaskId(t.id), t]));
   for (const t of deps.tasks || []) {
     if (routingMap.get(t.owner) === 'NOT_APPLICABLE') continue;
     for (const depId of t.deps) {
-      const depTask = taskMap.get(depId);
+      const depTask = taskMap.get(normalizeTaskId(depId));
       if (depTask && routingMap.get(depTask.owner) === 'NOT_APPLICABLE') {
         problems.push(`task ${t.id} (${t.owner}) depends on task ${depId} whose owner ${depTask.owner} is NOT_APPLICABLE`);
       }
@@ -1258,7 +1462,7 @@ function parseWorkflowState(contractMarkdown) {
   const seenAgents = new Set();
   const tasks = [];
   const taskProblems = [];
-  const seenTaskRows = new Set();
+  const seenTaskRows = new Map();
   const findings = [];
   const artifacts = {};
   const artifactProblems = [];
@@ -1372,11 +1576,14 @@ function parseWorkflowState(contractMarkdown) {
     const owner = parts[1].replace(/^`|`$/g, '').replace(/^ship-feature:/i, '').trim();
     const status = parts[2].split(/\s+/)[0];
     const scope = parts.slice(3).join(' | ').trim();
-    const key = id.toLowerCase();
+    const key = normalizeTaskId(id);
     if (seenTaskRows.has(key)) {
-      taskProblems.push(`duplicate task status row for ${id}`);
+      const prevId = seenTaskRows.get(key);
+      taskProblems.push(prevId === id
+        ? `duplicate task status row for ${id}`
+        : `duplicate task status row for ${id} (conflicts with ${prevId} after normalization)`);
     }
-    seenTaskRows.add(key);
+    seenTaskRows.set(key, id);
     if (!owner) {
       taskProblems.push(`task ${id} has empty owner`);
     }
@@ -2306,10 +2513,10 @@ function computeSchedule(state, workspaceDir = null, options = {}) {
     // Helper: a cross-worker prerequisite task is satisfied if its owning agent is COMPLETED/NOT_APPLICABLE
     // OR if that exact prerequisite task ID is explicitly recorded as COMPLETED in Workflow State `Tasks:`
     // with the EXACT matching owner declared in `Task graph:`.
-    const taskRowMap = new Map((state.tasks || []).map((t) => [t.id.toUpperCase(), t]));
+    const taskRowMap = new Map((state.tasks || []).map((t) => [normalizeTaskId(t.id), t]));
     const isEdgeSatisfied = (edge) => {
       if (isCompleted(edge.dependsOn) || isNotApplicable(edge.dependsOn)) return true;
-      const row = taskRowMap.get(String(edge.depTaskId || '').toUpperCase());
+      const row = taskRowMap.get(normalizeTaskId(edge.depTaskId));
       return Boolean(row && row.owner === edge.dependsOn && row.status === 'COMPLETED');
     };
 
@@ -3234,6 +3441,7 @@ module.exports = {
   extractNumberedHeadings,
   validateArtifact,
   defaultCaseInsensitivePaths,
+  normalizeTaskId,
   normalizeRelPath,
   pathsOverlap,
   evaluateApiReadiness,

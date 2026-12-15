@@ -1654,7 +1654,7 @@ test('P0 active-worker conflicts, ancestor/descendant path overlap, API readines
   assert.strictEqual(wf.evaluateApiReadiness(`${COMPLETE_HTTP_API}\nUnresolved decisions: pagination cursor format`).status, 'PARTIAL');
   assert.strictEqual(wf.evaluateApiReadiness('API status: PARTIAL\nPOST /api/orders (missing DTO)').status, 'PARTIAL');
   assert.strictEqual(wf.evaluateApiReadiness('API status: UNRESOLVED\nTBD').status, 'UNRESOLVED');
-  assert.strictEqual(wf.evaluateApiReadiness('API status: NOT_APPLICABLE\nBackend-only CLI worker.').status, 'NOT_APPLICABLE');
+  assert.strictEqual(wf.evaluateApiReadiness('API status: NOT_APPLICABLE\nReason: Backend-only internal worker with no API surface.').status, 'NOT_APPLICABLE');
   assert.strictEqual(wf.evaluateApiReadiness('API status: NOT_APPLICABLE').status, 'UNRESOLVED', 'unjustified NOT_APPLICABLE rejected');
   assert.strictEqual(wf.evaluateApiReadiness('API status: AGREED\nInterface: CLI\nInput: --config path\nOutput: JSON report\nErrors: exit 1 on invalid config').status, 'AGREED', 'non-HTTP interface does not require HTTP routes');
   assert.strictEqual(wf.evaluateApiReadiness('API status: READY\nPOST /api/orders').status, 'UNRESOLVED', 'unknown API status fails closed');
@@ -2410,4 +2410,306 @@ test('parser handles real-world native LLM Markdown formatting (bullet+bold fiel
   assert.strictEqual(parsed.tasks.length, 1);
   assert.strictEqual(parsed.tasks[0].check, 'npm test');
   assert.deepStrictEqual(parsed.problems, []);
+});
+
+test('canonical Task ID normalization prevents case collisions across Task graph, Workflow State, schedule, and resume', () => {
+  assert.strictEqual(wf.normalizeTaskId('t1'), 'T1');
+  assert.strictEqual(wf.normalizeTaskId('T-01'), 'T-01');
+  assert.strictEqual(wf.normalizeTaskId('task_01'), 'TASK_01');
+  assert.notStrictEqual(wf.normalizeTaskId('T1'), wf.normalizeTaskId('T-1'));
+
+  const fullApi = [
+    'API status: AGREED',
+    'Interface: HTTP',
+    'Method: POST',
+    'Route: /api/orders',
+    'Request DTO: CreateOrderRequest',
+    'Response DTO: OrderResponse',
+    'Validation: quantity > 0',
+    'Errors: 400 VALIDATION_ERROR',
+    'Authentication: Bearer token',
+    'Unresolved decisions: none',
+  ].join('\n');
+
+  const makeBody = (sec12) => Array.from({ length: 15 }, (_, i) => {
+    const n = i + 1;
+    if (n === 7) return `## 7. API contract\n${fullApi}\n`;
+    if (n === 8) return '## 8. Backend ownership + allowed paths\nAllowed write paths:\n- src/api/\n';
+    if (n === 9) return '## 9. Frontend ownership + allowed paths\nAllowed write paths:\n- src/ui/\n';
+    if (n === 12) return `## 12. Atomic tasks, dependencies, completion checks\n${sec12}\n`;
+    return `## ${n}. Section ${n}\nDetails for section ${n}.\n`;
+  }).join('\n');
+
+  // 1. T1 and t1 collision in Task graph is rejected in both schedule and resume
+  const collisionBody = makeBody([
+    'Task graph:',
+    '- T1 | backend-engineer | deps: none | paths: src/api/orders.js | ac: AC-1 | check: npm test',
+    '- t1 | backend-engineer | deps: none | paths: src/api/export.js | ac: AC-2 | check: npm test',
+  ].join('\n'));
+  const revCol = wf.computeContractRevision(collisionBody);
+  const colWs = writeWs({
+    'docs/task-contract.md': makeContract(collisionBody, [
+      'Phase: PHASE_2', 'Mode: standard', `Contract revision: ${revCol}`, `Approval: approved (${revCol}, turn 2)`,
+      'Agents:',
+      '- pm-architect | pm-1 | 2026-12-15T10:00:00Z | 2026-12-15T10:01:00Z | COMPLETED | native',
+    ].join('\n')),
+  });
+  const colState = wf.parseWorkflowState(fs.readFileSync(path.join(colWs, 'docs/task-contract.md'), 'utf8'));
+  assert.strictEqual(wf.computeSchedule(colState, colWs).decision, 'BLOCKED');
+  assert.ok(wf.computeSchedule(colState, colWs).blockedBy.some((b) => /duplicate task ID.*normalization/i.test(b)));
+  assert.strictEqual(wf.computeResumeAction(colWs).action, 'BLOCKED_DEPENDENCY_ERROR');
+
+  // 2. Duplicate dependency with case variation (deps: T1, t1) is rejected
+  const dupDepBody = makeBody([
+    'Task graph:',
+    '- T1 | backend-engineer | deps: none | paths: src/api/orders.js | ac: AC-1 | check: npm test',
+    '- T2 | frontend-engineer | deps: T1, t1 | paths: src/ui/Orders.jsx | ac: AC-2 | check: npm run build',
+  ].join('\n'));
+  assert.ok(wf.parseContractDependencies(dupDepBody).problems.some((p) => /duplicate dependency/i.test(p)));
+
+  // 3. Circular dependency with case variation (T1 -> t2, T2 -> t1) is detected
+  const cycCaseBody = makeBody([
+    'Task graph:',
+    '- T1 | backend-engineer | deps: t2 | paths: src/api/orders.js | ac: AC-1 | check: npm test',
+    '- T2 | frontend-engineer | deps: t1 | paths: src/ui/Orders.jsx | ac: AC-2 | check: npm run build',
+  ].join('\n'));
+  assert.ok(wf.parseContractDependencies(cycCaseBody).problems.some((p) => /circular dependency/i.test(p)));
+
+  // 4. Canonical dependency match (deps: t1 matches T1) + Workflow State lowercase t1 unblocks Frontend without relaunching IN_PROGRESS Backend
+  const canonBody = makeBody([
+    'Task graph:',
+    '- T1 | backend-engineer | deps: none | paths: src/api/orders.js | ac: AC-1 | check: npm test',
+    '- T-1 | backend-engineer | deps: none | paths: src/api/health.js | ac: AC-2 | check: npm test',
+    '- T2 | frontend-engineer | deps: t1 | paths: src/ui/Orders.jsx | ac: AC-3 | check: npm run build',
+  ].join('\n'));
+  const revCanon = wf.computeContractRevision(canonBody);
+  const canonWs = writeWs({
+    'docs/task-contract.md': makeContract(canonBody, [
+      'Phase: PHASE_2', 'Mode: standard', `Contract revision: ${revCanon}`, `Approval: approved (${revCanon}, turn 2)`,
+      'Agents:',
+      '- pm-architect | pm-1 | 2026-12-15T10:00:00Z | 2026-12-15T10:01:00Z | COMPLETED | native',
+      '- backend-engineer | be-1 | 2026-12-15T10:02:00Z | - | IN_PROGRESS | native',
+      'Tasks:',
+      '- t1 | backend-engineer | COMPLETED | src/api/orders.js',
+      '- T-1 | backend-engineer | IN_PROGRESS | src/api/health.js',
+    ].join('\n')),
+  });
+  const canonState = wf.parseWorkflowState(fs.readFileSync(path.join(canonWs, 'docs/task-contract.md'), 'utf8'));
+  const sCanon = wf.computeSchedule(canonState, canonWs);
+  const rCanon = wf.computeResumeAction(canonWs);
+  assert.strictEqual(sCanon.decision, 'RUN');
+  assert.deepStrictEqual(sCanon.agents, ['frontend-engineer']);
+  assert.deepStrictEqual(sCanon.waitingFor, ['backend-engineer']);
+  assert.strictEqual(rCanon.action, 'RUN_PHASE_2_WORKERS');
+  assert.deepStrictEqual(rCanon.agents, ['frontend-engineer']);
+
+  // 5. Workflow State T1 + t1 collision is BLOCKED, and owner mismatch after normalization is BLOCKED
+  const wsCollisionState = wf.parseWorkflowState(makeContract(canonBody, [
+    'Phase: PHASE_2', 'Mode: standard', `Contract revision: ${revCanon}`, `Approval: approved (${revCanon}, turn 2)`,
+    'Agents:',
+    '- pm-architect | pm-1 | 2026-12-15T10:00:00Z | 2026-12-15T10:01:00Z | COMPLETED | native',
+    'Tasks:',
+    '- T1 | backend-engineer | COMPLETED | src/api/orders.js',
+    '- t1 | backend-engineer | IN_PROGRESS | src/api/orders.js',
+  ].join('\n')));
+  assert.strictEqual(wf.computeSchedule(wsCollisionState).decision, 'BLOCKED');
+
+  const ownerMismatchLowerState = wf.parseWorkflowState(makeContract(canonBody, [
+    'Phase: PHASE_2', 'Mode: standard', `Contract revision: ${revCanon}`, `Approval: approved (${revCanon}, turn 2)`,
+    'Agents:',
+    '- pm-architect | pm-1 | 2026-12-15T10:00:00Z | 2026-12-15T10:01:00Z | COMPLETED | native',
+    'Tasks:',
+    '- t1 | frontend-engineer | COMPLETED | src/api/orders.js',
+  ].join('\n')));
+  assert.strictEqual(wf.computeSchedule(ownerMismatchLowerState).decision, 'BLOCKED');
+});
+
+test('Task graph requires explicit paths or justified paths: none and fails closed on missing/empty/placeholder paths', () => {
+  const fullApi = [
+    'API status: AGREED',
+    'Interface: HTTP',
+    'Method: POST',
+    'Route: /api/orders',
+    'Request DTO: CreateOrderRequest',
+    'Response DTO: OrderResponse',
+    'Validation: quantity > 0',
+    'Errors: 400 VALIDATION_ERROR',
+    'Authentication: Bearer token',
+    'Unresolved decisions: none',
+  ].join('\n');
+
+  const makeBody = (sec12) => Array.from({ length: 15 }, (_, i) => {
+    const n = i + 1;
+    if (n === 7) return `## 7. API contract\n${fullApi}\n`;
+    if (n === 8) return '## 8. Backend ownership + allowed paths\nAllowed write paths:\n- src/api/\n';
+    if (n === 9) return '## 9. Frontend ownership + allowed paths\nAllowed write paths:\n- src/ui/\n';
+    if (n === 12) return `## 12. Atomic tasks, dependencies, completion checks\n${sec12}\n`;
+    return `## ${n}. Section ${n}\nDetails for section ${n}.\n`;
+  }).join('\n');
+
+  // 1. paths: none WITH explicit reason is valid
+  const nonWritingOk = makeBody([
+    'Task graph:',
+    '- T1 | backend-engineer | deps: none | paths: src/api/orders.js | ac: AC-1 | check: npm test',
+    '- T2 | frontend-engineer | deps: T1 | paths: none | reason: Architecture review only; no repository files modified | ac: AC-2 | check: document review',
+  ].join('\n'));
+  const parsedOk = wf.parseContractDependencies(nonWritingOk);
+  assert.strictEqual(parsedOk.problems.length, 0, `unexpected problems: ${parsedOk.problems.join('; ')}`);
+  assert.strictEqual(parsedOk.tasks[1].nonWriting, true);
+
+  // 2. paths: none WITHOUT reason fails closed
+  const nonWritingNoReason = makeBody('Task graph:\n- T1 | backend-engineer | deps: none | paths: none | ac: AC-1 | check: npm test');
+  assert.ok(wf.parseContractDependencies(nonWritingNoReason).problems.some((p) => /paths: none without an explicit non-writing reason/i.test(p)));
+
+  // 3. Missing paths field fails closed in both schedule and resume
+  const missingPathsBody = makeBody('Task graph:\n- T1 | backend-engineer | deps: none | ac: AC-1 | check: npm test');
+  const revMissing = wf.computeContractRevision(missingPathsBody);
+  const missingWs = writeWs({
+    'docs/task-contract.md': makeContract(missingPathsBody, [
+      'Phase: PHASE_2', 'Mode: standard', `Contract revision: ${revMissing}`, `Approval: approved (${revMissing}, turn 2)`,
+      'Agents:',
+      '- pm-architect | pm-1 | 2026-12-15T10:00:00Z | 2026-12-15T10:01:00Z | COMPLETED | native',
+    ].join('\n')),
+  });
+  const missingState = wf.parseWorkflowState(fs.readFileSync(path.join(missingWs, 'docs/task-contract.md'), 'utf8'));
+  assert.strictEqual(wf.computeSchedule(missingState, missingWs).decision, 'BLOCKED');
+  assert.strictEqual(wf.computeResumeAction(missingWs).action, 'BLOCKED_DEPENDENCY_ERROR');
+
+  // 4. Empty paths: and placeholder paths: TBD fail closed
+  const emptyPaths = makeBody('Task graph:\n- T1 | backend-engineer | deps: none | paths: | ac: AC-1 | check: npm test');
+  assert.ok(wf.parseContractDependencies(emptyPaths).problems.some((p) => /empty paths/i.test(p)));
+
+  const tbdPaths = makeBody('Task graph:\n- T1 | backend-engineer | deps: none | paths: TBD | ac: AC-1 | check: npm test');
+  assert.ok(wf.parseContractDependencies(tbdPaths).problems.some((p) => /placeholder paths/i.test(p)));
+
+  // 5. Duplicate path inside same task fails closed
+  const dupPaths = makeBody('Task graph:\n- T1 | backend-engineer | deps: none | paths: src/api/orders.js, ./src/api/orders.js | ac: AC-1 | check: npm test');
+  assert.ok(wf.parseContractDependencies(dupPaths).problems.some((p) => /duplicate path/i.test(p)));
+});
+
+test('strict API NOT_APPLICABLE requires explicit non-placeholder Reason and rejects interface contradictions', () => {
+  // 1. Valid explicit Reason and valid inline reason
+  assert.strictEqual(wf.evaluateApiReadiness('API status: NOT_APPLICABLE\nReason: Internal documentation update only; no API changed.').status, 'NOT_APPLICABLE');
+  assert.strictEqual(wf.evaluateApiReadiness('API status: NOT_APPLICABLE — No external or internal API interface is created or modified.').status, 'NOT_APPLICABLE');
+
+  // 2. Missing Reason, empty Reason, placeholder Reason, or plain unrelated line rejected
+  assert.strictEqual(wf.evaluateApiReadiness('API status: NOT_APPLICABLE\nSome unrelated prose line without Reason label.').status, 'UNRESOLVED');
+  assert.strictEqual(wf.evaluateApiReadiness('API status: NOT_APPLICABLE\nReason:').status, 'UNRESOLVED');
+  assert.strictEqual(wf.evaluateApiReadiness('API status: NOT_APPLICABLE\nReason: TBD').status, 'UNRESOLVED');
+  assert.strictEqual(wf.evaluateApiReadiness('API status: NOT_APPLICABLE\nReason: none').status, 'UNRESOLVED');
+  assert.strictEqual(wf.evaluateApiReadiness('API status: NOT_APPLICABLE\nReason: N/A').status, 'UNRESOLVED');
+
+  // 3. Contradiction: NOT_APPLICABLE alongside declared HTTP Method/Route fails closed
+  const contra = wf.evaluateApiReadiness('API status: NOT_APPLICABLE\nReason: No API involved.\nMethod: POST\nRoute: /api/orders');
+  assert.strictEqual(contra.status, 'UNRESOLVED');
+  assert.match(contra.reason, /contradicts declared API interface/i);
+
+  const contraNoReason = wf.evaluateApiReadiness('API status: NOT_APPLICABLE\nInterface: HTTP\nMethod: POST\nRoute: /api/orders');
+  assert.strictEqual(contraNoReason.status, 'UNRESOLVED');
+  assert.match(contraNoReason.reason, /contradicts declared API interface/i);
+});
+
+test('strict multi-endpoint isolation, heading/shorthand grammar, path params, and response/no-body semantics', () => {
+  // 1. Two endpoints under ### headings with shared global Authentication pass AGREED
+  const twoHeadingEndpoints = [
+    'API status: AGREED',
+    'Interface: HTTP',
+    'Authentication: Bearer token',
+    'Unresolved decisions: none',
+    '',
+    '### Endpoint: Create Order',
+    'Method: POST',
+    'Route: /api/orders',
+    'Request DTO: CreateOrderRequest',
+    'Response DTO: OrderResponse',
+    'Validation: quantity > 0',
+    'Errors: 400 VALIDATION_ERROR',
+    '',
+    '### Endpoint: Get Order',
+    'Method: GET',
+    'Route: /api/orders/:id',
+    'Path parameters: id (uuid)',
+    'Response DTO: OrderDetailResponse',
+    'Validation: id must be valid UUID',
+    'Errors: 404 NOT_FOUND',
+  ].join('\n');
+  assert.strictEqual(wf.evaluateApiReadiness(twoHeadingEndpoints).status, 'AGREED');
+
+  // 2. Endpoint isolation: removing Validation or Errors from endpoint #2 fails (never inherited from endpoint #1)
+  const ep2MissingVal = twoHeadingEndpoints.replace('Validation: id must be valid UUID\n', '');
+  const rNoVal = wf.evaluateApiReadiness(ep2MissingVal);
+  assert.strictEqual(rNoVal.status, 'PARTIAL');
+  assert.ok(rNoVal.missing.some((m) => /endpoint #2: validation rules/i.test(m)));
+
+  const ep2MissingErr = twoHeadingEndpoints.replace('Errors: 404 NOT_FOUND', '');
+  const rNoErr = wf.evaluateApiReadiness(ep2MissingErr);
+  assert.strictEqual(rNoErr.status, 'PARTIAL');
+  assert.ok(rNoErr.missing.some((m) => /endpoint #2: error behavior/i.test(m)));
+
+  // 3. Missing path parameter declaration for `:id` route fails
+  const ep2MissingParam = twoHeadingEndpoints.replace('Path parameters: id (uuid)\n', 'Request: none\n');
+  const rNoParam = wf.evaluateApiReadiness(ep2MissingParam);
+  assert.strictEqual(rNoParam.status, 'PARTIAL');
+  assert.ok(rNoParam.missing.some((m) => /endpoint #2: path parameters/i.test(m)));
+
+  // 4. Shorthand multi-endpoint grammar (POST /a + DELETE /a/:id)
+  const shorthandMulti = [
+    'API status: AGREED',
+    'Authentication: Bearer token',
+    'Unresolved decisions: none',
+    '',
+    'POST /api/items',
+    'Request DTO: CreateItemRequest',
+    'Response DTO: ItemResponse',
+    'Validation: name required',
+    'Errors: 400 VALIDATION_ERROR',
+    '',
+    'DELETE /api/items/:id',
+    'Path parameters: id (uuid)',
+    'Response: none',
+    'Success: 204 No Content',
+    'Validation: id must be UUID',
+    'Errors: 404 NOT_FOUND',
+  ].join('\n');
+  assert.strictEqual(wf.evaluateApiReadiness(shorthandMulti).status, 'AGREED');
+
+  // 5. Bare "Response: none" without 204/no-body status is rejected
+  const bareNone = [
+    'API status: AGREED',
+    'Interface: HTTP',
+    'Method: DELETE',
+    'Route: /api/items/:id',
+    'Path parameters: id (uuid)',
+    'Response: none',
+    'Validation: id must be UUID',
+    'Errors: 404 NOT_FOUND',
+    'Authentication: Bearer token',
+    'Unresolved decisions: none',
+  ].join('\n');
+  const rBareNone = wf.evaluateApiReadiness(bareNone);
+  assert.strictEqual(rBareNone.status, 'PARTIAL');
+  assert.ok(rBareNone.missing.some((m) => /no-body status/i.test(m)));
+
+  // 6. Contradictory Response DTO + 204 No Content is rejected
+  const contra204 = [
+    'API status: AGREED',
+    'Interface: HTTP',
+    'Method: DELETE',
+    'Route: /api/items/:id',
+    'Path parameters: id (uuid)',
+    'Response DTO: DeletedItemResponse',
+    'Success: 204 No Content',
+    'Validation: id must be UUID',
+    'Errors: 404 NOT_FOUND',
+    'Authentication: Bearer token',
+    'Unresolved decisions: none',
+  ].join('\n');
+  const rContra204 = wf.evaluateApiReadiness(contra204);
+  assert.strictEqual(rContra204.status, 'PARTIAL');
+  assert.ok(rContra204.missing.some((m) => /contradictory response DTO with 204/i.test(m)));
+
+  // 7. Response: TBD, Response: undefined, and bare Errors: 400 are rejected
+  assert.strictEqual(wf.evaluateApiReadiness(bareNone.replace('Response: none', 'Response: undefined')).status, 'PARTIAL');
+  assert.strictEqual(wf.evaluateApiReadiness(bareNone.replace('Response: none', 'Response: TBD')).status, 'PARTIAL');
+  assert.strictEqual(wf.evaluateApiReadiness(twoHeadingEndpoints.replace('Errors: 404 NOT_FOUND', 'Errors: 404')).status, 'PARTIAL');
 });
