@@ -197,6 +197,12 @@ test('context-pack --compact elides verbose NOT_APPLICABLE sections, filters Tas
   assert.doesNotMatch(profJson.markdown, /^## Frontend engineer/m);
   assert.ok(profJson.bytesSaved > profJson.fullRolesBytes * 0.7, 'single profile extraction saves >70% bytes');
 
+  // --mode lean auto-enables compaction and normalizes extra blank lines
+  const modeLean = cp.buildContextPack({ role: 'backend', contractText: verboseContract.replace('Express API.', 'Express API.\n\n\n\nExtra spacing.   '), mode: 'lean' });
+  assert.strictEqual(modeLean.compact, true);
+  assert.doesNotMatch(modeLean.markdown, /\n{3,}/);
+  assert.ok(modeLean.bytesSaved > 0);
+
   const badProf = spawnSync(process.execPath, [SCRIPT, 'profile', '--agent', 'nonexistent'], { encoding: 'utf8' });
   assert.strictEqual(badProf.status, 1);
 });

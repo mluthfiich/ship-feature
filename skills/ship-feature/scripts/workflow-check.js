@@ -3480,7 +3480,7 @@ function main(argv) {
       '  mode [--] <raw arguments>        Parse /ship-feature arguments into mode, feature prompt, and PRD JSON',
       '  hash <file>                      Print sha256:<short> for artifact staleness tracking',
       '  revision <task-contract.md>      Print deterministic revision id of sections 1-14',
-      '  validate <kind> <file.md>        Validate research-report | ui-ux-spec | seo-spec | task-contract',
+      '  validate <kind> <file.md> [--compact] Validate research-report | ui-ux-spec | seo-spec | task-contract',
       '  resume <workspaceDir> [--compact] Inspect docs/task-contract.md and print next resume action JSON',
       '  schedule <workspaceDir> [--compact|--explain] Print dependency-aware wave schedule JSON for current phase',
       '  timing <task-contract.md> [--compact] Compute actual agent durations and parallel overlap JSON',
@@ -3507,10 +3507,19 @@ function main(argv) {
     return 0;
   }
   if (cmd === 'validate') {
-    const kind = target;
-    const file = argv[2];
+    const compact = argv.includes('--compact');
+    const posArgs = argv.slice(1).filter((a) => a !== '--compact');
+    const kind = posArgs[0];
+    const file = posArgs[1];
     const res = validateArtifact(kind, fs.readFileSync(file, 'utf8'));
-    console.log(JSON.stringify(res, null, 2));
+    if (compact) {
+      const summary = res.ok
+        ? { ok: true, notApplicable: Boolean(res.notApplicable), sha256: res.sha256 || null, acCount: (res.acIds || []).length, warnings: res.warnings || [] }
+        : { ok: false, errors: res.errors || [], warnings: res.warnings || [] };
+      console.log(JSON.stringify(summary));
+    } else {
+      console.log(JSON.stringify(res, null, 2));
+    }
     return res.ok ? 0 : 1;
   }
   if (cmd === 'resume') {

@@ -39,7 +39,8 @@ const USAGE = [
   '  --paths <a,b>         Allowed paths for this task (repeatable)',
   '  --refs <a,b>          Reference documents to name, not copy (repeatable)',
   '  --ac <AC-1,AC-2>      Focus acceptance criteria; must exist in the contract',
-  '  --compact             Elide NOT_APPLICABLE/None sections and filter Task graph to role tasks',
+  '  --mode <lean|standard|full> Auto-enable --compact in lean mode (defaults to contract Mode:)',
+  '  --compact             Elide NOT_APPLICABLE/None sections, normalize blank lines, and filter Task graph to role tasks',
   '  --max-bytes <N>       Soft byte budget; reports budgetExceeded in --json output',
   '  --json                Emit structured JSON with markdown, UTF-8 bytes, bytesSaved, and sha256',
   'Prints a markdown context pack to stdout by default. Workers, reviewers, and QA',
@@ -205,6 +206,15 @@ function extractAgentProfile({ agent, rolesFile = path.join(__dirname, '..', 're
   };
 }
 
+function compactWhitespace(text) {
+  return lf(text || '')
+    .split('\n')
+    .map((line) => line.replace(/[ \t]+$/g, ''))
+    .join('\n')
+    .replace(/\n{3,}/g, '\n\n')
+    .trim();
+}
+
 function buildContextPack({
   role,
   contractText,
@@ -213,6 +223,7 @@ function buildContextPack({
   paths = [],
   refs = [],
   focus = [],
+  mode = '',
   compact = false,
   maxBytes = 0,
 }) {
@@ -261,6 +272,8 @@ function buildContextPack({
     ? refs.map((entry) => `- ${entry}`).join('\n')
     : '- (none)');
   output.push('');
+  const effectiveMode = String(mode || state.Mode || '').trim().toLowerCase();
+  const useCompact = Boolean(compact) || (Boolean(mode) && effectiveMode === 'lean');
   const elidedSections = [];
   const rawOutput = [];
   output.push('## Contract context');
@@ -269,18 +282,18 @@ function buildContextPack({
     const fullBody = section.body || '(empty)';
     rawOutput.push(`### ${number}. ${section.title}`, fullBody, '');
     output.push(`### ${number}. ${section.title}`);
-    if (compact && number !== 1 && number !== 13 && isPurelyNotApplicable(fullBody)) {
+    if (useCompact && number !== 1 && number !== 13 && isPurelyNotApplicable(fullBody)) {
       const elidedLine = `NOT_APPLICABLE (see ${contractPath} §${number})`;
       if (Buffer.byteLength(elidedLine, 'utf8') < Buffer.byteLength(fullBody, 'utf8')) {
         elidedSections.push(number);
         output.push(elidedLine);
       } else {
-        output.push(fullBody);
+        output.push(compactWhitespace(fullBody));
       }
-    } else if (compact && number === 12 && (role === 'backend' || role === 'frontend')) {
-      output.push(filterTaskGraphForRole(fullBody, role));
+    } else if (useCompact && number === 12 && (role === 'backend' || role === 'frontend')) {
+      output.push(compactWhitespace(filterTaskGraphForRole(fullBody, role)));
     } else {
-      output.push(fullBody);
+      output.push(useCompact ? compactWhitespace(fullBody) : fullBody);
     }
     output.push('');
   }
@@ -308,7 +321,7 @@ function buildContextPack({
     bytes,
     uncompactedBytes: bytes + bytesSaved,
     bytesSaved,
-    compact: Boolean(compact),
+    compact: useCompact,
     elidedSections,
     budgetExceeded,
     sha256,
@@ -330,6 +343,7 @@ function parseArgs(argv) {
     paths: [],
     refs: [],
     focus: [],
+    mode: '',
     compact: false,
     maxBytes: 0,
     json: false,
@@ -345,6 +359,7 @@ function parseArgs(argv) {
     else if (token === '--paths' && value) { options.paths.push(value); index += 1; }
     else if (token === '--refs' && value) { options.refs.push(value); index += 1; }
     else if (token === '--ac' && value) { options.focus.push(value); index += 1; }
+    else if (token === '--mode' && value) { options.mode = value; index += 1; }
     else if (token === '--compact') { options.compact = true; }
     else if (token === '--max-bytes' && value) { options.maxBytes = Number(value); index += 1; }
     else if (token === '--json') { options.json = true; }
@@ -406,6 +421,7 @@ function main(argv) {
     paths: listOption(options.paths),
     refs: listOption(options.refs),
     focus: options.focus,
+    mode: options.mode,
     compact: options.compact,
     maxBytes: options.maxBytes,
   });

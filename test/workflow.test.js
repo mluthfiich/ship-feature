@@ -2764,6 +2764,14 @@ test('workflow-check.js --compact outputs concise decision JSON for resume, sche
   assert.strictEqual(timCmp.status, 0);
   assert.strictEqual(JSON.parse(timCmp.stdout).activeUnionMs, JSON.parse(timFull.stdout).activeUnionMs);
   assert.ok(Buffer.byteLength(timCmp.stdout) < Buffer.byteLength(timFull.stdout));
+
+  const valFull = spawnSync(process.execPath, [WF_SCRIPT, 'validate', 'task-contract', contractFile], { encoding: 'utf8' });
+  const valCmp = spawnSync(process.execPath, [WF_SCRIPT, 'validate', 'task-contract', contractFile, '--compact'], { encoding: 'utf8' });
+  assert.strictEqual(valCmp.status, 0);
+  const vCmpObj = JSON.parse(valCmp.stdout);
+  assert.strictEqual(vCmpObj.ok, true);
+  assert.match(vCmpObj.sha256, /^[a-f0-9]{12}$/);
+  assert.ok(Buffer.byteLength(valCmp.stdout) < Buffer.byteLength(valFull.stdout), 'compact validate is smaller than full validate');
 });
 
 test('API contract validation enforces duplicate endpoints, exact path param names, HTTP method semantics, and strict non-HTTP schemas', () => {
