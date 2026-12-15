@@ -1,9 +1,11 @@
 const { test, after } = require('node:test');
 const assert = require('node:assert');
+const { spawnSync } = require('node:child_process');
 const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
 const wf = require('../skills/ship-feature/scripts/workflow-check.js');
+const WF_SCRIPT = path.join(__dirname, '..', 'skills', 'ship-feature', 'scripts', 'workflow-check.js');
 
 const roots = [];
 after(() => {
@@ -626,4 +628,194 @@ test('parseWorkflowState handles real-world bulleted agent rows and pipe-separat
   assert.strictEqual(st.artifacts['ui-ux-spec'].status, 'NOT_STARTED');
   const dir = writeWs({ 'docs/task-contract.md': c });
   assert.strictEqual(wf.computeResumeAction(dir).action, 'RUN_RESEARCHER');
+});
+
+test('parseInvocation and CLI mode subcommand parse modes, prompts, and PRDs deterministically', () => {
+  const def = wf.parseInvocation('Add health endpoint');
+  assert.strictEqual(def.ok, true);
+  assert.strictEqual(def.mode, 'standard');
+  assert.strictEqual(def.modeSource, 'default');
+  assert.strictEqual(def.featurePrompt, 'Add health endpoint');
+  assert.strictEqual(def.prdPath, null);
+
+  const lean = wf.parseInvocation('--mode lean Fix validation bug @docs/prd/bug.md');
+  assert.strictEqual(lean.ok, true);
+  assert.strictEqual(lean.mode, 'lean');
+  assert.strictEqual(lean.modeSource, 'explicit');
+  assert.strictEqual(lean.featurePrompt, 'Fix validation bug');
+  assert.strictEqual(lean.prdPath, 'docs/prd/bug.md');
+
+  const eqFull = wf.parseInvocation('--mode=full @docs/prd/payments.md');
+  assert.strictEqual(eqFull.ok, true);
+  assert.strictEqual(eqFull.mode, 'full');
+  assert.strictEqual(eqFull.featurePrompt, '');
+  assert.strictEqual(eqFull.prdPath, 'docs/prd/payments.md');
+
+  assert.strictEqual(wf.parseInvocation('--mode turbo Add thing').ok, false);
+  assert.strictEqual(wf.parseInvocation('--mode lean --mode full Add thing').ok, false);
+  assert.strictEqual(wf.parseInvocation('--mode').ok, false);
+  assert.strictEqual(wf.parseInvocation('@a.md @b.md').ok, false);
+  assert.strictEqual(wf.parseInvocation('').ok, false);
+
+  const cliOk = spawnSync(process.execPath, [WF_SCRIPT, 'mode', '--', '--mode', 'lean', 'Add', 'feature'], { encoding: 'utf8' });
+  assert.strictEqual(cliOk.status, 0);
+  const parsed = JSON.parse(cliOk.stdout);
+  assert.strictEqual(parsed.ok, true);
+  assert.strictEqual(parsed.mode, 'lean');
+  assert.strictEqual(parsed.featurePrompt, 'Add feature');
+
+  const cliBad = spawnSync(process.execPath, [WF_SCRIPT, 'mode', '--', '--mode', 'invalid', 'Add'], { encoding: 'utf8' });
+  assert.strictEqual(cliBad.status, 1);
+  assert.strictEqual(JSON.parse(cliBad.stdout).ok, false);
+});
+
+test('execution mode and routing plan enforce mandatory agents, reasons, and fail-closed resume', () => {
+  const body = numberedDoc(14, '## 15. Risks\nNone.\n');
+  const rev = wf.computeContractRevision(body);
+
+  // Unknown mode fails closed
+  const badModeDir = writeWs({
+    'docs/task-contract.md': makeContract(body, [
+      'Phase: PHASE_1',
+      'Mode: fast',
+      `Contract revision: ${rev}`,
+      'Approval: pending',
+      'Agents: pm-architect | p1 | t0 | t1 | COMPLETED | native',
+    ].join('\n')),
+  });
+  assert.strictEqual(wf.computeResumeAction(badModeDir).action, 'BLOCKED_UNKNOWN_MODE');
+
+  // Mandatory agent marked NOT_APPLICABLE in Routing -> BLOCKED_ROUTING_CONFLICT
+  const badMandatoryDir = writeWs({
+    'docs/task-contract.md': makeContract(body, [
+      'Phase: PHASE_1',
+      'Mode: lean',
+      `Contract revision: ${rev}`,
+      'Approval: pending',
+      'Routing:',
+      '- pm-architect | REQUIRED | always',
+      '- researcher | NOT_APPLICABLE | no external facts',
+      '- ui-ux-designer | NOT_APPLICABLE | api only',
+      '- seo-specialist | NOT_APPLICABLE | api only',
+      '- backend-engineer | REQUIRED | api endpoint',
+      '- frontend-engineer | NOT_APPLICABLE | api only',
+      '- spec-compliance-reviewer | REQUIRED | always',
+      '- quality-unslop-reviewer | REQUIRED | always',
+      '- qa-engineer | NOT_APPLICABLE | trying to skip QA',
+      'Agents: pm-architect | p1 | t0 | t1 | COMPLETED | native',
+    ].join('\n')),
+  });
+  assert.strictEqual(wf.computeResumeAction(badMandatoryDir).action, 'BLOCKED_ROUTING_CONFLICT');
+
+  // Valid routing where researcher is NOT_APPLICABLE but not yet recorded in Agents -> RECORD_NOT_APPLICABLE
+  const routingLines = [
+    'Routing:',
+    '- pm-architect | REQUIRED | always',
+    '- researcher | NOT_APPLICABLE | no external facts',
+    '- ui-ux-designer | NOT_APPLICABLE | api only',
+    '- seo-specialist | NOT_APPLICABLE | api only',
+    '- backend-engineer | REQUIRED | api endpoint',
+    '- frontend-engineer | NOT_APPLICABLE | api only',
+    '- spec-compliance-reviewer | REQUIRED | always',
+    '- quality-unslop-reviewer | REQUIRED | always',
+    '- qa-engineer | REQUIRED | always',
+  ];
+  const needRecordDir = writeWs({
+    'docs/task-contract.md': makeContract(body, [
+      'Phase: PHASE_1',
+      'Mode: lean',
+      `Contract revision: ${rev}`,
+      'Approval: pending',
+      ...routingLines,
+      'Agents: pm-architect | p1 | t0 | t1 | COMPLETED | native',
+    ].join('\n')),
+  });
+  const rec = wf.computeResumeAction(needRecordDir);
+  assert.strictEqual(rec.action, 'RECORD_NOT_APPLICABLE');
+  assert.strictEqual(rec.agent, 'researcher');
+
+  // Spawning an agent marked NOT_APPLICABLE in Routing -> BLOCKED_ROUTING_CONFLICT
+  const conflictDir = writeWs({
+    'docs/task-contract.md': makeContract(body, [
+      'Phase: PHASE_1',
+      'Mode: lean',
+      `Contract revision: ${rev}`,
+      'Approval: pending',
+      ...routingLines,
+      'Agents:',
+      '- pm-architect | p1 | t0 | t1 | COMPLETED | native',
+      '- researcher | r1 | t1 | t2 | COMPLETED | native',
+    ].join('\n')),
+  });
+  assert.strictEqual(wf.computeResumeAction(conflictDir).action, 'BLOCKED_ROUTING_CONFLICT');
+
+  // In Phase 2, frontend-engineer routed NOT_APPLICABLE without agent row -> RECORD_NOT_APPLICABLE
+  const phase2NeedRecord = writeWs({
+    'docs/task-contract.md': makeContract(body, [
+      'Phase: PHASE_2',
+      'Mode: lean',
+      `Contract revision: ${rev}`,
+      `Approval: approved (${rev}, turn 2)`,
+      ...routingLines,
+      'Agents:',
+      '- pm-architect | p1 | t0 | t1 | COMPLETED | native',
+      '- researcher | - | - | - | NOT_APPLICABLE | native',
+      '- ui-ux-designer | - | - | - | NOT_APPLICABLE | native',
+      '- seo-specialist | - | - | - | NOT_APPLICABLE | native',
+      '- backend-engineer | be1 | t2 | t3 | COMPLETED | native',
+    ].join('\n')),
+  });
+  const p2Rec = wf.computeResumeAction(phase2NeedRecord);
+  assert.strictEqual(p2Rec.action, 'RECORD_NOT_APPLICABLE');
+  assert.strictEqual(p2Rec.agent, 'frontend-engineer');
+});
+
+test('artifact sha256 staleness triggers RERUN_STALE_ARTIFACT in Phase 1 and BLOCKED_STALE_ARTIFACT after approval', () => {
+  const body = numberedDoc(14, '## 15. Risks\nNone.\n');
+  const rev = wf.computeContractRevision(body);
+  const researchV1 = numberedDoc(12, RESEARCH_SOURCE);
+  const researchV2 = researchV1 + '\nAdditional unverified note.\n';
+
+  // Verify CLI hash subcommand matches validateArtifact sha256
+  const hashDir = writeWs({ 'docs/research-report.md': researchV1 });
+  const hashCli = spawnSync(process.execPath, [WF_SCRIPT, 'hash', path.join(hashDir, 'docs/research-report.md')], { encoding: 'utf8' });
+  assert.strictEqual(hashCli.status, 0);
+  const hashV1 = hashCli.stdout.trim();
+  assert.strictEqual(hashV1, `sha256:${wf.validateArtifact('research-report', researchV1).sha256}`);
+
+  // Phase 1 with multi-line Artifacts block and mutated file -> RERUN_STALE_ARTIFACT
+  const p1StaleDir = writeWs({
+    'docs/task-contract.md': makeContract(body, [
+      'Phase: PHASE_1',
+      'Mode: standard',
+      `Contract revision: ${rev}`,
+      'Approval: pending',
+      'Agents:',
+      '- pm-architect | p1 | t0 | t1 | COMPLETED | native',
+      '- researcher | r1 | t1 | t2 | COMPLETED | native',
+      'Artifacts:',
+      `- research-report | COMPLETED | ${hashV1}`,
+    ].join('\n')),
+    'docs/research-report.md': researchV2,
+  });
+  const p1Res = wf.computeResumeAction(p1StaleDir);
+  assert.strictEqual(p1Res.action, 'RERUN_STALE_ARTIFACT');
+  assert.strictEqual(p1Res.agent, 'researcher');
+
+  // Phase 2 with mutated specialist artifact -> BLOCKED_STALE_ARTIFACT
+  const p2StaleDir = writeWs({
+    'docs/task-contract.md': makeContract(body, [
+      'Phase: PHASE_2',
+      'Mode: standard',
+      `Contract revision: ${rev}`,
+      `Approval: approved (${rev}, turn 2)`,
+      'Agents:',
+      '- pm-architect | p1 | t0 | t1 | COMPLETED | native',
+      '- researcher | r1 | t1 | t2 | COMPLETED | native',
+      'Artifacts:',
+      `- research-report | COMPLETED | ${hashV1}`,
+    ].join('\n')),
+    'docs/research-report.md': researchV2,
+  });
+  assert.strictEqual(wf.computeResumeAction(p2StaleDir).action, 'BLOCKED_STALE_ARTIFACT');
 });

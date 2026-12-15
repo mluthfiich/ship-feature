@@ -65,8 +65,10 @@ This is an `agy` command. Whether a plugin installed through the CLI also shows 
 ## Use
 
 ```text
-/ship-feature [feature-prompt] [@path-to-prd.md]
+/ship-feature [--mode lean|standard|full] [feature-prompt] [@path-to-prd.md]
 ```
+
+Execution modes (`lean`, `standard` default, and `full`) adjust discovery, research, reporting, and verification depth without changing the human approval gate, the two independent reviewers, mandatory QA, ownership checks, or the evidence bar. See `skills/ship-feature/references/execution-modes.md` and `skills/ship-feature/references/context-pack.md`.
 
 The skill never commits, pushes, merges, or deploys. Its instructions and frontmatter `description` are in English; a test pins the description to the nine-agent scope.
 
@@ -215,7 +217,7 @@ agy plugin validate --strict .   # Antigravity manifest (1.5.30)
 claude plugin validate .         # Claude Code manifest (2.1.331)
 ```
 
-The shipped helpers live in `skills/ship-feature/scripts/`: `workflow-check.js` validates contract revisions, explicit numbered section headings, acceptance-criterion IDs, source citations, specialist artifacts, cross-specialist consistency, terminal `DONE` state, and fail-closed resume actions; `qa-isolate.js` fingerprints the workspace (excluding only the five orchestrator-managed files), blocks escaping symlinks, omits `.git` and credential files from the disposable copy, runs commands with an allowlisted environment (resolving Windows `.cmd` shims such as `npm` through the shell), redacts secret values in logs, and preserves logs outside the copy.
+The shipped helpers live in `skills/ship-feature/scripts/`: `workflow-check.js` parses `/ship-feature` invocation modes (`mode`), computes artifact staleness hashes (`hash`), and validates contract revisions, explicit numbered section headings, acceptance-criterion IDs, source citations, specialist artifacts, cross-specialist consistency, routing plans, terminal `DONE` state, and fail-closed resume actions; `context-pack.js` builds role-scoped markdown delegation briefs from the approved task contract without copying section 15 or unrelated documents; `qa-isolate.js` fingerprints the workspace (excluding only the five orchestrator-managed files), blocks escaping symlinks, omits `.git` and credential files from the disposable copy, runs commands with an allowlisted environment (resolving Windows `.cmd` shims such as `npm` through the shell), redacts secret values in logs, and preserves logs outside the copy.
 
 CI runs the tests on Ubuntu, Windows, and macOS 15 (Intel) with Node 18, 22, and 24, on pushes to `main` and on pull requests.
 

@@ -13,6 +13,19 @@ const VALID_PHASES = new Set([
 const VALID_STATUSES = new Set([
   'NOT_STARTED', 'IN_PROGRESS', 'COMPLETED', 'BLOCKED', 'NOT_APPLICABLE', 'FAILED', 'INTERRUPTED',
 ]);
+const VALID_MODES = new Set(['lean', 'standard', 'full']);
+const MANDATORY_AGENTS = ['pm-architect', 'spec-compliance-reviewer', 'quality-unslop-reviewer', 'qa-engineer'];
+const OPTIONAL_ROUTING_AGENTS = ['researcher', 'ui-ux-designer', 'seo-specialist', 'backend-engineer', 'frontend-engineer'];
+const ROUTING_AGENTS = new Set([...MANDATORY_AGENTS, ...OPTIONAL_ROUTING_AGENTS]);
+const ROUTING_DECISIONS = new Set(['REQUIRED', 'NOT_APPLICABLE']);
+const INVOCATION_USAGE = [
+  'Usage: /ship-feature [--mode lean|standard|full] [feature-prompt] [@path-to-prd.md]',
+  'Default mode: standard. A PRD is optional; a feature prompt and a PRD may be used together.',
+  'Examples:',
+  '  /ship-feature Implement authentication.',
+  '  /ship-feature --mode lean Fix the validation bug.',
+  '  /ship-feature --mode full Implement payments using @docs/prd/payment.md',
+].join('\n');
 const REQUIRED_HEADINGS = {
   'research-report': [
     'Research objective and scope',
@@ -83,7 +96,86 @@ const DATE_TEXT = /\b(?:19|20)\d{2}[-/.]\d{1,2}[-/.]\d{1,2}\b|\b\d{1,2}[-/.]\d{1
 const DATE_DISCLOSURE = /\b(?:undated|no date|date (?:not available|unavailable|unknown)|publication date not|tanggal tidak tersedia|tanpa tanggal)\b/i;
 
 function lf(s) {
-  return String(s || '').replace(/\r\n/g, '\n');
+  return String(s || '').replace(/^\uFEFF/, '').replace(/\r\n/g, '\n');
+}
+
+function stripQuotes(token) {
+  if (token.length >= 2) {
+    const first = token[0];
+    const last = token[token.length - 1];
+    if ((first === '"' && last === '"') || (first === "'" && last === "'")) return token.slice(1, -1);
+  }
+  return token;
+}
+
+function invocationError(error) {
+  return {
+    ok: false,
+    mode: null,
+    modeSource: null,
+    featurePrompt: null,
+    prdPath: null,
+    error,
+    usage: INVOCATION_USAGE,
+  };
+}
+
+function validateModeValue(value) {
+  const mode = String(value || '').toLowerCase();
+  if (!VALID_MODES.has(mode)) {
+    return invocationError(`Invalid --mode "${value || ''}". Use lean, standard, or full.`);
+  }
+  return { ok: true, mode, modeSource: 'explicit' };
+}
+
+// Parse the raw /ship-feature arguments once, deterministically. The mode flag
+// never becomes part of the feature requirement, the PRD stays optional, and a
+// legacy invocation with no flag selects standard mode.
+function parseInvocation(rawArguments) {
+  const raw = Array.isArray(rawArguments) ? rawArguments.join(' ') : String(rawArguments || '');
+  const tokens = raw.match(/"[^"]*"|'[^']*'|\S+/g) || [];
+  let mode = 'standard';
+  let modeSource = 'default';
+  let prdPath = null;
+  const featureTokens = [];
+  let index = tokens[0] === '--' ? 1 : 0;
+
+  for (; index < tokens.length; index += 1) {
+    const token = tokens[index];
+    if (token === '--mode') {
+      if (modeSource === 'explicit') return invocationError('Multiple --mode options; choose one.');
+      const value = tokens[index + 1];
+      if (!value || value === '--' || value.startsWith('--mode')) {
+        return invocationError('Missing value for --mode. Use lean, standard, or full.');
+      }
+      index += 1;
+      const checked = validateModeValue(stripQuotes(value));
+      if (!checked.ok) return checked;
+      mode = checked.mode;
+      modeSource = 'explicit';
+      continue;
+    }
+    if (token.startsWith('--mode=')) {
+      if (modeSource === 'explicit') return invocationError('Multiple --mode options; choose one.');
+      const checked = validateModeValue(stripQuotes(token.slice('--mode='.length)));
+      if (!checked.ok) return checked;
+      mode = checked.mode;
+      modeSource = 'explicit';
+      continue;
+    }
+    if (token.startsWith('--mode')) return invocationError(`Unknown mode option "${token}". Use --mode lean|standard|full.`);
+    const bare = stripQuotes(token);
+    if (bare.startsWith('@') && bare.length > 1) {
+      if (prdPath) return invocationError('Only one PRD path is supported.');
+      prdPath = bare.slice(1);
+      continue;
+    }
+    featureTokens.push(token);
+  }
+
+  const featurePrompt = featureTokens.join(' ').trim();
+  if (!featurePrompt && !prdPath) return invocationError('Missing feature description or PRD path.');
+  return { ok: true, mode, modeSource, featurePrompt, prdPath, usage: INVOCATION_USAGE };
 }
 
 // Compute a deterministic revision token over the contract body (sections 1-14,
@@ -401,10 +493,18 @@ function parseWorkflowState(contractMarkdown) {
   const contractRevision = getField('Contract revision');
   const approvalRaw = getField('Approval');
   const platform = getField('Platform');
+  const modeRaw = getField('Mode');
+  const discovery = getField('Discovery');
+  const reuse = getField('Reuse');
+  const tokenUsage = getField('Token usage');
+  const modeValue = modeRaw ? modeRaw.split(/[\s|]+/)[0].toLowerCase() : 'standard';
+  const modeValid = VALID_MODES.has(modeValue);
+  const mode = modeValid ? modeValue : null;
 
   const agents = [];
   const findings = [];
   const artifacts = {};
+  const routing = { present: false, rows: [] };
   let activeList = null;
 
   function pushAgentRow(rawRow) {
@@ -436,6 +536,36 @@ function parseWorkflowState(contractMarkdown) {
     findings.push({ id, severity: parts[1], owner: parts[2], status: parts[3] });
   }
 
+  function pushRoutingRow(rawRow) {
+    const parts = rawRow.split('|').map((s) => s.trim());
+    if (parts.length < 2) return;
+    const name = parts[0]
+      .replace(/^[-*]\s+/, '')
+      .replace(/^`|`$/g, '')
+      .replace(/^ship-feature:/i, '')
+      .trim();
+    if (!name || /^<agent>$/i.test(name)) return;
+    routing.rows.push({
+      name,
+      decision: parts[1].toUpperCase(),
+      reason: parts.slice(2).join(' | ').trim(),
+    });
+  }
+
+  function pushArtifactRow(rawRow) {
+    const rest = rawRow.replace(/^[-*]\s+/, '').trim();
+    if (!rest || rest.includes('<status>')) return;
+    const segs = rest.split('|').map((s) => s.trim()).filter(Boolean);
+    if (segs.length >= 2 && /^(research-report|ui-ux-spec|seo-spec)$/i.test(segs[0])) {
+      artifacts[segs[0].toLowerCase()] = { status: segs[1].split(/\s+/)[0], detail: segs.slice(1).join(' | ') };
+    } else {
+      for (const seg of segs) {
+        const kv = /^(research-report|ui-ux-spec|seo-spec)\s*[:=]?\s*(.+)$/i.exec(seg);
+        if (kv) artifacts[kv[1].toLowerCase()] = { status: kv[2].split(/\s+/)[0], detail: kv[2] };
+      }
+    }
+  }
+
   for (const rawLine of block.split('\n')) {
     const line = rawLine.trim();
     if (!line || line === '```') { activeList = null; continue; }
@@ -450,20 +580,15 @@ function parseWorkflowState(contractMarkdown) {
       if (m[1] && m[1].includes('|')) pushFindingRow(m[1]);
       continue;
     }
+    if ((m = /^Routing:\s*(.*)$/i.exec(line))) {
+      activeList = 'routing';
+      routing.present = true;
+      if (m[1] && m[1].includes('|')) pushRoutingRow(m[1]);
+      continue;
+    }
     if ((m = /^Artifacts?:\s*(.*)$/i.exec(line))) {
       activeList = 'artifacts';
-      const rest = m[1].trim();
-      if (rest && !rest.includes('<status>')) {
-        const segs = rest.split('|').map((s) => s.trim()).filter(Boolean);
-        if (segs.length >= 2 && /^(research-report|ui-ux-spec|seo-spec)$/i.test(segs[0])) {
-          artifacts[segs[0].toLowerCase()] = { status: segs[1].split(/\s+/)[0], detail: segs.slice(1).join(' | ') };
-        } else {
-          for (const seg of segs) {
-            const kv = /^(research-report|ui-ux-spec|seo-spec)\s*[:=]?\s*(.+)$/i.exec(seg);
-            if (kv) artifacts[kv[1].toLowerCase()] = { status: kv[2].split(/\s+/)[0], detail: kv[2] };
-          }
-        }
-      }
+      if (m[1]) pushArtifactRow(m[1]);
       continue;
     }
     if (/^[A-Z][A-Za-z /]+:\s*/.test(line)) {
@@ -472,6 +597,8 @@ function parseWorkflowState(contractMarkdown) {
     }
     if (activeList === 'agents' && line.includes('|')) pushAgentRow(line);
     else if (activeList === 'findings' && line.includes('|')) pushFindingRow(line);
+    else if (activeList === 'routing' && line.includes('|')) pushRoutingRow(line);
+    else if (activeList === 'artifacts' && (line.includes('|') || /^[-*]/.test(line))) pushArtifactRow(line);
   }
 
   const computedRevision = computeContractRevision(src);
@@ -508,6 +635,12 @@ function parseWorkflowState(contractMarkdown) {
     phase,
     phaseValid: VALID_PHASES.has(phase),
     platform,
+    mode,
+    modeRaw,
+    modeValid,
+    discovery,
+    reuse,
+    tokenUsage,
     recordedRevision,
     computedRevision,
     contractDrifted,
@@ -516,6 +649,7 @@ function parseWorkflowState(contractMarkdown) {
     revisionMismatch,
     agents,
     artifacts,
+    routing,
     findings,
   };
 }
@@ -606,6 +740,91 @@ function readWorkspaceFile(workspaceDir, rel) {
   return fs.existsSync(full) ? fs.readFileSync(full, 'utf8') : null;
 }
 
+function recordedArtifactHash(state, kind) {
+  const row = state.artifacts && state.artifacts[kind];
+  if (!row) return null;
+  const match = /sha256:([a-f0-9]{6,64})/i.exec(row.detail || '');
+  return match ? match[1].toLowerCase() : null;
+}
+
+function routingDecision(state, agentName) {
+  if (!state.routing || !state.routing.present) return null;
+  const row = state.routing.rows.find((r) => r.name === agentName);
+  return row ? row.decision : null;
+}
+
+// Deterministic routing audit. Mandatory agents are always REQUIRED; an agent
+// marked NOT_APPLICABLE must say why; an agent that was spawned despite being
+// NOT_APPLICABLE (or recorded NOT_APPLICABLE while REQUIRED) is a conflict.
+// A contract without a Routing block keeps the legacy rules for compatibility.
+function routingProblems(state, { terminal = false } = {}) {
+  const problems = [];
+  if (!state.routing || !state.routing.present) return problems;
+  const seen = new Set();
+  const agentsByName = new Map(state.agents.map((a) => [a.name, a]));
+  for (const row of state.routing.rows) {
+    if (seen.has(row.name)) {
+      problems.push(`routing lists ${row.name} more than once`);
+      continue;
+    }
+    seen.add(row.name);
+    if (!ROUTING_AGENTS.has(row.name)) {
+      problems.push(`routing names unknown agent "${row.name}"`);
+      continue;
+    }
+    if (!ROUTING_DECISIONS.has(row.decision)) {
+      problems.push(`routing decision for ${row.name} must be REQUIRED or NOT_APPLICABLE, found "${row.decision}"`);
+      continue;
+    }
+    if (MANDATORY_AGENTS.includes(row.name) && row.decision !== 'REQUIRED') {
+      problems.push(`mandatory agent ${row.name} cannot be ${row.decision}`);
+    }
+    if (row.decision === 'NOT_APPLICABLE' && !row.reason) {
+      problems.push(`routing marks ${row.name} NOT_APPLICABLE without a reason`);
+    }
+    const agent = agentsByName.get(row.name);
+    if (agent) {
+      if (row.decision === 'NOT_APPLICABLE' && agent.status !== 'NOT_STARTED' && agent.status !== 'NOT_APPLICABLE') {
+        problems.push(`${row.name} is NOT_APPLICABLE in routing but recorded as ${agent.status}; do not spawn an inapplicable agent`);
+      }
+      if (row.decision === 'REQUIRED' && agent.status === 'NOT_APPLICABLE') {
+        problems.push(`${row.name} is REQUIRED in routing but recorded NOT_APPLICABLE`);
+      }
+    }
+  }
+  for (const name of [...MANDATORY_AGENTS, ...OPTIONAL_ROUTING_AGENTS]) {
+    if (!seen.has(name)) problems.push(`routing plan has no row for ${name}`);
+  }
+  if (terminal) {
+    for (const row of state.routing.rows) {
+      if (row.decision !== 'REQUIRED' || !OPTIONAL_ROUTING_AGENTS.includes(row.name)) continue;
+      const agent = agentsByName.get(row.name);
+      if (!agent) problems.push(`required agent ${row.name} has no recorded run`);
+      else if (agent.status !== 'COMPLETED') problems.push(`required agent ${row.name} is ${agent.status}, not COMPLETED`);
+    }
+  }
+  return problems;
+}
+
+// A recorded artifact hash proves the specialist report the contract cites has
+// not changed since it was accepted. A mismatch makes the artifact stale.
+function staleArtifactProblems(state, workspaceDir) {
+  const problems = [];
+  for (const spec of SPECIALIST_ARTIFACTS) {
+    const row = findAgent(state, spec.agent);
+    if (!row || row.status !== 'COMPLETED') continue;
+    const recorded = recordedArtifactHash(state, spec.kind);
+    if (!recorded) continue;
+    const content = readWorkspaceFile(workspaceDir, spec.file);
+    if (!content) continue;
+    const current = sha256Short(content);
+    if (current !== recorded) {
+      problems.push(`${spec.file} is stale (recorded sha256:${recorded}, current sha256:${current}); rerun ${spec.agent}`);
+    }
+  }
+  return problems;
+}
+
 function openBlockingFindings(findings) {
   return findings.filter(
     (f) => /^(Critical|High)$/i.test(f.severity) && !CLOSED_FINDING_STATUS.test(f.status),
@@ -639,6 +858,11 @@ function validateTerminalState(state, workspaceDir) {
   } else if (!state.approvalValidForCurrentRevision) {
     problems.push('Approval is not valid for the current contract revision');
   }
+  if (state.modeRaw && !state.modeValid) {
+    problems.push(`unknown execution mode "${state.modeRaw}" (expected lean, standard, or full)`);
+  }
+  problems.push(...routingProblems(state, { terminal: true }));
+  problems.push(...staleArtifactProblems(state, workspaceDir));
 
   const lastByName = new Map();
   for (const agent of state.agents) {
@@ -750,6 +974,21 @@ function validatePhaseOneGate(state, workspaceDir) {
       reason: `docs/task-contract.md is invalid: ${contractValidation.errors.slice(0, 4).join('; ')}`,
     };
   }
+  if (state.modeRaw && !state.modeValid) {
+    return {
+      ok: false,
+      action: 'BLOCKED_UNKNOWN_MODE',
+      reason: `unknown execution mode "${state.modeRaw}" (expected lean, standard, or full)`,
+    };
+  }
+  const routingBlockers = routingProblems(state);
+  if (routingBlockers.length > 0) {
+    return {
+      ok: false,
+      action: 'BLOCKED_ROUTING_CONFLICT',
+      reason: routingBlockers.slice(0, 4).join('; '),
+    };
+  }
   if (!state.recordedRevision) {
     return { ok: false, action: 'BLOCKED_CONTRACT_REVISION', reason: 'Workflow State has no valid Contract revision token' };
   }
@@ -811,6 +1050,14 @@ function validatePhaseOneGate(state, workspaceDir) {
       ok: false,
       action: 'BLOCKED_INCONSISTENT_ARTIFACTS',
       reason: `specialist artifacts are inconsistent: ${consistency.contradictions.slice(0, 4).join('; ')}`,
+    };
+  }
+  const stale = staleArtifactProblems(state, workspaceDir);
+  if (stale.length > 0) {
+    return {
+      ok: false,
+      action: 'BLOCKED_STALE_ARTIFACT',
+      reason: stale.slice(0, 4).join('; '),
     };
   }
   return { ok: true };
@@ -875,6 +1122,41 @@ function computeResumeAction(workspaceDir) {
     };
   }
 
+  if (state.modeRaw && !state.modeValid) {
+    return {
+      action: 'BLOCKED_UNKNOWN_MODE',
+      reason: `Execution mode "${state.modeRaw}" is not lean, standard, or full; workflow stops fail-closed`,
+      completedSteps,
+      state,
+    };
+  }
+
+  const routingBlockers = routingProblems(state);
+  if (routingBlockers.length > 0) {
+    return {
+      action: 'BLOCKED_ROUTING_CONFLICT',
+      reason: `Agent routing is inconsistent: ${routingBlockers.slice(0, 4).join('; ')}`,
+      problems: routingBlockers,
+      completedSteps,
+      state,
+    };
+  }
+
+  // After approval, a specialist report that changed under its recorded hash
+  // invalidates the basis of that approval. Phase 1 can safely rerun read-only
+  // specialists; later phases stop and ask.
+  if (['PHASE_2', 'PHASE_3', 'PHASE_4'].includes(state.phase)) {
+    const stale = staleArtifactProblems(state, workspaceDir);
+    if (stale.length > 0) {
+      return {
+        action: 'BLOCKED_STALE_ARTIFACT',
+        reason: `A specialist artifact changed after approval: ${stale.slice(0, 4).join('; ')}; rerun the specialist, update the contract, and require new approval`,
+        completedSteps,
+        state,
+      };
+    }
+  }
+
   // Any approved record that is not bound to the current contract revision is
   // invalid, including an approval line with no revision token.
   if (state.approval.state === 'approved' && !state.approvalValidForCurrentRevision) {
@@ -894,11 +1176,34 @@ function computeResumeAction(workspaceDir) {
     let anySpecialistProduced = false;
     for (const spec of SPECIALIST_ARTIFACTS) {
       const row = findAgent(state, spec.agent);
+      const planned = routingDecision(state, spec.agent);
+      if (planned === 'NOT_APPLICABLE') {
+        if (!row || row.status === 'NOT_STARTED') {
+          return {
+            action: 'RECORD_NOT_APPLICABLE',
+            reason: `Routing marks ${spec.agent} NOT_APPLICABLE; record its row and reason before continuing`,
+            agent: spec.agent,
+            completedSteps,
+            state,
+          };
+        }
+        if (row.status === 'NOT_APPLICABLE') continue;
+      }
       if (row && row.status === 'NOT_APPLICABLE') continue;
       const content = readIf(spec.file);
       if (row && row.status === 'COMPLETED') {
         if (!content) {
           return { action: 'BLOCKED_MISSING_ARTIFACT', reason: `${spec.agent} marked COMPLETED but ${spec.file} is missing`, completedSteps, state };
+        }
+        const recordedHash = recordedArtifactHash(state, spec.kind);
+        if (recordedHash && sha256Short(content) !== recordedHash) {
+          return {
+            action: 'RERUN_STALE_ARTIFACT',
+            reason: `${spec.file} changed since it was recorded; rerun ${spec.agent} and refresh the recorded sha256`,
+            agent: spec.agent,
+            completedSteps,
+            state,
+          };
         }
         const validation = validateArtifact(spec.kind, content);
         if (validation.notApplicable) {
@@ -942,6 +1247,19 @@ function computeResumeAction(workspaceDir) {
     }
     for (const worker of WORKER_AGENTS) {
       const row = findAgent(state, worker);
+      const planned = routingDecision(state, worker);
+      if (planned === 'NOT_APPLICABLE') {
+        if (!row || row.status === 'NOT_STARTED') {
+          return {
+            action: 'RECORD_NOT_APPLICABLE',
+            reason: `Routing marks ${worker} NOT_APPLICABLE; record its row and reason before continuing`,
+            agent: worker,
+            completedSteps,
+            state,
+          };
+        }
+        if (row.status === 'NOT_APPLICABLE') continue;
+      }
       if (row && (row.status === 'IN_PROGRESS' || row.status === 'INTERRUPTED')) {
         return {
           action: 'BLOCKED_ASK_USER_WORKER_RESUME',
@@ -952,11 +1270,13 @@ function computeResumeAction(workspaceDir) {
         };
       }
     }
-    const backend = findAgent(state, 'backend-engineer');
-    const frontend = findAgent(state, 'frontend-engineer');
-    const backendDone = backend && (backend.status === 'COMPLETED' || backend.status === 'NOT_APPLICABLE');
-    const frontendDone = frontend && (frontend.status === 'COMPLETED' || frontend.status === 'NOT_APPLICABLE');
-    if (backendDone && frontendDone) {
+    const workerDone = (worker) => {
+      const row = findAgent(state, worker);
+      const planned = routingDecision(state, worker);
+      if (planned === 'NOT_APPLICABLE') return Boolean(row && row.status === 'NOT_APPLICABLE');
+      return Boolean(row && (row.status === 'COMPLETED' || row.status === 'NOT_APPLICABLE'));
+    };
+    if (workerDone('backend-engineer') && workerDone('frontend-engineer')) {
       return { action: 'ENTER_PHASE_3_REVIEW', reason: 'Phase 2 workers completed', completedSteps, state };
     }
     return { action: 'RUN_PHASE_2_WORKERS', reason: 'Approved contract ready for remaining Phase 2 workers', completedSteps, state };
@@ -1008,10 +1328,27 @@ function main(argv) {
   if (!cmd || cmd === '-h' || cmd === '--help') {
     console.log([
       'Usage: node workflow-check.js <command> <path>',
+      '  mode [--] <raw arguments>        Parse /ship-feature arguments into mode, feature prompt, and PRD JSON',
+      '  hash <file>                      Print sha256:<short> for artifact staleness tracking',
       '  revision <task-contract.md>      Print deterministic revision id of sections 1-14',
       '  validate <kind> <file.md>        Validate research-report | ui-ux-spec | seo-spec | task-contract',
       '  resume <workspaceDir>            Inspect docs/task-contract.md and print next resume action JSON',
+      '',
+      INVOCATION_USAGE,
     ].join('\n'));
+    return 0;
+  }
+  if (cmd === 'mode') {
+    const res = parseInvocation(argv.slice(1));
+    console.log(JSON.stringify(res, null, 2));
+    return res.ok ? 0 : 1;
+  }
+  if (cmd === 'hash') {
+    if (!target || !fs.existsSync(target)) {
+      console.error('Usage: node workflow-check.js hash <file>');
+      return 1;
+    }
+    console.log(`sha256:${sha256Short(fs.readFileSync(target, 'utf8'))}`);
     return 0;
   }
   if (cmd === 'revision') {
@@ -1037,11 +1374,18 @@ function main(argv) {
 module.exports = {
   VALID_PHASES,
   VALID_STATUSES,
+  VALID_MODES,
+  MANDATORY_AGENTS,
+  OPTIONAL_ROUTING_AGENTS,
+  INVOCATION_USAGE,
   REQUIRED_HEADINGS,
+  parseInvocation,
   computeContractRevision,
   extractNumberedHeadings,
   validateArtifact,
   parseWorkflowState,
+  routingProblems,
+  staleArtifactProblems,
   checkSpecialistConsistency,
   computeResumeAction,
 };

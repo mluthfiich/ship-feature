@@ -41,7 +41,7 @@ test('SKILL.md frontmatter and size limits', () => {
   assert.strictEqual(data.name, 'ship-feature');
   assert.ok(data.name.length <= 64);
   assert.ok(data.description && data.description.length <= 1024, 'description present and within 1024 characters');
-  assert.strictEqual(data['argument-hint'], '[feature-prompt] [@path-to-prd.md]');
+  assert.strictEqual(data['argument-hint'], '[--mode lean|standard|full] [feature-prompt] [@path-to-prd.md]');
   assert.ok(src.split('\n').length < 500, 'body under 500 lines');
   assert.ok(Buffer.byteLength(src) < 24000, 'under the 24,000 byte preload limit');
   assert.ok(body.includes('$ARGUMENTS'));
@@ -317,7 +317,30 @@ test('external research safety and search_web fallback are documented across rol
   assert.match(skill, /Cross-specialist consistency/i);
   assert.match(skill, /scripts\/qa-isolate\.js/);
   assert.match(skill, /scripts\/workflow-check\.js/);
+  assert.match(skill, /scripts\/context-pack\.js/);
   assert.match(skill, /inheritMcp: false/);
+});
+
+test('execution modes, routing plan, context packs, and token awareness are wired across skill and references', () => {
+  const skill = text(skillDir, 'SKILL.md');
+  const modes = text(skillDir, 'references', 'execution-modes.md');
+  const pack = text(skillDir, 'references', 'context-pack.md');
+  const roles = text(skillDir, 'references', 'agent-roles.md');
+
+  for (const token of ['--mode lean|standard|full', 'workflow-check.js mode', 'Mode:', 'Routing:', 'Token usage: NOT AVAILABLE FROM RUNTIME', 'sha256:', 'scripts/context-pack.js']) {
+    assert.ok(skill.includes(token), `SKILL.md includes ${token}`);
+  }
+  for (const mode of ['`lean`', '`standard`', '`full`']) {
+    assert.ok(modes.includes(mode), `execution-modes.md documents ${mode}`);
+  }
+  assert.match(modes, /never changes the approval gate/i);
+  assert.match(modes, /Token usage: NOT AVAILABLE FROM RUNTIME/);
+  for (const role of ['`backend`', '`frontend`', '`reviewer`', '`qa`', '`specialist`']) {
+    assert.ok(pack.includes(role), `context-pack.md maps ${role}`);
+  }
+  assert.match(roles, /STATUS/);
+  assert.match(roles, /NEXT_ACTION/);
+  assert.match(roles, /context pack/i);
 });
 
 test('local links in README.md and the skill point at files that exist', () => {
