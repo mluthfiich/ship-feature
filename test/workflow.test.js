@@ -1240,7 +1240,7 @@ test('computeSchedule and CLI schedule enforce states, phase gates (1-5), and ea
   const agreedApiBody = Array.from({ length: 15 }, (_, i) => {
     const n = i + 1;
     if (n === 7) {
-      return '## 7. API contract\nAPI status: AGREED\nInterface: HTTP\nMethod: POST\nRoute: /api/orders\nRequest DTO: CreateOrderRequest\nResponse DTO: OrderResponse\nErrors: 400 VALIDATION_ERROR, 401 UNAUTHORIZED\nUnresolved decisions: none\n';
+      return '## 7. API contract\nAPI status: AGREED\nInterface: HTTP\nMethod: POST\nRoute: /api/orders\nRequest DTO: CreateOrderRequest\nResponse DTO: OrderResponse\nValidation: quantity > 0\nErrors: 400 VALIDATION_ERROR, 401 UNAUTHORIZED\nAuthentication: Bearer token\nUnresolved decisions: none\n';
     }
     return `## ${n}. Section ${n}\nDetails for section ${n}.\n`;
   }).join('\n');
@@ -1572,7 +1572,9 @@ test('explicit Section 12 dependencies govern SEO start, Phase 2 parallelism, cy
     'Route: /api/orders',
     'Request DTO: CreateOrderRequest',
     'Response DTO: OrderResponse',
+    'Validation: quantity > 0',
     'Errors: 400 VALIDATION_ERROR',
+    'Authentication: Bearer token',
     'Unresolved decisions: none',
   ].join('\n');
   const sharedBody = makeBody(
@@ -1639,7 +1641,9 @@ test('P0 active-worker conflicts, ancestor/descendant path overlap, API readines
     'Route: /api/orders',
     'Request DTO: CreateOrderRequest',
     'Response DTO: OrderResponse',
+    'Validation: quantity > 0',
     'Errors: 400 VALIDATION_ERROR, 401 UNAUTHORIZED',
+    'Authentication: Bearer token',
     'Unresolved decisions: none',
   ].join('\n');
 
@@ -1652,7 +1656,7 @@ test('P0 active-worker conflicts, ancestor/descendant path overlap, API readines
   assert.strictEqual(wf.evaluateApiReadiness('API status: UNRESOLVED\nTBD').status, 'UNRESOLVED');
   assert.strictEqual(wf.evaluateApiReadiness('API status: NOT_APPLICABLE\nBackend-only CLI worker.').status, 'NOT_APPLICABLE');
   assert.strictEqual(wf.evaluateApiReadiness('API status: NOT_APPLICABLE').status, 'UNRESOLVED', 'unjustified NOT_APPLICABLE rejected');
-  assert.strictEqual(wf.evaluateApiReadiness('API status: AGREED\nInterface: CLI\nInput: --config path\nOutput: JSON report').status, 'AGREED', 'non-HTTP interface does not require HTTP routes');
+  assert.strictEqual(wf.evaluateApiReadiness('API status: AGREED\nInterface: CLI\nInput: --config path\nOutput: JSON report\nErrors: exit 1 on invalid config').status, 'AGREED', 'non-HTTP interface does not require HTTP routes');
   assert.strictEqual(wf.evaluateApiReadiness('API status: READY\nPOST /api/orders').status, 'UNRESOLVED', 'unknown API status fails closed');
   assert.ok(wf.evaluateApiReadiness('API status: READY\nPOST /api/orders').problems.some((p) => /unknown API status/i.test(p)));
   assert.strictEqual(wf.evaluateApiReadiness(`${COMPLETE_HTTP_API}\nAPI status: PARTIAL`).status, 'UNRESOLVED', 'contradictory API status fails closed');
@@ -1888,7 +1892,9 @@ test('optional per-task status tracking unblocks dependent workers safely and li
     'Route: /api/orders',
     'Request DTO: CreateOrderRequest',
     'Response DTO: OrderResponse',
+    'Validation: quantity > 0',
     'Errors: 400 VALIDATION_ERROR',
+    'Authentication: Bearer token',
     'Unresolved decisions: none',
   ].join('\n');
 
@@ -1954,4 +1960,454 @@ test('optional per-task status tracking unblocks dependent workers safely and li
   assert.strictEqual(sWarn.decision, 'WAIT', 'never relaunches IN_PROGRESS based on elapsed time');
   assert.ok(sWarn.warnings.some((w) => /no valid native execution handle/i.test(w)));
   assert.ok(sWarn.warnings.some((w) => /has been IN_PROGRESS for 58m/i.test(w)));
+});
+
+test('hardened ownership parser handles blank lines, inline lists, fail-closed empty scopes, and legacy fallback', () => {
+  const fullApi = [
+    'API status: AGREED',
+    'Interface: HTTP',
+    'Method: POST',
+    'Route: /api/orders',
+    'Request DTO: CreateOrderRequest',
+    'Response DTO: OrderResponse',
+    'Validation: quantity > 0',
+    'Errors: 400 VALIDATION_ERROR',
+    'Authentication: Bearer token',
+    'Unresolved decisions: none',
+  ].join('\n');
+
+  const makeBody = (sec8, sec9, sec11, sec12) => Array.from({ length: 15 }, (_, i) => {
+    const n = i + 1;
+    if (n === 7) return `## 7. API contract\n${fullApi}\n`;
+    if (n === 8) return `## 8. Backend ownership + allowed paths\n${sec8}\n`;
+    if (n === 9) return `## 9. Frontend ownership + allowed paths\n${sec9}\n`;
+    if (n === 11) return `## 11. Shared files and one owner per file\n${sec11}\n`;
+    if (n === 12) return `## 12. Atomic tasks, dependencies, completion checks\n${sec12}\n`;
+    return `## ${n}. Section ${n}\nDetails for section ${n}.\n`;
+  }).join('\n');
+
+  // 1. Allowed write paths with blank lines + Shared ownership with blank lines + Task graph with blank lines
+  const blankLineBody = makeBody(
+    'Allowed write paths:\n\n- src/backend/\n\n- db/migrations/',
+    'Allowed write paths:\n\n- src/frontend/\n- src/components/',
+    'Shared ownership:\n\n- src/types/order.ts | owner: backend-engineer | readers: frontend-engineer',
+    'Task graph:\n\n- T1 | backend-engineer | deps: none | paths: src/backend/orders.js, src/types/order.ts | ac: AC-1 | check: npm test\n\n- T2 | frontend-engineer | deps: none | paths: src/frontend/Orders.jsx | ac: AC-2 | check: npm run build',
+  );
+  const parsedBlank = wf.parseContractDependencies(blankLineBody);
+  assert.strictEqual(parsedBlank.problems.length, 0, `unexpected problems: ${parsedBlank.problems.join('; ')}`);
+  assert.deepStrictEqual(parsedBlank.ownership.backendExclusive, ['src/backend/', 'db/migrations/']);
+  assert.deepStrictEqual(parsedBlank.ownership.frontendExclusive, ['src/frontend/', 'src/components/']);
+  assert.strictEqual(parsedBlank.ownership.shared.length, 1);
+  assert.strictEqual(parsedBlank.tasks.length, 2);
+
+  // 2. Inline Allowed write paths format
+  const inlineBody = makeBody(
+    'Allowed write paths: src/backend/, db/migrations/',
+    'Allowed write paths: src/frontend/',
+    'None.',
+    'Task graph:\n- T1 | backend-engineer | deps: none | paths: src/backend/orders.js | ac: AC-1 | check: npm test\n- T2 | frontend-engineer | deps: none | paths: src/frontend/Orders.jsx | ac: AC-2 | check: npm run build',
+  );
+  const parsedInline = wf.parseContractDependencies(inlineBody);
+  assert.strictEqual(parsedInline.problems.length, 0, `unexpected inline problems: ${parsedInline.problems.join('; ')}`);
+  assert.deepStrictEqual(parsedInline.ownership.backendExclusive, ['src/backend/', 'db/migrations/']);
+  assert.deepStrictEqual(parsedInline.ownership.frontendExclusive, ['src/frontend/']);
+
+  // 3. Empty Allowed write paths for required Backend fails closed (never fail-open)
+  const emptyBackendBody = makeBody(
+    'Allowed write paths:\n',
+    'Allowed write paths:\n- src/frontend/',
+    'None.',
+    'Task graph:\n- T1 | backend-engineer | deps: none | paths: src/backend/orders.js | ac: AC-1 | check: npm test\n- T2 | frontend-engineer | deps: none | paths: src/frontend/Orders.jsx | ac: AC-2 | check: npm run build',
+  );
+  const revEmptyBe = wf.computeContractRevision(emptyBackendBody);
+  const emptyBeState = wf.parseWorkflowState(makeContract(emptyBackendBody, [
+    'Phase: PHASE_2', 'Mode: standard', `Contract revision: ${revEmptyBe}`, `Approval: approved (${revEmptyBe}, turn 2)`,
+    'Agents:',
+    '- pm-architect | pm-1 | 2026-12-15T10:00:00Z | 2026-12-15T10:01:00Z | COMPLETED | native',
+  ].join('\n')));
+  const sEmptyBe = wf.computeSchedule(emptyBeState);
+  assert.strictEqual(sEmptyBe.decision, 'BLOCKED');
+  assert.ok(sEmptyBe.blockedBy.some((b) => /empty|no allowed write paths/i.test(b)));
+
+  // 4. Empty Allowed write paths for required Frontend fails closed
+  const emptyFrontendBody = makeBody(
+    'Allowed write paths:\n- src/backend/',
+    'Allowed write paths:\n',
+    'None.',
+    'Task graph:\n- T1 | backend-engineer | deps: none | paths: src/backend/orders.js | ac: AC-1 | check: npm test\n- T2 | frontend-engineer | deps: none | paths: src/frontend/Orders.jsx | ac: AC-2 | check: npm run build',
+  );
+  const revEmptyFe = wf.computeContractRevision(emptyFrontendBody);
+  const emptyFeState = wf.parseWorkflowState(makeContract(emptyFrontendBody, [
+    'Phase: PHASE_2', 'Mode: standard', `Contract revision: ${revEmptyFe}`, `Approval: approved (${revEmptyFe}, turn 2)`,
+    'Agents:',
+    '- pm-architect | pm-1 | 2026-12-15T10:00:00Z | 2026-12-15T10:01:00Z | COMPLETED | native',
+  ].join('\n')));
+  const sEmptyFe = wf.computeSchedule(emptyFeState);
+  assert.strictEqual(sEmptyFe.decision, 'BLOCKED');
+  assert.ok(sEmptyFe.blockedBy.some((b) => /empty|no allowed write paths/i.test(b)));
+
+  // 5. Partial canonical ownership (Backend declared, Frontend omitted completely) fails closed when Frontend is active
+  const partialOwnershipBody = makeBody(
+    'Allowed write paths:\n- src/backend/',
+    'Frontend details without allowed paths header.',
+    'None.',
+    'Task graph:\n- T1 | backend-engineer | deps: none | paths: src/backend/orders.js | ac: AC-1 | check: npm test\n- T2 | frontend-engineer | deps: none | paths: src/frontend/Orders.jsx | ac: AC-2 | check: npm run build',
+  );
+  const revPartial = wf.computeContractRevision(partialOwnershipBody);
+  const partialState = wf.parseWorkflowState(makeContract(partialOwnershipBody, [
+    'Phase: PHASE_2', 'Mode: standard', `Contract revision: ${revPartial}`, `Approval: approved (${revPartial}, turn 2)`,
+    'Agents:',
+    '- pm-architect | pm-1 | 2026-12-15T10:00:00Z | 2026-12-15T10:01:00Z | COMPLETED | native',
+  ].join('\n')));
+  assert.strictEqual(wf.computeSchedule(partialState).decision, 'BLOCKED');
+
+  // 6. One worker NOT_APPLICABLE with empty scope is allowed when only the active worker has valid scope
+  const beOnlyBody = makeBody(
+    'Allowed write paths:\n- src/backend/',
+    'Not applicable — backend-only change.',
+    'None.',
+    'Task graph:\n- T1 | backend-engineer | deps: none | paths: src/backend/orders.js | ac: AC-1 | check: npm test',
+  );
+  const revBeOnly = wf.computeContractRevision(beOnlyBody);
+  const beOnlyState = wf.parseWorkflowState(makeContract(beOnlyBody, [
+    'Phase: PHASE_2', 'Mode: lean', `Contract revision: ${revBeOnly}`, `Approval: approved (${revBeOnly}, turn 2)`,
+    'Routing:',
+    '- pm-architect | REQUIRED | owns contract',
+    '- researcher | NOT_APPLICABLE | internal bugfix',
+    '- ui-ux-designer | NOT_APPLICABLE | no UI',
+    '- seo-specialist | NOT_APPLICABLE | no public page',
+    '- backend-engineer | REQUIRED | backend fix',
+    '- frontend-engineer | NOT_APPLICABLE | backend-only change',
+    '- spec-compliance-reviewer | REQUIRED | mandatory',
+    '- quality-unslop-reviewer | REQUIRED | mandatory',
+    '- qa-engineer | REQUIRED | mandatory',
+    'Agents:',
+    '- pm-architect | pm-1 | 2026-12-15T10:00:00Z | 2026-12-15T10:01:00Z | COMPLETED | native',
+    '- frontend-engineer | - | - | - | NOT_APPLICABLE | native',
+  ].join('\n')));
+  const sBeOnly = wf.computeSchedule(beOnlyState);
+  assert.strictEqual(sBeOnly.decision, 'RUN');
+  assert.deepStrictEqual(sBeOnly.agents, ['backend-engineer']);
+
+  // 7. Legacy contract without canonical ownership declarations remains compatible (serial or Task graph validated)
+  const legacyBody = makeBody(
+    'Backend owns src/backend.',
+    'Frontend owns src/frontend.',
+    'None.',
+    'Task graph:\n- T1 | backend-engineer | deps: none | paths: src/backend/a.js | ac: AC-1 | check: npm test\n- T2 | frontend-engineer | deps: none | paths: src/frontend/b.jsx | ac: AC-2 | check: npm test',
+  );
+  const revLegacy = wf.computeContractRevision(legacyBody);
+  const legacyState = wf.parseWorkflowState(makeContract(legacyBody, [
+    'Phase: PHASE_2', 'Mode: standard', `Contract revision: ${revLegacy}`, `Approval: approved (${revLegacy}, turn 2)`,
+    'Agents:',
+    '- pm-architect | pm-1 | 2026-12-15T10:00:00Z | 2026-12-15T10:01:00Z | COMPLETED | native',
+  ].join('\n')));
+  assert.strictEqual(wf.computeSchedule(legacyState).decision, 'RUN');
+});
+
+test('hardened per-task identity validation enforces exact owner match against Task graph in schedule and resume', () => {
+  const fullApi = [
+    'API status: AGREED',
+    'Interface: HTTP',
+    'Method: POST',
+    'Route: /api/orders',
+    'Request DTO: CreateOrderRequest',
+    'Response DTO: OrderResponse',
+    'Validation: quantity > 0',
+    'Errors: 400 VALIDATION_ERROR',
+    'Authentication: Bearer token',
+    'Unresolved decisions: none',
+  ].join('\n');
+
+  const body = Array.from({ length: 15 }, (_, i) => {
+    const n = i + 1;
+    if (n === 7) return `## 7. API contract\n${fullApi}\n`;
+    if (n === 8) return '## 8. Backend ownership + allowed paths\nAllowed write paths:\n- src/api/\n';
+    if (n === 9) return '## 9. Frontend ownership + allowed paths\nAllowed write paths:\n- src/ui/\n';
+    if (n === 12) {
+      return [
+        '## 12. Atomic tasks, dependencies, completion checks',
+        'Task graph:',
+        '- T1 | backend-engineer | deps: none | paths: src/api/orders.js | ac: AC-1 | check: npm test',
+        '- T2 | frontend-engineer | deps: T1 | paths: src/ui/Orders.jsx | ac: AC-2 | check: npm run build',
+        '- T3 | backend-engineer | deps: T1 | paths: src/api/export.js | ac: AC-3 | check: npm test',
+      ].join('\n') + '\n';
+    }
+    return `## ${n}. Section ${n}\nDetails for section ${n}.\n`;
+  }).join('\n');
+  const rev = wf.computeContractRevision(body);
+
+  // 1. Spoofed owner on T1 (frontend-engineer claiming backend-engineer's T1 is COMPLETED) fails closed in schedule AND resume
+  const spoofWs = writeWs({
+    'docs/task-contract.md': makeContract(body, [
+      'Phase: PHASE_2', 'Mode: standard', `Contract revision: ${rev}`, `Approval: approved (${rev}, turn 2)`,
+      'Agents:',
+      '- pm-architect | pm-1 | 2026-12-15T10:00:00Z | 2026-12-15T10:01:00Z | COMPLETED | native',
+      '- backend-engineer | be-1 | 2026-12-15T10:02:00Z | - | IN_PROGRESS | native',
+      'Tasks:',
+      '- T1 | frontend-engineer | COMPLETED | src/api/orders.js',
+    ].join('\n')),
+  });
+  const spoofState = wf.parseWorkflowState(fs.readFileSync(path.join(spoofWs, 'docs/task-contract.md'), 'utf8'));
+  const sSpoof = wf.computeSchedule(spoofState, spoofWs);
+  const rSpoof = wf.computeResumeAction(spoofWs);
+  assert.strictEqual(sSpoof.decision, 'BLOCKED');
+  assert.ok(sSpoof.blockedBy.some((b) => /owner.*does not match|mismatch/i.test(b)));
+  assert.strictEqual(rSpoof.action, 'BLOCKED_DEPENDENCY_ERROR');
+
+  // 2. Unknown Task ID in Tasks: (not declared in Task graph) fails closed
+  const unknownTaskWs = writeWs({
+    'docs/task-contract.md': makeContract(body, [
+      'Phase: PHASE_2', 'Mode: standard', `Contract revision: ${rev}`, `Approval: approved (${rev}, turn 2)`,
+      'Agents:',
+      '- pm-architect | pm-1 | 2026-12-15T10:00:00Z | 2026-12-15T10:01:00Z | COMPLETED | native',
+      'Tasks:',
+      '- T99 | backend-engineer | COMPLETED | src/api/ghost.js',
+    ].join('\n')),
+  });
+  const unknownTaskState = wf.parseWorkflowState(fs.readFileSync(path.join(unknownTaskWs, 'docs/task-contract.md'), 'utf8'));
+  assert.strictEqual(wf.computeSchedule(unknownTaskState, unknownTaskWs).decision, 'BLOCKED');
+  assert.strictEqual(wf.computeResumeAction(unknownTaskWs).action, 'BLOCKED_DEPENDENCY_ERROR');
+
+  // 3. Duplicate Task ID in Tasks: fails closed
+  const dupTaskState = wf.parseWorkflowState(makeContract(body, [
+    'Phase: PHASE_2', 'Mode: standard', `Contract revision: ${rev}`, `Approval: approved (${rev}, turn 2)`,
+    'Agents:',
+    '- pm-architect | pm-1 | 2026-12-15T10:00:00Z | 2026-12-15T10:01:00Z | COMPLETED | native',
+    'Tasks:',
+    '- T1 | backend-engineer | COMPLETED | src/api/orders.js',
+    '- T1 | backend-engineer | IN_PROGRESS | src/api/orders.js',
+  ].join('\n')));
+  assert.strictEqual(wf.computeSchedule(dupTaskState).decision, 'BLOCKED');
+
+  // 4. Empty owner in Tasks: fails closed
+  const emptyOwnerState = wf.parseWorkflowState(makeContract(body, [
+    'Phase: PHASE_2', 'Mode: standard', `Contract revision: ${rev}`, `Approval: approved (${rev}, turn 2)`,
+    'Agents:',
+    '- pm-architect | pm-1 | 2026-12-15T10:00:00Z | 2026-12-15T10:01:00Z | COMPLETED | native',
+    'Tasks:',
+    '- T1 |  | COMPLETED | src/api/orders.js',
+  ].join('\n')));
+  assert.strictEqual(wf.computeSchedule(emptyOwnerState).decision, 'BLOCKED');
+
+  // 5. T1 IN_PROGRESS keeps Frontend waiting (not unblocked)
+  const t1RunningState = wf.parseWorkflowState(makeContract(body, [
+    'Phase: PHASE_2', 'Mode: standard', `Contract revision: ${rev}`, `Approval: approved (${rev}, turn 2)`,
+    'Agents:',
+    '- pm-architect | pm-1 | 2026-12-15T10:00:00Z | 2026-12-15T10:01:00Z | COMPLETED | native',
+    '- backend-engineer | be-1 | 2026-12-15T10:02:00Z | - | IN_PROGRESS | native',
+    'Tasks:',
+    '- T1 | backend-engineer | IN_PROGRESS | src/api/orders.js',
+  ].join('\n')));
+  const sWait = wf.computeSchedule(t1RunningState);
+  assert.strictEqual(sWait.decision, 'WAIT');
+  assert.deepStrictEqual(sWait.waitingFor, ['backend-engineer']);
+
+  // 6. T1 COMPLETED with matching owner unblocks Frontend in BOTH schedule and resume while Backend continues T3
+  const validUnblockWs = writeWs({
+    'docs/task-contract.md': makeContract(body, [
+      'Phase: PHASE_2', 'Mode: standard', `Contract revision: ${rev}`, `Approval: approved (${rev}, turn 2)`,
+      'Agents:',
+      '- pm-architect | pm-1 | 2026-12-15T10:00:00Z | 2026-12-15T10:01:00Z | COMPLETED | native',
+      '- backend-engineer | be-1 | 2026-12-15T10:02:00Z | - | IN_PROGRESS | native',
+      'Tasks:',
+      '- T1 | backend-engineer | COMPLETED | src/api/orders.js',
+      '- T3 | backend-engineer | IN_PROGRESS | src/api/export.js',
+    ].join('\n')),
+  });
+  const validUnblockState = wf.parseWorkflowState(fs.readFileSync(path.join(validUnblockWs, 'docs/task-contract.md'), 'utf8'));
+  const sValid = wf.computeSchedule(validUnblockState, validUnblockWs);
+  const rValid = wf.computeResumeAction(validUnblockWs);
+  assert.strictEqual(sValid.decision, 'RUN');
+  assert.deepStrictEqual(sValid.agents, ['frontend-engineer']);
+  assert.strictEqual(rValid.action, 'RUN_PHASE_2_WORKERS');
+  assert.deepStrictEqual(rValid.agents, ['frontend-engineer']);
+});
+
+test('hardened API readiness rejects status-code shortcuts, validates auth/validation/multi-endpoint, and checks non-HTTP errors', () => {
+  // 1. Bare HTTP status code (-> 200 / -> 201) is NOT accepted as response DTO/schema
+  const statusShortcut = [
+    'API status: AGREED',
+    'Interface: HTTP',
+    'Method: POST',
+    'Route: /api/orders -> 201',
+    'Request DTO: CreateOrderRequest',
+    'Validation: quantity > 0',
+    'Errors: 400 VALIDATION_ERROR',
+    'Authentication: Bearer token',
+    'Unresolved decisions: none',
+  ].join('\n');
+  const resShortcut = wf.evaluateApiReadiness(statusShortcut);
+  assert.strictEqual(resShortcut.status, 'PARTIAL');
+  assert.ok(resShortcut.missing.some((m) => /response DTO\/schema/i.test(m)));
+
+  // 2. Explicit no-body response (204 No Content) IS accepted
+  const noBody204 = [
+    'API status: AGREED',
+    'Interface: HTTP',
+    'Method: DELETE',
+    'Route: /api/orders/:id',
+    'Path parameters: id (uuid)',
+    'Response: none (204 No Content)',
+    'Validation: id must be valid UUID',
+    'Errors: 404 NOT_FOUND',
+    'Authentication: Bearer token',
+    'Unresolved decisions: none',
+  ].join('\n');
+  assert.strictEqual(wf.evaluateApiReadiness(noBody204).status, 'AGREED');
+
+  // 3. GET with Query parameters and explicit Request: none IS accepted
+  const getWithQuery = [
+    'API status: AGREED',
+    'Interface: HTTP',
+    'Method: GET',
+    'Route: /api/orders',
+    'Query parameters: page (number, optional), limit (number, optional)',
+    'Response DTO: OrderListResponse',
+    'Validation: limit <= 100',
+    'Errors: 401 UNAUTHORIZED',
+    'Authentication: Session cookie',
+    'Unresolved decisions: none',
+  ].join('\n');
+  assert.strictEqual(wf.evaluateApiReadiness(getWithQuery).status, 'AGREED');
+
+  // 4. Missing Authentication or Validation downgrades AGREED to PARTIAL
+  const missingAuth = noBody204.replace('Authentication: Bearer token\n', '');
+  const resNoAuth = wf.evaluateApiReadiness(missingAuth);
+  assert.strictEqual(resNoAuth.status, 'PARTIAL');
+  assert.ok(resNoAuth.missing.includes('authentication/authorization'));
+
+  const missingVal = noBody204.replace('Validation: id must be valid UUID\n', '');
+  const resNoVal = wf.evaluateApiReadiness(missingVal);
+  assert.strictEqual(resNoVal.status, 'PARTIAL');
+  assert.ok(resNoVal.missing.includes('validation rules'));
+
+  // 5. Multi-endpoint Section 7: endpoint #1 complete, endpoint #2 missing Response DTO -> PARTIAL
+  const multiEndpoint = [
+    'API status: AGREED',
+    'Interface: HTTP',
+    'Authentication: Bearer token',
+    'Unresolved decisions: none',
+    '',
+    'Method: POST',
+    'Route: /api/orders',
+    'Request DTO: CreateOrderRequest',
+    'Response DTO: OrderResponse',
+    'Validation: quantity > 0',
+    'Errors: 400 VALIDATION_ERROR',
+    '',
+    'Method: GET',
+    'Route: /api/orders/:id -> 200',
+    'Path parameters: id (uuid)',
+    'Validation: id must be UUID',
+    'Errors: 404 NOT_FOUND',
+  ].join('\n');
+  const resMulti = wf.evaluateApiReadiness(multiEndpoint);
+  assert.strictEqual(resMulti.status, 'PARTIAL');
+  assert.ok(resMulti.missing.some((m) => /endpoint #2.*response DTO\/schema/i.test(m)));
+
+  // 6. Non-HTTP interface missing error/failure behavior is downgraded to PARTIAL
+  const cliNoErr = [
+    'API status: AGREED',
+    'Interface: CLI',
+    'Input: --config path',
+    'Output: JSON report',
+    'Unresolved decisions: none',
+  ].join('\n');
+  const resCliNoErr = wf.evaluateApiReadiness(cliNoErr);
+  assert.strictEqual(resCliNoErr.status, 'PARTIAL');
+  assert.ok(resCliNoErr.missing.includes('error/failure behavior'));
+
+  // 7. Complete non-HTTP interface with error behavior passes
+  const cliComplete = `${cliNoErr}\nErrors: exit code 1 on invalid config`;
+  assert.strictEqual(wf.evaluateApiReadiness(cliComplete).status, 'AGREED');
+
+  // 8. Incomplete API contract blocks parallel Phase 2 in both schedule and resume
+  const badApiContractBody = Array.from({ length: 15 }, (_, i) => {
+    const n = i + 1;
+    if (n === 7) return `## 7. API contract\n${statusShortcut}\n`;
+    if (n === 8) return '## 8. Backend ownership + allowed paths\nAllowed write paths:\n- src/api/\n';
+    if (n === 9) return '## 9. Frontend ownership + allowed paths\nAllowed write paths:\n- src/ui/\n';
+    if (n === 12) {
+      return [
+        '## 12. Atomic tasks, dependencies, completion checks',
+        'Task graph:',
+        '- T1 | backend-engineer | deps: none | paths: src/api/orders.js | ac: AC-1 | check: npm test',
+        '- T2 | frontend-engineer | deps: none | paths: src/ui/Orders.jsx | ac: AC-2 | check: npm run build',
+      ].join('\n') + '\n';
+    }
+    return `## ${n}. Section ${n}\nDetails for section ${n}.\n`;
+  }).join('\n');
+  const revBadApi = wf.computeContractRevision(badApiContractBody);
+  const badApiWs = writeWs({
+    'docs/task-contract.md': makeContract(badApiContractBody, [
+      'Phase: PHASE_2', 'Mode: standard', `Contract revision: ${revBadApi}`, `Approval: approved (${revBadApi}, turn 2)`,
+      'Agents:',
+      '- pm-architect | pm-1 | 2026-12-15T10:00:00Z | 2026-12-15T10:01:00Z | COMPLETED | native',
+    ].join('\n')),
+  });
+  const badApiState = wf.parseWorkflowState(fs.readFileSync(path.join(badApiWs, 'docs/task-contract.md'), 'utf8'));
+  const sBadApi = wf.computeSchedule(badApiState, badApiWs);
+  const rBadApi = wf.computeResumeAction(badApiWs);
+  assert.strictEqual(sBadApi.parallelEligible, false);
+  assert.deepStrictEqual(sBadApi.agents, ['backend-engineer']);
+  assert.strictEqual(rBadApi.action, 'RUN_PHASE_2_WORKERS');
+  assert.deepStrictEqual(rBadApi.agents, ['backend-engineer']);
+});
+
+test('parser handles real-world native LLM Markdown formatting (bullet+bold fields and backtick-wrapped task rows)', () => {
+  const nativeStyledBody = Array.from({ length: 15 }, (_, i) => {
+    const n = i + 1;
+    if (n === 7) {
+      return [
+        '## 7. API contract',
+        '- **API status**: AGREED',
+        '- **Interface**: HTTP',
+        '- **Method**: `POST`',
+        '- **Route**: `/api/orders`',
+        '- **Authentication**: Bearer token',
+        '- **Request DTO**: `CreateOrderRequest`',
+        '- **Response DTO**: `OrderResponse`',
+        '- **Validation**: quantity > 0',
+        '- **Errors**: 400 `VALIDATION_ERROR`',
+        '- **Unresolved decisions**: none',
+      ].join('\n') + '\n';
+    }
+    if (n === 8) {
+      return [
+        '## 8. Backend ownership + allowed paths',
+        '- **Owner**: `backend-engineer`',
+        '- **Allowed write paths**:',
+        '  - `src/orders/`',
+        '  - `test/orders.test.js`',
+        '- **Responsibilities**: Implement validation fix.',
+      ].join('\n') + '\n';
+    }
+    if (n === 9) {
+      return [
+        '## 9. Frontend ownership + allowed paths',
+        '- **Owner**: `NOT_APPLICABLE`',
+        '- **Allowed write paths**: none',
+      ].join('\n') + '\n';
+    }
+    if (n === 11) return '## 11. Shared files + one owner per file\nNone.\n';
+    if (n === 12) {
+      return [
+        '## 12. Atomic tasks, dependencies, completion checks',
+        'Task graph:',
+        '- `T1 | backend-engineer | deps: none | paths: src/orders/createOrder.js, test/orders.test.js | ac: AC-1 | check: npm test`',
+      ].join('\n') + '\n';
+    }
+    return `## ${n}. Section ${n}\nDetails for section ${n}.\n`;
+  }).join('\n');
+
+  const parsed = wf.parseContractDependencies(nativeStyledBody);
+  assert.strictEqual(parsed.apiReadiness, 'AGREED');
+  assert.strictEqual(parsed.apiComplete, true);
+  assert.deepStrictEqual(parsed.apiMissing, []);
+  assert.strictEqual(parsed.ownership.hasCanonicalOwnership, true);
+  assert.deepStrictEqual(parsed.ownership.backendExclusive, ['src/orders/', 'test/orders.test.js']);
+  assert.strictEqual(parsed.tasks.length, 1);
+  assert.strictEqual(parsed.tasks[0].check, 'npm test');
+  assert.deepStrictEqual(parsed.problems, []);
 });
