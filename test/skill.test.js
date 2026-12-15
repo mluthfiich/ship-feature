@@ -338,6 +338,12 @@ test('execution modes, routing plan, context packs, and token awareness are wire
   for (const role of ['`backend`', '`frontend`', '`reviewer`', '`qa`', '`specialist`']) {
     assert.ok(pack.includes(role), `context-pack.md maps ${role}`);
   }
+  assert.match(skill, /just-in-time/i, 'SKILL.md uses just-in-time reference loading');
+  assert.match(skill, /PM Discovery Brief/i, 'SKILL.md defines PM Discovery Brief');
+  assert.match(skill, /Never pass raw `\$ARGUMENTS`/i, 'SKILL.md forbids passing raw $ARGUMENTS after parsing');
+  assert.match(skill, /BLOCKED_MISSING_ARTIFACT_HASH/, 'SKILL.md documents missing artifact hash blocker');
+  assert.match(pack, /PM Discovery Brief/i, 'context-pack.md documents PM Discovery Brief boundary');
+  assert.doesNotMatch(pack, /always includes contract section 13/i, 'context-pack.md accurately reflects specialist sections 1-5');
   assert.match(roles, /STATUS/);
   assert.match(roles, /NEXT_ACTION/);
   assert.match(roles, /context pack/i);

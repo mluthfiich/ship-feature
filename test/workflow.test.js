@@ -819,3 +819,172 @@ test('artifact sha256 staleness triggers RERUN_STALE_ARTIFACT in Phase 1 and BLO
   });
   assert.strictEqual(wf.computeResumeAction(p2StaleDir).action, 'BLOCKED_STALE_ARTIFACT');
 });
+
+test('parseInvocation handles quoted feature prompts, spaces in PRD paths, and CLI argv arrays', () => {
+  const quoted = wf.parseInvocation('--mode lean "Fix backend validation" @"docs/my prd/auth spec.md"');
+  assert.strictEqual(quoted.ok, true);
+  assert.strictEqual(quoted.mode, 'lean');
+  assert.strictEqual(quoted.featurePrompt, 'Fix backend validation');
+  assert.strictEqual(quoted.prdPath, 'docs/my prd/auth spec.md');
+
+  const quotedAt = wf.parseInvocation('--mode=full "@docs/my prd/payment spec.md" "Add checkout"');
+  assert.strictEqual(quotedAt.ok, true);
+  assert.strictEqual(quotedAt.mode, 'full');
+  assert.strictEqual(quotedAt.featurePrompt, 'Add checkout');
+  assert.strictEqual(quotedAt.prdPath, 'docs/my prd/payment spec.md');
+
+  const cliSpaces = spawnSync(
+    process.execPath,
+    [WF_SCRIPT, 'mode', '--', '--mode', 'standard', 'Implement profile page', '@docs/my prd/profile spec.md'],
+    { encoding: 'utf8' },
+  );
+  assert.strictEqual(cliSpaces.status, 0);
+  const parsed = JSON.parse(cliSpaces.stdout);
+  assert.strictEqual(parsed.ok, true);
+  assert.strictEqual(parsed.mode, 'standard');
+  assert.strictEqual(parsed.featurePrompt, 'Implement profile page');
+  assert.strictEqual(parsed.prdPath, 'docs/my prd/profile spec.md');
+});
+
+test('artifact integrity fails closed on missing files, missing/malformed hashes, duplicates, and unknown entries across phases', () => {
+  const body = numberedDoc(15, 'See docs/research-report.md.\n');
+  const rev = wf.computeContractRevision(body);
+  const research = numberedDoc(12, RESEARCH_SOURCE);
+  const validHash = `sha256:${wf.validateArtifact('research-report', research).sha256}`;
+
+  // 1. Missing artifact in Phase 2 fails closed with BLOCKED_MISSING_ARTIFACT
+  const p2Missing = writeWs({
+    'docs/task-contract.md': makeContract(body, [
+      'Phase: PHASE_2',
+      'Mode: standard',
+      `Contract revision: ${rev}`,
+      `Approval: approved (${rev}, turn 2)`,
+      'Agents:',
+      '- pm-architect | p1 | t0 | t1 | COMPLETED | native',
+      '- researcher | r1 | t1 | t2 | COMPLETED | native',
+      '- ui-ux-designer | - | - | - | NOT_APPLICABLE | native',
+      '- seo-specialist | - | - | - | NOT_APPLICABLE | native',
+      'Artifacts:',
+      `- research-report | COMPLETED | ${validHash}`,
+    ].join('\n')),
+  });
+  assert.strictEqual(wf.computeResumeAction(p2Missing).action, 'BLOCKED_MISSING_ARTIFACT');
+
+  // 2. Completed artifact without hash on modern contract -> BLOCKED_MISSING_ARTIFACT_HASH in Phase 1 and Phase 2
+  const p1NoHash = writeWs({
+    'docs/task-contract.md': makeContract(body, [
+      'Phase: PHASE_1',
+      'Mode: standard',
+      `Contract revision: ${rev}`,
+      'Approval: pending',
+      'Agents:',
+      '- pm-architect | p1 | t0 | t1 | COMPLETED | native',
+      '- researcher | r1 | t1 | t2 | COMPLETED | native',
+      'Artifacts:',
+      '- research-report | COMPLETED',
+    ].join('\n')),
+    'docs/research-report.md': research,
+  });
+  assert.strictEqual(wf.computeResumeAction(p1NoHash).action, 'BLOCKED_MISSING_ARTIFACT_HASH');
+
+  const p2NoHash = writeWs({
+    'docs/task-contract.md': makeContract(body, [
+      'Phase: PHASE_2',
+      'Mode: standard',
+      `Contract revision: ${rev}`,
+      `Approval: approved (${rev}, turn 2)`,
+      'Agents:',
+      '- pm-architect | p1 | t0 | t1 | COMPLETED | native',
+      '- researcher | r1 | t1 | t2 | COMPLETED | native',
+      'Artifacts:',
+      '- research-report | COMPLETED',
+    ].join('\n')),
+    'docs/research-report.md': research,
+  });
+  assert.strictEqual(wf.computeResumeAction(p2NoHash).action, 'BLOCKED_MISSING_ARTIFACT_HASH');
+
+  // 3. Malformed hash -> BLOCKED_INVALID_ARTIFACT
+  const badHash = writeWs({
+    'docs/task-contract.md': makeContract(body, [
+      'Phase: PHASE_1',
+      'Mode: standard',
+      `Contract revision: ${rev}`,
+      'Approval: pending',
+      'Agents:',
+      '- pm-architect | p1 | t0 | t1 | COMPLETED | native',
+      '- researcher | r1 | t1 | t2 | COMPLETED | native',
+      'Artifacts:',
+      '- research-report | COMPLETED | sha256:not-hex',
+    ].join('\n')),
+    'docs/research-report.md': research,
+  });
+  assert.strictEqual(wf.computeResumeAction(badHash).action, 'BLOCKED_INVALID_ARTIFACT');
+
+  // 4. Duplicate artifact entries -> BLOCKED_INVALID_ARTIFACT (never silently overwrite)
+  const dupArt = writeWs({
+    'docs/task-contract.md': makeContract(body, [
+      'Phase: PHASE_1',
+      'Mode: standard',
+      `Contract revision: ${rev}`,
+      'Approval: pending',
+      'Agents:',
+      '- pm-architect | p1 | t0 | t1 | COMPLETED | native',
+      '- researcher | r1 | t1 | t2 | COMPLETED | native',
+      'Artifacts:',
+      `- research-report | COMPLETED | ${validHash}`,
+      `- research-report | COMPLETED | ${validHash}`,
+    ].join('\n')),
+    'docs/research-report.md': research,
+  });
+  const dupRes = wf.computeResumeAction(dupArt);
+  assert.strictEqual(dupRes.action, 'BLOCKED_INVALID_ARTIFACT');
+  assert.match(dupRes.reason, /duplicate artifact row/i);
+
+  // 5. Unknown artifact name -> BLOCKED_INVALID_ARTIFACT
+  const unknownArt = writeWs({
+    'docs/task-contract.md': makeContract(body, [
+      'Phase: PHASE_1',
+      'Mode: standard',
+      `Contract revision: ${rev}`,
+      'Approval: pending',
+      'Agents: pm-architect | p1 | t0 | t1 | COMPLETED | native',
+      'Artifacts: mystery-doc | COMPLETED | sha256:abcdef123456',
+    ].join('\n')),
+  });
+  assert.strictEqual(wf.computeResumeAction(unknownArt).action, 'BLOCKED_INVALID_ARTIFACT');
+
+  // 6. Unknown artifact status -> BLOCKED_INVALID_ARTIFACT
+  const unknownStatus = writeWs({
+    'docs/task-contract.md': makeContract(body, [
+      'Phase: PHASE_1',
+      'Mode: standard',
+      `Contract revision: ${rev}`,
+      'Approval: pending',
+      'Agents: pm-architect | p1 | t0 | t1 | COMPLETED | native',
+      `Artifacts: research-report | MAYBE_DONE | ${validHash}`,
+    ].join('\n')),
+  });
+  assert.strictEqual(wf.computeResumeAction(unknownStatus).action, 'BLOCKED_INVALID_ARTIFACT');
+
+  // 7. Valid artifact with matching hash is eligible for reuse (advances to gate)
+  const validReuse = writeWs({
+    'docs/task-contract.md': makeContract(body, [
+      'Phase: PHASE_1',
+      'Mode: standard',
+      `Contract revision: ${rev}`,
+      'Approval: pending',
+      'Agents:',
+      '- pm-architect | p1 | t0 | t1 | COMPLETED | native',
+      '- researcher | r1 | t1 | t2 | COMPLETED | native',
+      '- ui-ux-designer | - | - | - | NOT_APPLICABLE | native',
+      '- seo-specialist | - | - | - | NOT_APPLICABLE | native',
+      '- pm-architect-pass-2 | p2 | t2 | t3 | COMPLETED | native',
+      'Artifacts:',
+      `- research-report | COMPLETED | ${validHash}`,
+      '- ui-ux-spec | NOT_APPLICABLE | backend only',
+      '- seo-spec | NOT_APPLICABLE | backend only',
+    ].join('\n')),
+    'docs/research-report.md': research,
+  });
+  assert.strictEqual(wf.computeResumeAction(validReuse).action, 'ENTER_APPROVAL_GATE');
+});

@@ -23,8 +23,9 @@ const USAGE = [
   '  --paths <a,b>         Allowed paths for this task (repeatable)',
   '  --refs <a,b>          Reference documents to name, not copy (repeatable)',
   '  --ac <AC-1,AC-2>      Focus acceptance criteria; must exist in the contract',
-  'Prints a markdown context pack to stdout. Section 13 is always included, so',
-  'acceptance criteria stay traceable; sections outside the role map are excluded.',
+  'Prints a markdown context pack to stdout. Workers, reviewers, and QA include',
+  'sections 10 and 13 for AC traceability; specialist packs include sections 1-5.',
+  'Section 15 and sections outside the role map are excluded.',
 ].join('\n');
 
 function lf(value) {

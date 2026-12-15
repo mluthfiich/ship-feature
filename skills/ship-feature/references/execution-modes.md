@@ -4,7 +4,7 @@
 
 ## Parsing and recording
 
-- Parse `$ARGUMENTS` with `node scripts/workflow-check.js mode <arguments>` before anything else. That parser removes the mode flag, accepts one `@path-to-prd.md`, rejects duplicate or invalid modes, defaults to `standard`, and prints usage on error. On an error, show the usage and stop; do not guess a mode.
+- Parse `$ARGUMENTS` once with `node scripts/workflow-check.js mode -- <arguments>` before anything else. That parser returns structured `mode`, `modeSource`, `featurePrompt`, and `prdPath`, removes the mode flag, accepts one `@path-to-prd.md` (including quoted paths with spaces), rejects duplicate or invalid modes, defaults to `standard`, and prints usage on error. On an error, show the usage and stop; do not guess a mode. Never pass raw `$ARGUMENTS` to any agent after parsing.
 - Accept `--mode lean|standard|full` before the prompt as well as `--mode=lean`. The mode flag never becomes part of the feature prompt.
 - Record `Mode: <mode>` in Workflow State before Phase 1 starts. A mode change is a workflow change: record it with the reason and tell the user. Do not silently lower the mode after approval; re-open the gate if routing or verification depth would shrink.
 - The mode does not alter the contract revision. Material changes to sections 1 to 14 invalidate approval exactly as they do in every mode.
@@ -27,4 +27,6 @@
 - Every non-trivial claim needs evidence: a file and line, a command with real output, or a validated artifact. Missing checks are `NOT RUN`.
 - The mode never justifies skipping a security fix, an acceptance criterion, an independent review, or the human approval gate.
 - Lean means narrower scope, not weaker proof. If a lean run discovers material risk, raise the depth, tell the user, and record why.
-- Token awareness is honesty, not estimation: record `Token usage: NOT AVAILABLE FROM RUNTIME` unless the runtime supplies real counts. Never invent token savings or benchmark claims.
+- Full mode deepens discovery, risk/compatibility analysis, review, and regression/edge-case verification; it does **not** automatically trigger an unrelated whole-repository audit unless the user or PRD explicitly asks for one.
+- Legacy compatibility: historical contracts that have no `Mode:`, `Routing:`, or `Artifacts:` block default to `standard` mode and keep legacy applicability rules while still failing closed on missing files, invalid formats, and revision drift. Any contract with `Mode:`, `Routing:`, or `Artifacts:` requires valid `sha256:<short>` hashes on every `COMPLETED` specialist artifact.
+- Token awareness is honesty, not estimation: record mode, agents run vs `NOT_APPLICABLE`, context-pack roles/sections, reused artifacts and hashes, discovery scope, whether a full-repo scan was needed, and `Token usage: NOT AVAILABLE FROM RUNTIME` unless the runtime supplies real counts. Never invent token savings or benchmark claims.

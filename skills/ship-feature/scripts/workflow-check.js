@@ -128,19 +128,30 @@ function validateModeValue(value) {
   return { ok: true, mode, modeSource: 'explicit' };
 }
 
+function tokenizeInvocation(raw) {
+  return String(raw || '').match(/(?:@|--mode=)(?:"[^"]*"|'[^']*')|"[^"]*"|'[^']*'|\S+/g) || [];
+}
+
 // Parse the raw /ship-feature arguments once, deterministically. The mode flag
 // never becomes part of the feature requirement, the PRD stays optional, and a
 // legacy invocation with no flag selects standard mode.
 function parseInvocation(rawArguments) {
-  const raw = Array.isArray(rawArguments) ? rawArguments.join(' ') : String(rawArguments || '');
-  const tokens = raw.match(/"[^"]*"|'[^']*'|\S+/g) || [];
+  let tokens;
+  if (Array.isArray(rawArguments)) {
+    const cleaned = rawArguments[0] === '--' ? rawArguments.slice(1) : rawArguments.slice();
+    tokens = cleaned.length === 1 && /\s/.test(cleaned[0]) && /(?:^|\s)(?:--mode\b|@)/.test(cleaned[0])
+      ? tokenizeInvocation(cleaned[0])
+      : cleaned;
+  } else {
+    tokens = tokenizeInvocation(rawArguments);
+    if (tokens[0] === '--') tokens = tokens.slice(1);
+  }
   let mode = 'standard';
   let modeSource = 'default';
   let prdPath = null;
   const featureTokens = [];
-  let index = tokens[0] === '--' ? 1 : 0;
 
-  for (; index < tokens.length; index += 1) {
+  for (let index = 0; index < tokens.length; index += 1) {
     const token = tokens[index];
     if (token === '--mode') {
       if (modeSource === 'explicit') return invocationError('Multiple --mode options; choose one.');
@@ -166,11 +177,13 @@ function parseInvocation(rawArguments) {
     if (token.startsWith('--mode')) return invocationError(`Unknown mode option "${token}". Use --mode lean|standard|full.`);
     const bare = stripQuotes(token);
     if (bare.startsWith('@') && bare.length > 1) {
+      const candidate = stripQuotes(bare.slice(1)).trim();
+      if (!candidate) return invocationError('Missing PRD path after "@".');
       if (prdPath) return invocationError('Only one PRD path is supported.');
-      prdPath = bare.slice(1);
+      prdPath = candidate;
       continue;
     }
-    featureTokens.push(token);
+    featureTokens.push(stripQuotes(token));
   }
 
   const featurePrompt = featureTokens.join(' ').trim();
@@ -504,6 +517,8 @@ function parseWorkflowState(contractMarkdown) {
   const agents = [];
   const findings = [];
   const artifacts = {};
+  const artifactProblems = [];
+  let artifactsPresent = false;
   const routing = { present: false, rows: [] };
   let activeList = null;
 
@@ -552,17 +567,51 @@ function parseWorkflowState(contractMarkdown) {
     });
   }
 
+  const VALID_ARTIFACT_KINDS = new Set(['research-report', 'ui-ux-spec', 'seo-spec']);
+
+  function recordArtifact(kind, status, detail) {
+    if (Object.prototype.hasOwnProperty.call(artifacts, kind)) {
+      artifactProblems.push(`duplicate artifact row for ${kind}`);
+      return;
+    }
+    if (!VALID_STATUSES.has(status)) {
+      artifactProblems.push(`artifact ${kind} has unknown status "${status}"`);
+    }
+    const shaToken = /\bsha256:([^\s|,;)]*)/i.exec(detail || '');
+    if (shaToken && !/^[a-f0-9]{6,64}$/i.test(shaToken[1])) {
+      artifactProblems.push(`artifact ${kind} has malformed sha256 hash "${shaToken[0]}"`);
+    }
+    artifacts[kind] = { status, detail };
+  }
+
   function pushArtifactRow(rawRow) {
     const rest = rawRow.replace(/^[-*]\s+/, '').trim();
     if (!rest || rest.includes('<status>')) return;
     const segs = rest.split('|').map((s) => s.trim()).filter(Boolean);
-    if (segs.length >= 2 && /^(research-report|ui-ux-spec|seo-spec)$/i.test(segs[0])) {
-      artifacts[segs[0].toLowerCase()] = { status: segs[1].split(/\s+/)[0], detail: segs.slice(1).join(' | ') };
-    } else {
+    if (segs.length >= 2) {
+      const first = segs[0].replace(/^`|`$/g, '').toLowerCase();
+      if (VALID_ARTIFACT_KINDS.has(first)) {
+        recordArtifact(first, segs[1].split(/\s+/)[0], segs.slice(1).join(' | '));
+        return;
+      }
+      let matchedAny = false;
       for (const seg of segs) {
         const kv = /^(research-report|ui-ux-spec|seo-spec)\s*[:=]?\s*(.+)$/i.exec(seg);
-        if (kv) artifacts[kv[1].toLowerCase()] = { status: kv[2].split(/\s+/)[0], detail: kv[2] };
+        if (kv) {
+          matchedAny = true;
+          recordArtifact(kv[1].toLowerCase(), kv[2].split(/\s+/)[0], kv[2]);
+        }
       }
+      if (!matchedAny) {
+        artifactProblems.push(`unknown artifact "${segs[0]}"`);
+      }
+      return;
+    }
+    const kv = /^(research-report|ui-ux-spec|seo-spec)\s*[:=]\s*(.+)$/i.exec(rest);
+    if (kv) {
+      recordArtifact(kv[1].toLowerCase(), kv[2].split(/\s+/)[0], kv[2]);
+    } else {
+      artifactProblems.push(`malformed artifact row "${rest}"`);
     }
   }
 
@@ -588,6 +637,7 @@ function parseWorkflowState(contractMarkdown) {
     }
     if ((m = /^Artifacts?:\s*(.*)$/i.exec(line))) {
       activeList = 'artifacts';
+      artifactsPresent = true;
       if (m[1]) pushArtifactRow(m[1]);
       continue;
     }
@@ -649,6 +699,8 @@ function parseWorkflowState(contractMarkdown) {
     revisionMismatch,
     agents,
     artifacts,
+    artifactsPresent,
+    artifactProblems,
     routing,
     findings,
   };
@@ -806,23 +858,78 @@ function routingProblems(state, { terminal = false } = {}) {
   return problems;
 }
 
-// A recorded artifact hash proves the specialist report the contract cites has
-// not changed since it was accepted. A mismatch makes the artifact stale.
-function staleArtifactProblems(state, workspaceDir) {
-  const problems = [];
+function hashRequiredForState(state, kind) {
+  return Boolean(
+    state.modeRaw
+    || (state.routing && state.routing.present)
+    || state.artifactsPresent
+    || (state.artifacts && state.artifacts[kind]),
+  );
+}
+
+// Structured artifact integrity check for every COMPLETED specialist artifact.
+// Never silently skips missing files or missing/malformed hashes on modern contracts.
+function inspectSpecialistArtifacts(state, workspaceDir, { validateContent = false } = {}) {
+  const issues = [];
+  for (const problem of state.artifactProblems || []) {
+    issues.push({ action: 'BLOCKED_INVALID_ARTIFACT', message: problem, agent: null });
+  }
   for (const spec of SPECIALIST_ARTIFACTS) {
     const row = findAgent(state, spec.agent);
     if (!row || row.status !== 'COMPLETED') continue;
-    const recorded = recordedArtifactHash(state, spec.kind);
-    if (!recorded) continue;
     const content = readWorkspaceFile(workspaceDir, spec.file);
-    if (!content) continue;
-    const current = sha256Short(content);
-    if (current !== recorded) {
-      problems.push(`${spec.file} is stale (recorded sha256:${recorded}, current sha256:${current}); rerun ${spec.agent}`);
+    if (!content) {
+      issues.push({
+        action: 'BLOCKED_MISSING_ARTIFACT',
+        message: `${spec.file} is missing though ${spec.agent} is COMPLETED`,
+        agent: spec.agent,
+      });
+      continue;
+    }
+    const recorded = recordedArtifactHash(state, spec.kind);
+    if (!recorded) {
+      if (hashRequiredForState(state, spec.kind)) {
+        issues.push({
+          action: 'BLOCKED_MISSING_ARTIFACT_HASH',
+          message: `${spec.file} is COMPLETED without a valid recorded sha256 hash`,
+          agent: spec.agent,
+        });
+      }
+    } else {
+      const current = sha256Short(content);
+      if (current !== recorded) {
+        issues.push({
+          action: 'BLOCKED_STALE_ARTIFACT',
+          message: `${spec.file} is stale (recorded sha256:${recorded}, current sha256:${current}); rerun ${spec.agent}`,
+          agent: spec.agent,
+        });
+      }
+    }
+    if (validateContent) {
+      const validation = validateArtifact(spec.kind, content);
+      if (validation.notApplicable) {
+        issues.push({
+          action: 'BLOCKED_INVALID_ARTIFACT',
+          message: `${spec.file} says NOT_APPLICABLE though ${spec.agent} is COMPLETED`,
+          agent: spec.agent,
+        });
+      } else if (!validation.ok) {
+        issues.push({
+          action: 'BLOCKED_INVALID_ARTIFACT',
+          message: `${spec.file} is invalid: ${validation.errors.slice(0, 3).join('; ')}`,
+          agent: spec.agent,
+        });
+      }
     }
   }
-  return problems;
+  return issues;
+}
+
+// A recorded artifact hash proves the specialist report the contract cites has
+// not changed since it was accepted. Missing files, missing hashes on modern
+// contracts, malformed/duplicate artifact rows, and hash mismatches all fail closed.
+function staleArtifactProblems(state, workspaceDir) {
+  return inspectSpecialistArtifacts(state, workspaceDir).map((issue) => issue.message);
 }
 
 function openBlockingFindings(findings) {
@@ -1052,12 +1159,13 @@ function validatePhaseOneGate(state, workspaceDir) {
       reason: `specialist artifacts are inconsistent: ${consistency.contradictions.slice(0, 4).join('; ')}`,
     };
   }
-  const stale = staleArtifactProblems(state, workspaceDir);
-  if (stale.length > 0) {
+  const integrityIssues = inspectSpecialistArtifacts(state, workspaceDir);
+  if (integrityIssues.length > 0) {
+    const first = integrityIssues[0];
     return {
       ok: false,
-      action: 'BLOCKED_STALE_ARTIFACT',
-      reason: stale.slice(0, 4).join('; '),
+      action: first.action,
+      reason: integrityIssues.map((i) => i.message).slice(0, 4).join('; '),
     };
   }
   return { ok: true };
@@ -1142,15 +1250,27 @@ function computeResumeAction(workspaceDir) {
     };
   }
 
-  // After approval, a specialist report that changed under its recorded hash
+  if (state.artifactProblems && state.artifactProblems.length > 0) {
+    return {
+      action: 'BLOCKED_INVALID_ARTIFACT',
+      reason: `Workflow State Artifacts block is invalid: ${state.artifactProblems.slice(0, 4).join('; ')}`,
+      problems: state.artifactProblems,
+      completedSteps,
+      state,
+    };
+  }
+
+  // After approval, a missing, unhashed, invalid, or changed specialist report
   // invalidates the basis of that approval. Phase 1 can safely rerun read-only
   // specialists; later phases stop and ask.
   if (['PHASE_2', 'PHASE_3', 'PHASE_4'].includes(state.phase)) {
-    const stale = staleArtifactProblems(state, workspaceDir);
-    if (stale.length > 0) {
+    const issues = inspectSpecialistArtifacts(state, workspaceDir, { validateContent: true });
+    if (issues.length > 0) {
+      const first = issues[0];
       return {
-        action: 'BLOCKED_STALE_ARTIFACT',
-        reason: `A specialist artifact changed after approval: ${stale.slice(0, 4).join('; ')}; rerun the specialist, update the contract, and require new approval`,
+        action: first.action,
+        reason: `Specialist artifact integrity failed after approval: ${issues.map((i) => i.message).slice(0, 4).join('; ')}`,
+        agent: first.agent || undefined,
         completedSteps,
         state,
       };
@@ -1196,6 +1316,15 @@ function computeResumeAction(workspaceDir) {
           return { action: 'BLOCKED_MISSING_ARTIFACT', reason: `${spec.agent} marked COMPLETED but ${spec.file} is missing`, completedSteps, state };
         }
         const recordedHash = recordedArtifactHash(state, spec.kind);
+        if (!recordedHash && hashRequiredForState(state, spec.kind)) {
+          return {
+            action: 'BLOCKED_MISSING_ARTIFACT_HASH',
+            reason: `${spec.agent} is COMPLETED but ${spec.file} has no recorded sha256 hash`,
+            agent: spec.agent,
+            completedSteps,
+            state,
+          };
+        }
         if (recordedHash && sha256Short(content) !== recordedHash) {
           return {
             action: 'RERUN_STALE_ARTIFACT',

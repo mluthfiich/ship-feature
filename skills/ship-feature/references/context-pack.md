@@ -2,9 +2,30 @@
 
 A context pack is the smallest complete delegation brief. It replaces "read the whole repository and the whole PRD" with only the contract sections, paths, and acceptance criteria a role needs. It reduces context cost without weakening evidence.
 
-## Build it
+## PM Discovery Brief (Phase 1A)
 
-Use `scripts/context-pack.js` after the contract revision is recorded and before spawning a worker, reviewer, or QA:
+Phase 1A runs before a 15-section task contract exists, so it does **not** use `scripts/context-pack.js`. Instead, the orchestrator builds a compact PM Discovery Brief from the normalized output of `scripts/workflow-check.js mode` (never raw `$ARGUMENTS`):
+
+```text
+PM DISCOVERY BRIEF
+EXECUTION MODE: <lean | standard | full>
+FEATURE REQUEST: <normalized featurePrompt>
+PRD: <prdPath or NOT PROVIDED>
+PROJECT TYPE: <verified stack>
+PROJECT INSTRUCTIONS: <relevant project instruction files>
+ARCHITECTURE: <verified relevant architecture summary>
+AFFECTED AREAS: <likely relevant modules>
+DEPENDENCIES: <directly relevant dependencies>
+CONSTRAINTS: <security, compatibility, and project conventions>
+UNCERTAINTIES: <facts requiring research or further inspection>
+EXPECTED OUTPUT: <draft contract and nine-agent routing plan>
+```
+
+PM is the primary reader of the PRD when present and may inspect additional files or precise PRD sections if the brief is insufficient. Do not independently repeat the full PRD to every specialist.
+
+## Build a context pack
+
+Use `scripts/context-pack.js` once a 15-section contract (draft or approved) exists, before spawning a specialist, worker, reviewer, or QA:
 
 ```text
 node scripts/context-pack.js build --role <role> --contract docs/task-contract.md \
@@ -17,7 +38,7 @@ node scripts/context-pack.js build --role <role> --contract docs/task-contract.m
 - `--ac`: focus acceptance criteria. The pack fails if an ID is absent from contract sections 10 and 13.
 - `--objective`: optional one-line objective; defaults to contract section 1.
 
-The pack always includes contract section 13, so every acceptance criterion stays traceable. It prints markdown to stdout and never writes a file. Pass its output in the delegation brief instead of the full contract.
+`backend`, `frontend`, `reviewer`, and `qa` packs include contract section 13 (and section 10) so every acceptance criterion stays directly traceable; `specialist` packs intentionally include only sections 1–5 (scope, architecture, assumptions, edge cases) to avoid bloating Phase 1B–1D discovery while specialists author their own `AC-UX-n`/`AC-SEO-n` criteria. The script prints markdown to stdout and never writes a file. Pass its output in the delegation brief instead of the full contract.
 
 ## Role maps
 
@@ -36,7 +57,7 @@ Section 15 is never copied; the pack carries only the mode, contract revision, a
 - Role, objective, mode, contract revision, approval state, and source contract path.
 - Allowed paths for this task. If none are declared, the agent stops and reports `NEXT_ACTION` instead of guessing.
 - Reference documents, named but not copied.
-- The mapped contract sections, with section 13 and the applicable AC-UX-n and AC-SEO-n traceability.
+- The mapped contract sections (sections 10 and 13 for `backend`, `frontend`, `reviewer`, and `qa`; sections 1–5 for `specialist`).
 - The compact report format from the agent profile, or a pointer to it.
 
 ## What it must not contain

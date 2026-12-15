@@ -6,7 +6,7 @@ argument-hint: "[--mode lean|standard|full] [feature-prompt] [@path-to-prd.md]"
 
 # ship-feature
 
-Input: `$ARGUMENTS` = optional `--mode lean|standard|full`, feature prompt, PRD path, or both (fall back to text after `/ship-feature`). Parse with `node scripts/workflow-check.js mode <arguments>` before anything else: it removes the mode flag, accepts one `@path-to-prd.md`, defaults to `standard`, and prints usage on error; on an error, show the usage and stop. Verify any PRD path exists and is readable; otherwise stop and report it.
+Input: `$ARGUMENTS` = optional `--mode lean|standard|full`, feature prompt, PRD path, or both (fall back to text after `/ship-feature`). Parse once with `node scripts/workflow-check.js mode -- <arguments>` before anything else: it returns structured `mode`, `modeSource`, `featurePrompt`, and `prdPath` (accepting one `@path-to-prd.md`, defaulting to `standard`, and printing usage on error). On error, show the usage and stop. Never pass raw `$ARGUMENTS` to any agent after parsing. Verify any `prdPath` exists and is readable; otherwise stop and report it.
 
 You are the **orchestrator**. Coordinate, check, and report; do **not** write application code. Write workflow documents in the user's language.
 
@@ -21,16 +21,16 @@ You are the **orchestrator**. Coordinate, check, and report; do **not** write ap
 
 ## Modes, routing, and context
 
-Read `references/execution-modes.md` and `references/context-pack.md`. `lean`, `standard` (default), and `full` change discovery and verification depth, never the gate, either reviewer, QA, evidence, ownership, or security. Record `Mode:` in Workflow State.
+Load `references/execution-modes.md` and `references/context-pack.md` when needed (do not preload every reference file). `lean`, `standard` (default), and `full` change discovery, research, review, and verification depth—never the gate, either reviewer, QA, evidence, ownership, or security. Record `Mode:` in Workflow State; never silently lower the mode after approval.
 
 PM pass 1 returns a `Routing:` plan for all nine agents (`REQUIRED` or `NOT_APPLICABLE` + reason). Mandatory: `pm-architect`, both reviewers, `qa-engineer`. Optional: `researcher`, `ui-ux-designer`, `seo-specialist`, `backend-engineer`, `frontend-engineer`; mark one `NOT_APPLICABLE` only when its applicability test fails, never to save tokens. Record the plan and keep it consistent with `Agents:`. Contracts without a `Routing:` block keep the legacy applicability rules.
 
-Give each agent a context pack from `scripts/context-pack.js` (objective, mode, contract revision, allowed paths, relevant sections, ACs, references; never the whole repo or PRD). Compact reports use `STATUS`, `SUMMARY`, `EVIDENCE`, `DECISIONS`, `FINDINGS`, `NEXT_ACTION`; no restated contract, pasted logs, or invented evidence. Reuse an artifact only when its recorded `sha256:<short>` matches and the revision is unchanged. Record `Token usage: NOT AVAILABLE FROM RUNTIME`; never estimate tokens or savings.
+Use a compact **PM Discovery Brief** in Phase 1A (before a 15-section contract exists) and `scripts/context-pack.js` for workers, reviewers, QA, and post-draft specialists (objective, mode, contract revision, allowed paths, role-mapped sections, ACs, named references; never the whole repo or repeated full PRDs). Compact reports use `STATUS`, `SUMMARY`, `EVIDENCE`, `DECISIONS`, `FINDINGS`, `NEXT_ACTION`; no restated contract, pasted logs, or invented evidence. Reuse an artifact only when it exists, passes validation, its recorded `sha256:<short>` matches the current file, and the revision is unchanged. Record `Token usage: NOT AVAILABLE FROM RUNTIME` unless the runtime supplies real counts; never estimate tokens or savings.
 
 ## Preflight
 
-1. Confirm workspace root and read `references/ponytail-rules.md`, `references/unslop-checklist.md`, `references/security-checklist.md`, `references/audit-checklist.md`, `references/agent-roles.md`, `references/execution-modes.md`, `references/context-pack.md`.
-2. Read PRD and project docs (`AGENTS.md`, `CLAUDE.md`, README, config).
+1. Confirm workspace root and load references **just-in-time** (never preload all seven files): `references/execution-modes.md` (mode depth/changes), `references/context-pack.md` (delegation briefs), `references/ponytail-rules.md` (architecture/constraints/simplification), `references/security-checklist.md` (security work & review), `references/unslop-checklist.md` (implementation review), `references/audit-checklist.md` (Phase 3 review scope), and `references/agent-roles.md` (**never** read whole by default; extract only `## Shared bar (all roles)` + the single matching `## <Role>` section when fallback is required).
+2. Targeted project discovery: identify stack, read `AGENTS.md`, `CLAUDE.md`, README, and relevant config/instructions when present, identify affected modules and direct dependencies, and inspect only relevant files. Expand only on evidence or explicit user request; never run repeated full-repo scans.
 3. Record working-tree **baseline** (`git status --porcelain`, or file listing without Git); never touch user changes.
 4. Check real platform sub-agent/concurrency support; if absent, ask before fallback.
 5. Read test/build/type-check/lint commands from config; run one plain command per call (no chaining).
@@ -39,7 +39,7 @@ If `docs/task-contract.md` exists, read it and run `scripts/workflow-check.js re
 
 ## How to delegate
 
-One agent = one task. Use the nine installed native agents (`pm-architect`, `researcher`, `ui-ux-designer`, `seo-specialist`, `backend-engineer`, `frontend-engineer`, `spec-compliance-reviewer`, `quality-unslop-reviewer`, `qa-engineer`; plugin-namespaced as `ship-feature:<name>` where applicable). Pass a context pack, relevant `references/*.md`, and the compact report format; never the whole repository or full PRD. If a named agent is unavailable, record fallback in Workflow State and prepend its profile from `references/agent-roles.md`; never pretend the native agent ran. Judge every agent by evidence, not role name.
+One agent = one task. Use the nine installed native agents (`pm-architect`, `researcher`, `ui-ux-designer`, `seo-specialist`, `backend-engineer`, `frontend-engineer`, `spec-compliance-reviewer`, `quality-unslop-reviewer`, `qa-engineer`; plugin-namespaced as `ship-feature:<name>` where applicable). Native agents use their own canonical profiles; pass a PM Discovery Brief (1A) or context pack, only required `references/*.md`, and the compact report format—never the whole repo, full `agent-roles.md`, or repeated full PRDs. On fallback, record it in Workflow State and prepend only `## Shared bar (all roles)` plus that agent's section from `references/agent-roles.md`; never pretend the native agent ran. Judge every agent by evidence, not role name.
 
 ### Boundaries and enforcement
 
@@ -69,9 +69,9 @@ Read-only analysis in order. Record every `NOT_APPLICABLE` step with its reason;
 | 1E | `pm-architect`, pass 2 | any of 1B to 1D produced a report | consolidated `docs/task-contract.md` |
 | 1F | you | always | approval gate |
 
-**1A.** Seed `docs/task-contract.md` with Workflow State (`Phase: PHASE_1`). Give `pm-architect` `$ARGUMENTS`, PRD, project docs, and file tree. Decide 1B–1D from its recommendation + table and record reasons.
+**1A.** Seed `docs/task-contract.md` with Workflow State (`Phase: PHASE_1`, `Mode: <mode>`). Give `pm-architect` a compact **PM Discovery Brief** (see `references/context-pack.md`) built from normalized parser outputs (`mode`, `featurePrompt`, `prdPath`), verified stack, instructions, targeted architecture, affected modules, dependencies, constraints, and uncertainties—never raw `$ARGUMENTS` or a whole-repo dump. PM is the primary PRD reader and may inspect extra files or PRD sections when needed. Decide 1B–1D from its routing plan + table and record reasons.
 
-**1B–1D.** Pass draft contract, PRD, file tree, and earlier reports (SEO gets UI/UX spec). Validate every output before accepting (`scripts/workflow-check.js validate <kind> <file>`): required sections, artifact identity, source URLs + dates (or explicit `NOT RUN`), no invented sources/metrics/components, no ranking promises/black-hat tactics, and no HTML/CSS/component code in UI/UX spec. Never trust self-reported completion without validating the artifact. If a required step has no agent or no valid report, set `Phase: BLOCKED`.
+**1B–1D.** Pass each applicable specialist a `specialist` context pack (draft sections 1–5), allowed paths, named prior reports (SEO gets UI/UX spec), and only relevant PRD section references—never repeat the full PRD. Validate every output (`scripts/workflow-check.js validate <kind> <file>`): required sections, artifact identity, source URLs + dates (or explicit `NOT RUN`), no invented sources/metrics/components, no ranking promises/black-hat tactics, no HTML/CSS/component code in UI/UX spec. Record `sha256:<short>` (`scripts/workflow-check.js hash <file>`) in `Artifacts:`. Never trust self-reported completion without validation. If a required step has no agent or no valid report, set `Phase: BLOCKED`.
 
 **Cross-specialist consistency (before 1E/1F).** Confirm: (1) research aligns with architecture/scope; (2) UI/UX routes match SEO route plan; (3) SEO content/structured data fits UI hierarchy; (4) no unsupported features; (5) no duplicate/conflicting `AC-n`/`AC-UX-n`/`AC-SEO-n`; (6) explicit Backend/Frontend/shared ownership. Send contradictions back to `pm-architect` Pass 2 before approval.
 
@@ -131,11 +131,11 @@ When `docs/task-contract.md` exists, re-read it and run `scripts/workflow-check.
 
 - `IN_PROGRESS` or `INTERRUPTED` agent: check real completion and verify artifact. Verified -> continue. Lost/interrupted -> `BLOCKED` and ask user (read-only agents may retry since they change nothing; never auto-re-spawn workers or QA without asking).
 - `AWAITING_APPROVAL`: only genuine user approval records `Approval: approved (<rev-hash>, <time/turn>)` and advances to `PHASE_2`.
-- Reuse verified work only when the recorded artifact `sha256` matches the file and the revision is unchanged. `RERUN_STALE_ARTIFACT` means rerun that specialist; after approval the same mismatch is `BLOCKED_STALE_ARTIFACT`.
+- Reuse verified work only when the artifact exists, passes validation, its recorded `sha256` matches the file, and the revision is unchanged. Missing required artifacts return `BLOCKED_MISSING_ARTIFACT`, completed artifacts without a valid hash return `BLOCKED_MISSING_ARTIFACT_HASH` (or `BLOCKED_INVALID_ARTIFACT` on malformed/duplicate rows), `RERUN_STALE_ARTIFACT` reruns that specialist in Phase 1, and after approval the same mismatch is `BLOCKED_STALE_ARTIFACT`.
 - **Approval invalidation**: approval binds to the exact `Contract revision`. If the contract changes after approval, recheck every specialist file, invalidate approval (`Approval: invalidated (<reason>)`), set `Phase: AWAITING_APPROVAL`, re-run stale specialists, and require new approval before Phase 2.
 - `FAILED`/`BLOCKED`: report and ask; never advance dependent phases. Unknown status: stop fail-closed (`BLOCKED_UNKNOWN_AGENT_STATUS`). `DONE`: report the recorded result only after `REPORT_DONE`; if resume returns `BLOCKED_STALE_DONE`, report the invalid terminal state and ask before changing anything.
 - Resume re-validates completed specialist artifacts and the Phase 1 gate; `BLOCKED_INVALID_ARTIFACT`, `BLOCKED_INCONSISTENT_ARTIFACTS`, `BLOCKED_CONTRACT_REVISION`, or `BLOCKED_MISSING_ARTIFACT` means fix the recorded state or artifact before advancing. An `Approval: approved` without a revision token is invalid (`INVALIDATE_APPROVAL_RECHECK`).
-- Mode and routing failures fail closed: `BLOCKED_UNKNOWN_MODE`, `BLOCKED_ROUTING_CONFLICT`. A planned `NOT_APPLICABLE` step with no recorded row returns `RECORD_NOT_APPLICABLE`; never spawn that agent. A changed specialist file returns `RERUN_STALE_ARTIFACT` in Phase 1 and `BLOCKED_STALE_ARTIFACT` from Phase 2 on.
+- Mode and routing failures fail closed: `BLOCKED_UNKNOWN_MODE`, `BLOCKED_ROUTING_CONFLICT`. A planned `NOT_APPLICABLE` step with no recorded row returns `RECORD_NOT_APPLICABLE`; never spawn that agent.
 
 ## Phase 2: Backend + Frontend
 
@@ -171,4 +171,4 @@ QA verifies AC-n, AC-UX-n and AC-SEO-n; runs existing unit/integration/API tests
 
 ## Final report
 
-Include: mode, routing decisions, and reused/deferred work; scope & architecture summary; all nine agents (ran or `NOT_APPLICABLE` + reason); research findings with their sources; UI/UX and SEO acceptance results; files changed by area; DB/API changes; review findings & resolutions; ranked plain-language audit findings (`pre-existing` separate, audit scope stated); commands with `PASS`/`FAIL`/`BLOCKED`; AC matrix; limitations & risks; boundary checks (PM output, ownership, review snapshot, QA fingerprint) stating tool-list vs OS sandbox vs instruction+check enforcement; Git branch and commit (explicitly confirming no commit/push/merge/deploy); token awareness recorded as `Token usage: NOT AVAILABLE FROM RUNTIME`; recommended next steps; final status `PASS`, `PASS WITH KNOWN LIMITATIONS`, or `BLOCKED`.
+Include: mode, routing decisions (all nine agents: ran or `NOT_APPLICABLE` + reason), discovery scope and whether a full-repository scan was needed, context-pack roles/sections used, and reused artifacts with verified `sha256` hashes; scope & architecture summary; research findings with their sources; UI/UX and SEO acceptance results; files changed by area; DB/API changes; review findings & resolutions; ranked plain-language audit findings (`pre-existing` separate, audit scope stated); commands with `PASS`/`FAIL`/`BLOCKED`; AC matrix; limitations & risks; boundary checks (PM output, ownership, review snapshot, QA fingerprint) stating tool-list vs OS sandbox vs instruction+check enforcement; Git branch and commit (explicitly confirming no commit/push/merge/deploy); token awareness recorded as `Token usage: NOT AVAILABLE FROM RUNTIME` unless real runtime counts exist; recommended next steps; final status `PASS`, `PASS WITH KNOWN LIMITATIONS`, or `BLOCKED`.
