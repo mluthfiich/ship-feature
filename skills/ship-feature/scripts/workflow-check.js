@@ -709,17 +709,43 @@ function evaluateApiReadiness(sec7) {
     return { found: false, inlineVal: '', nextNonEmpty: '' };
   }
 
-  function validateHttpBlock(blockText, sharedHeader, label) {
+  function validateHttpBlock(blockText, sharedHeader, label, seenEndpoints) {
     const blockMissing = [];
     const prefix = label ? `${label}: ` : '';
 
     // 1. Method & Route (strictly within this endpoint block)
     const shorthandMatch = /^\s*(GET|POST|PUT|PATCH|DELETE|HEAD|OPTIONS)\s+(\/\S*)/im.exec(blockText);
+    const rawMethodLine = /^Method:\s*(.*)$/im.exec(blockText);
     const methodMatch = /^Method:\s*(GET|POST|PUT|PATCH|DELETE|HEAD|OPTIONS)\b/im.exec(blockText);
+    const rawRouteLine = /^Route:\s*(.*)$/im.exec(blockText);
     const routeMatch = /^Route:\s*(\/\S*)/im.exec(blockText);
+    const httpMethod = (methodMatch ? methodMatch[1] : (shorthandMatch ? shorthandMatch[1] : '')).toUpperCase();
     const routePath = routeMatch ? routeMatch[1] : (shorthandMatch ? shorthandMatch[2] : '');
+
+    if (rawMethodLine && !methodMatch) {
+      blockMissing.push(`${prefix}unsupported HTTP method "${rawMethodLine[1].trim() || '(empty)'}"`);
+    }
+    if (rawRouteLine && !routeMatch) {
+      blockMissing.push(`${prefix}invalid route "${rawRouteLine[1].trim() || '(empty)'}" (must start with /)`);
+    }
     const hasMethodAndRoute = Boolean((methodMatch && routeMatch) || shorthandMatch);
-    if (!hasMethodAndRoute) blockMissing.push(`${prefix}HTTP method and route`);
+    if (!hasMethodAndRoute && !(rawMethodLine && !methodMatch) && !(rawRouteLine && !routeMatch)) {
+      blockMissing.push(`${prefix}HTTP method and route`);
+    }
+
+    // Duplicate endpoint detection (normalized METHOD + route path, normalizing param names)
+    let endpointInfo = null;
+    if (httpMethod && routePath) {
+      const normRoute = routePath.replace(/\/+$/, '') || '/';
+      const canonicalRoute = normRoute.replace(/(?::[A-Za-z_]\w*|\{[A-Za-z_]\w*\})/g, ':param');
+      const epKey = `${httpMethod} ${canonicalRoute}`;
+      endpointInfo = { method: httpMethod, route: normRoute };
+      if (seenEndpoints && seenEndpoints.has(epKey)) {
+        blockMissing.push(`${prefix}duplicate endpoint declaration (${httpMethod} ${normRoute} conflicts with ${seenEndpoints.get(epKey)})`);
+      } else if (seenEndpoints) {
+        seenEndpoints.set(epKey, `${httpMethod} ${normRoute}`);
+      }
+    }
 
     // 2. Authentication (endpoint-specific OR explicitly declared in sharedHeader)
     const blockAuth = extractFieldLines(blockText, /^Auth(?:entication|orization)?:\s*(.*)$/i);
@@ -729,24 +755,37 @@ function evaluateApiReadiness(sec7) {
     if (!hasAuth) blockMissing.push(`${prefix}authentication/authorization`);
 
     // 3. Request / Input contract (strictly within this endpoint block; explicit even for GET/HEAD)
+    const reqBodyField = extractFieldLines(blockText, /^Request\s+body:\s*(.*)$/i);
+    if ((httpMethod === 'GET' || httpMethod === 'HEAD') && reqBodyField.found) {
+      const rbVal = (reqBodyField.inlineVal || reqBodyField.nextNonEmpty || '').trim();
+      if (rbVal && !/^none\b/i.test(rbVal)) {
+        blockMissing.push(`${prefix}${httpMethod} endpoint must not declare a Request body (use Query/Path parameters or Request: none)`);
+      }
+    }
     const reqField = extractFieldLines(blockText, /^(?:Request(?:\s+DTO|\s+schema|\s+body)?|Input|(?:Query|Path)\s+parameters?):\s*(.*)$/i);
     const reqVal = reqField.found ? (reqField.inlineVal || reqField.nextNonEmpty) : '';
     const hasExplicitNoReq = /^(?:Request|Input):\s*none\b/im.test(blockText) || /\bno\s+request\s+body\b/i.test(blockText);
-    const hasRequestOrInput = Boolean((reqField.found && reqVal && !isPlaceholderValue(reqVal)) || hasExplicitNoReq);
+    const hasRequestOrInput = Boolean((reqField.found && reqVal && !isPlaceholderValue(reqVal) && !/^n\/a$/i.test(reqVal)) || hasExplicitNoReq);
     if (!hasRequestOrInput) blockMissing.push(`${prefix}request/input schema`);
 
-    // Path parameter validation: if route declares `:param` or `{param}`, require path parameter documentation.
-    const routeParamMatches = [...String(routePath || '').matchAll(/(?::([A-Za-z_]\w*)|\{([A-Za-z_]\w*)\})/g)];
-    if (routeParamMatches.length > 0) {
-      const hasPathParamDecl = /^Path\s+parameters?:\s*\S+/im.test(blockText)
-        || /\bpath\s+parameters?\b/i.test(blockText);
-      if (!hasPathParamDecl) {
-        blockMissing.push(`${prefix}path parameters declaration`);
+    // Path parameter validation: every `:param` or `{param}` in the route MUST be named in Path parameters.
+    const routeParamNames = [...String(routePath || '').matchAll(/(?::([A-Za-z_]\w*)|\{([A-Za-z_]\w*)\})/g)]
+      .map((m) => m[1] || m[2]);
+    if (routeParamNames.length > 0) {
+      const pathParamField = extractFieldLines(blockText, /^Path\s+parameters?:\s*(.*)$/i);
+      const pathParamText = pathParamField.found ? `${pathParamField.inlineVal} ${pathParamField.nextNonEmpty}` : '';
+      if (!pathParamField.found || !pathParamText.trim() || isPlaceholderValue(pathParamText.trim())) {
+        blockMissing.push(`${prefix}path parameters declaration (${routeParamNames.join(', ')})`);
+      } else {
+        const missingParams = routeParamNames.filter((name) => !new RegExp(`\\b${name}\\b`).test(pathParamText));
+        if (missingParams.length > 0) {
+          blockMissing.push(`${prefix}undocumented path parameter(s): ${missingParams.join(', ')}`);
+        }
       }
     }
 
     // 4. Response DTO / No-Body Semantics (strictly within this endpoint block)
-    // Bare HTTP status codes (-> 200 / 201), bare "Response: none", "Response: undefined", and "Response: TBD" NEVER pass.
+    // Bare HTTP status codes (-> 200 / 201), bare "Response: none", "Response: undefined", "Response: N/A", and "Response: TBD" NEVER pass.
     const respDtoField = extractFieldLines(blockText, /^Response\s+(?:DTO|schema|body):\s*(.*)$/i);
     const respGenericField = extractFieldLines(blockText, /^Response:\s*(.*)$/i);
     const respVal = respDtoField.found
@@ -759,12 +798,16 @@ function evaluateApiReadiness(sec7) {
     const hasResponseDto = Boolean(
       respVal
       && !isPlaceholderValue(respVal)
-      && !/^none\b/i.test(respVal)
+      && !/^(?:none|n\/a)\b/i.test(respVal)
       && !respIsBareStatus
       && (respDtoField.found || respGenericField.found),
     );
 
-    if (hasResponseDto && hasNoBodyStatus) {
+    if (httpMethod === 'HEAD' && hasResponseDto) {
+      blockMissing.push(`${prefix}HEAD endpoint must not declare a response body/DTO (use Response: none)`);
+    } else if (httpMethod === 'HEAD' && hasNoBodyDecl) {
+      // HEAD with Response: none is valid HTTP semantics even with 200 OK headers-only response.
+    } else if (hasResponseDto && hasNoBodyStatus) {
       blockMissing.push(`${prefix}contradictory response DTO with 204/no-body status`);
     } else if (hasNoBodyDecl && hasBodySuccessStatus && !hasNoBodyStatus) {
       blockMissing.push(`${prefix}contradictory no-body response with 200/201/202 status`);
@@ -787,6 +830,26 @@ function evaluateApiReadiness(sec7) {
     const hasErrors = Boolean(errField.found && errVal && !isPlaceholderValue(errVal) && !errIsBareCodeOnly);
     if (!hasErrors) blockMissing.push(`${prefix}error behavior`);
 
+    return { missing: blockMissing, endpoint: endpointInfo };
+  }
+
+  function validateNonHttpBlock(blockText, sharedHeader, label) {
+    const blockMissing = [];
+    const prefix = label ? `${label}: ` : '';
+    const blockIface = extractFieldLines(blockText, /^Interface:\s*(.*)$/i);
+    const sharedIface = sharedHeader ? extractFieldLines(sharedHeader, /^Interface:\s*(.*)$/i) : { found: false, inlineVal: '', nextNonEmpty: '' };
+    const ifaceVal = blockIface.found ? (blockIface.inlineVal || blockIface.nextNonEmpty) : (sharedIface.found ? (sharedIface.inlineVal || sharedIface.nextNonEmpty) : '');
+    const inField = extractFieldLines(blockText, /^(?:Input|Request|Args?|Parameters?|Payload):\s*(.*)$/i);
+    const inVal = inField.found ? (inField.inlineVal || inField.nextNonEmpty) : '';
+    const outField = extractFieldLines(blockText, /^(?:Output|Response|Returns?):\s*(.*)$/i);
+    const outVal = outField.found ? (outField.inlineVal || outField.nextNonEmpty) : '';
+    const errField = extractFieldLines(blockText, /^(?:Errors?|Failures?|Exit\s+codes?):\s*(.*)$/i);
+    const errVal = errField.found ? (errField.inlineVal || errField.nextNonEmpty) : '';
+
+    if (!ifaceVal || isPlaceholderValue(ifaceVal)) blockMissing.push(`${prefix}interface/protocol identifier`);
+    if (!inField.found || !inVal || isPlaceholderValue(inVal)) blockMissing.push(`${prefix}input contract`);
+    if (!outField.found || !outVal || isPlaceholderValue(outVal)) blockMissing.push(`${prefix}output contract`);
+    if (!errField.found || !errVal || isPlaceholderValue(errVal)) blockMissing.push(`${prefix}error/failure behavior`);
     return blockMissing;
   }
 
@@ -842,32 +905,37 @@ function evaluateApiReadiness(sec7) {
     return { sharedHeader: fullText, blocks: [fullText] };
   }
 
+  const endpoints = [];
   if (otherLines.length === 0) {
     missing.push('interface definition');
   } else if (looksHttp) {
     const { sharedHeader, blocks } = splitHttpEndpointBlocks(text);
-    if (blocks.length > 1) {
-      blocks.forEach((block, i) => {
-        missing.push(...validateHttpBlock(block, sharedHeader, `endpoint #${i + 1}`));
+    const seenEndpoints = new Map();
+    blocks.forEach((block, i) => {
+      const label = blocks.length > 1 ? `endpoint #${i + 1}` : '';
+      const res = validateHttpBlock(block, sharedHeader, label, seenEndpoints);
+      missing.push(...res.missing);
+      if (res.endpoint) endpoints.push(res.endpoint);
+    });
+  } else {
+    // Non-HTTP interface (CLI, Event, Library, Queue, GraphQL, RPC, gRPC, IPC, etc.):
+    // require explicit structured Interface, Input, Output, and Errors fields (never loose prose substring matching).
+    const lines = text.split('\n');
+    const headingStarts = [];
+    lines.forEach((l, idx) => {
+      if (/^###\s+\S+/.test(l.trim())) headingStarts.push(idx);
+    });
+    if (headingStarts.length > 0) {
+      const sharedHeader = lines.slice(0, headingStarts[0]).join('\n');
+      headingStarts.forEach((start, i) => {
+        const end = i + 1 < headingStarts.length ? headingStarts[i + 1] : lines.length;
+        const block = lines.slice(start, end).join('\n');
+        const label = headingStarts.length > 1 ? `operation #${i + 1}` : '';
+        missing.push(...validateNonHttpBlock(block, sharedHeader, label));
       });
     } else {
-      missing.push(...validateHttpBlock(blocks[0], sharedHeader, ''));
+      missing.push(...validateNonHttpBlock(text, text, ''));
     }
-  } else {
-    // Non-HTTP interface (CLI, Event, Library, Queue, RPC, IPC, etc.):
-    // require interface/protocol, input contract, output contract, and error/failure behavior.
-    const hasIface = Boolean(ifaceType && !isPlaceholderValue(ifaceType))
-      || /\b(?:CLI|event|topic|queue|RPC|gRPC|IPC|library|function|export|interface)\b/i.test(text);
-    const hasInput = /^(?:Input|Request|Args?|Parameters?|Payload):\s*(?!tbd\b|todo\b|undefined\b|unknown\b)\S+/im.test(text)
-      || /\b(?:input|args?|parameters?|payload)\b/i.test(text);
-    const hasOutput = /^(?:Output|Response|Returns?):\s*(?!tbd\b|todo\b|undefined\b|unknown\b)\S+/im.test(text)
-      || /\b(?:output|returns?|result\s+schema|response\s+schema)\b/i.test(text);
-    const hasErrors = /^(?:Errors?|Failures?|Exit\s+codes?):\s*(?!tbd\b|todo\b|undefined\b|unknown\b)\S+/im.test(text)
-      || /\b(?:error|failure|exit\s+code|exception|reject)\b/i.test(text);
-    if (!hasIface) missing.push('interface/protocol identifier');
-    if (!hasInput) missing.push('input contract');
-    if (!hasOutput) missing.push('output contract');
-    if (!hasErrors) missing.push('error/failure behavior');
   }
 
   if (missing.length > 0) {
@@ -876,10 +944,11 @@ function evaluateApiReadiness(sec7) {
       explicit: true,
       complete: false,
       missing,
+      endpoints,
       reason: `API status: AGREED is incomplete (missing: ${missing.join(', ')})`,
     };
   }
-  return { status: 'AGREED', explicit: true, complete: true, missing: [], reason: 'Explicit API status: AGREED with complete interface details' };
+  return { status: 'AGREED', explicit: true, complete: true, missing: [], endpoints, reason: 'Explicit API status: AGREED with complete interface details' };
 }
 
 // Parse canonical ownership declarations across Sections 8 (Backend), 9 (Frontend),
@@ -1395,10 +1464,12 @@ function validateDependencyState(deps, state) {
     }
   }
 
-  // Strict per-task identity and owner matching between Workflow State `Tasks:` and Section 12 `Task graph:`
-  // using canonical Task ID normalization.
+  // Strict per-task identity, owner matching, and dependency-order verification between
+  // Workflow State `Tasks:` and Section 12 `Task graph:` using canonical Task ID normalization.
   if (deps.hasExplicitTasks && state && Array.isArray(state.tasks) && state.tasks.length > 0) {
     const taskDefMap = new Map((deps.tasks || []).map((t) => [normalizeTaskId(t.id), t]));
+    const taskStateMap = new Map(state.tasks.map((t) => [normalizeTaskId(t.id), t]));
+    const agentStatusMap = new Map((state.agents || []).map((a) => [a.name.toLowerCase(), a.status]));
     for (const row of state.tasks) {
       const def = taskDefMap.get(normalizeTaskId(row.id));
       if (!def) {
@@ -1409,6 +1480,19 @@ function validateDependencyState(deps, state) {
         problems.push(`Workflow State task "${row.id}" is missing owner`);
       } else if (row.owner !== def.owner) {
         problems.push(`Workflow State task "${row.id}" owner "${row.owner}" does not match Task graph owner "${def.owner}"`);
+      }
+      if (row.status === 'COMPLETED' || row.status === 'IN_PROGRESS') {
+        for (const depId of def.deps || []) {
+          const depCanon = normalizeTaskId(depId);
+          const depDef = taskDefMap.get(depCanon);
+          if (!depDef) continue;
+          const depRow = taskStateMap.get(depCanon);
+          const depOwnerStatus = agentStatusMap.get(depDef.owner.toLowerCase()) || 'NOT_STARTED';
+          if (depOwnerStatus === 'COMPLETED' || depOwnerStatus === 'NOT_APPLICABLE') continue;
+          if (depRow && depRow.status !== 'COMPLETED' && depRow.status !== 'NOT_APPLICABLE') {
+            problems.push(`Workflow State task "${row.id}" cannot be ${row.status} while prerequisite task "${depId}" is ${depRow.status}`);
+          }
+        }
       }
     }
   }
@@ -2026,6 +2110,14 @@ function specialistDeclaredDeps(state, agentName, options = {}) {
   return { mode: depsObj && depsObj.hasExplicitSpecialistDeps ? 'explicit' : 'conservative-legacy', deps: [] };
 }
 
+function specialistDependsTransitively(state, fromAgent, targetAgent, visited = new Set()) {
+  if (visited.has(fromAgent)) return false;
+  visited.add(fromAgent);
+  const deps = specialistDeclaredDeps(state, fromAgent).deps;
+  if (deps.includes(targetAgent)) return true;
+  return deps.some((d) => PHASE_1_SPECIALISTS.has(d) && specialistDependsTransitively(state, d, targetAgent, visited));
+}
+
 function isPermittedParallelPair(aName, bName, state) {
   if (aName === bName) return false;
   const pair = new Set([aName, bName]);
@@ -2035,25 +2127,34 @@ function isPermittedParallelPair(aName, bName, state) {
     return !state || !state.phase || ['PHASE_3', 'PHASE_4', 'DONE'].includes(state.phase);
   }
 
-  // Phase 2 workers are permitted in parallel only when no cross-worker dependency,
-  // no shared-file conflict, and API/DTO is agreed.
+  // Phase 2 workers are permitted in parallel only in/after Phase 2 when no shared-file conflict,
+  // API/DTO is agreed, and any cross-worker dependency is either absent or explicitly satisfied per-task.
   if (pair.has('backend-engineer') && pair.has('frontend-engineer')) {
-    const deps = state && state.dependencies;
-    if (deps && (
-      (deps.crossWorkerDependencies && deps.crossWorkerDependencies.length > 0)
-      || (deps.sharedFileConflicts && deps.sharedFileConflicts.length > 0)
-      || !deps.apiAgreed
-    )) {
+    if (state && state.phase && !['PHASE_2', 'PHASE_3', 'PHASE_4', 'DONE'].includes(state.phase)) {
       return false;
+    }
+    const deps = state && state.dependencies;
+    if (deps) {
+      if ((deps.sharedFileConflicts && deps.sharedFileConflicts.length > 0) || !deps.apiAgreed) {
+        return false;
+      }
+      const edges = deps.crossWorkerDependencies || [];
+      if (edges.length > 0) {
+        const taskRowMap = new Map((state.tasks || []).map((t) => [normalizeTaskId(t.id), t]));
+        const allSatisfiedPerTask = edges.every((e) => {
+          const row = taskRowMap.get(normalizeTaskId(e.depTaskId));
+          return Boolean(row && row.owner === e.dependsOn && row.status === 'COMPLETED');
+        });
+        if (!allSatisfiedPerTask) return false;
+      }
     }
     return true;
   }
 
-  // Phase 1 specialists: permitted in parallel only if NEITHER depends on the other.
+  // Phase 1 specialists: permitted in parallel only if NEITHER directly or transitively depends on the other.
   if (PHASE_1_SPECIALISTS.has(aName) && PHASE_1_SPECIALISTS.has(bName)) {
-    const depsA = specialistDeclaredDeps(state, aName).deps;
-    const depsB = specialistDeclaredDeps(state, bName).deps;
-    return !depsA.includes(bName) && !depsB.includes(aName);
+    return !specialistDependsTransitively(state, aName, bName)
+      && !specialistDependsTransitively(state, bName, aName);
   }
 
   return false;
@@ -2246,7 +2347,7 @@ function seoExplicitlyDependsOnResearch(state, options = {}) {
 // unrelated Research work.
 function computeSchedule(state, workspaceDir = null, options = {}) {
   const lifecycleWarnings = inspectLifecycleWarnings(state, options);
-  const mk = ({ phase = state.phase || 'UNKNOWN', decision, wave = null, agents = [], parallelEligible = false, waitingFor = [], blockedBy = [], reason = '', parallelReason = '' }) => {
+  const mk = ({ phase = state.phase || 'UNKNOWN', decision, wave = null, agents = [], parallelEligible = false, waitingFor = [], blockedBy = [], reason = '', parallelReason = '', readyTasks = [], waitingDeps = [] }) => {
     const deps = state.dependencies || {};
     const dependencyMode = (deps.hasExplicitSpecialistDeps || deps.hasExplicitTasks) ? 'explicit' : 'conservative-legacy';
     return {
@@ -2263,6 +2364,8 @@ function computeSchedule(state, workspaceDir = null, options = {}) {
         dependencyMode,
         parallelReason: parallelReason || (parallelEligible ? 'Independent agents with satisfied dependencies' : 'Single ready agent or serialized by dependency/gate'),
         approvalRequired: decision === 'WAIT_FOR_HUMAN_APPROVAL',
+        ...(readyTasks.length > 0 ? { readyTasks } : {}),
+        ...(waitingDeps.length > 0 ? { waitingDeps } : {}),
       },
     };
   };
@@ -2507,6 +2610,7 @@ function computeSchedule(state, workspaceDir = null, options = {}) {
     const candidates = WORKER_AGENTS.filter((name) => !isNotApplicable(name) && !isCompleted(name) && !isRunning(name) && !isFailedOrBlocked(name));
 
     const blockedReasons = failedWorkers.map((w) => `${w} is ${statusOf(w)}; explicit recovery required`);
+    const waitingDeps = [];
     let ready = [];
     let parallelReason = '';
 
@@ -2519,6 +2623,13 @@ function computeSchedule(state, workspaceDir = null, options = {}) {
       const row = taskRowMap.get(normalizeTaskId(edge.depTaskId));
       return Boolean(row && row.owner === edge.dependsOn && row.status === 'COMPLETED');
     };
+    const failedTaskEdgeReason = (edge) => {
+      const row = taskRowMap.get(normalizeTaskId(edge.depTaskId));
+      if (row && ['FAILED', 'BLOCKED', 'INTERRUPTED'].includes(row.status)) {
+        return `${edge.from}(${edge.taskId}) blocked by prerequisite task ${edge.dependsOn}(${edge.depTaskId}) which is ${row.status}`;
+      }
+      return null;
+    };
 
     // Evaluate EVERY candidate against the full active Phase 2 set (running + failed/blocked + other candidates).
     for (const worker of candidates) {
@@ -2527,6 +2638,11 @@ function computeSchedule(state, workspaceDir = null, options = {}) {
       if (unmetEdges.length > 0) {
         const desc = unmetEdges.map((e) => `${e.from}(${e.taskId}) depends on ${e.dependsOn}(${e.depTaskId})`).join('; ');
         parallelReason = `Serialized: ${desc}`;
+        waitingDeps.push(...unmetEdges.map((e) => `${e.taskId}->${e.depTaskId}`));
+        for (const e of unmetEdges) {
+          const taskFail = failedTaskEdgeReason(e);
+          if (taskFail) blockedReasons.push(taskFail);
+        }
         if (unmetEdges.some((e) => isFailedOrBlocked(e.dependsOn))) {
           blockedReasons.push(`${worker} blocked by failed/blocked dependency: ${desc}`);
         }
@@ -2571,6 +2687,16 @@ function computeSchedule(state, workspaceDir = null, options = {}) {
       parallelReason = `Serialized: shared file conflict on ${pathsDesc}`;
     }
 
+    const readyTasks = deps.hasExplicitTasks
+      ? (deps.tasks || [])
+        .filter((t) => ready.includes(t.owner))
+        .filter((t) => {
+          const row = taskRowMap.get(normalizeTaskId(t.id));
+          return !row || row.status === 'NOT_STARTED';
+        })
+        .map((t) => t.id)
+      : [];
+
     if (ready.length > 0) {
       return mk({
         decision: 'RUN',
@@ -2581,6 +2707,8 @@ function computeSchedule(state, workspaceDir = null, options = {}) {
         blockedBy: blockedReasons,
         reason: ready.length > 1 ? 'Launch Backend and Frontend in contract-first parallel batch' : `Launch worker: ${ready[0]}`,
         parallelReason,
+        readyTasks,
+        waitingDeps,
       });
     }
     if (blockedReasons.length > 0) {
@@ -2591,6 +2719,7 @@ function computeSchedule(state, workspaceDir = null, options = {}) {
         blockedBy: blockedReasons,
         reason: blockedReasons[0],
         parallelReason,
+        waitingDeps,
       });
     }
     if (running.length > 0) {
@@ -2600,6 +2729,7 @@ function computeSchedule(state, workspaceDir = null, options = {}) {
         waitingFor: running,
         reason: `Waiting for running worker(s): ${running.join(', ')}`,
         parallelReason,
+        waitingDeps,
       });
     }
     return mk({ decision: 'NO_WORK', wave: '2_WORKERS', reason: 'Phase 2 workers completed; ready for Phase 3 review' });

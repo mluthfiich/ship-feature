@@ -2765,3 +2765,248 @@ test('workflow-check.js --compact outputs concise decision JSON for resume, sche
   assert.strictEqual(JSON.parse(timCmp.stdout).activeUnionMs, JSON.parse(timFull.stdout).activeUnionMs);
   assert.ok(Buffer.byteLength(timCmp.stdout) < Buffer.byteLength(timFull.stdout));
 });
+
+test('API contract validation enforces duplicate endpoints, exact path param names, HTTP method semantics, and strict non-HTTP schemas', () => {
+  // 1. Duplicate endpoint detection (including trailing slash and param alias :id vs {orderId})
+  const dupEndpoints = [
+    'API status: AGREED',
+    'Interface: HTTP',
+    'Authentication: Bearer token',
+    'Unresolved decisions: none',
+    '',
+    '### Endpoint: Get Order A',
+    'Method: GET',
+    'Route: /api/orders/:id',
+    'Path parameters: id (uuid)',
+    'Response DTO: OrderResponse',
+    'Validation: id must be uuid',
+    'Errors: 404 NOT_FOUND',
+    '',
+    '### Endpoint: Get Order B',
+    'Method: GET',
+    'Route: /api/orders/{orderId}/',
+    'Path parameters: orderId (uuid)',
+    'Response DTO: OrderResponseV2',
+    'Validation: orderId must be uuid',
+    'Errors: 404 NOT_FOUND',
+  ].join('\n');
+  const rDup = wf.evaluateApiReadiness(dupEndpoints);
+  assert.strictEqual(rDup.status, 'PARTIAL');
+  assert.ok(rDup.missing.some((m) => /duplicate endpoint declaration/i.test(m)));
+
+  // 2. Exact path parameter name matching (/api/orders/:orderId/items/:itemId)
+  const missingParamName = [
+    'API status: AGREED',
+    'Interface: HTTP',
+    'Method: GET',
+    'Route: /api/orders/:orderId/items/:itemId',
+    'Path parameters: id (uuid)',
+    'Response DTO: OrderItemResponse',
+    'Validation: ids must be uuid',
+    'Errors: 404 NOT_FOUND',
+    'Authentication: Bearer token',
+    'Unresolved decisions: none',
+  ].join('\n');
+  const rMissingParam = wf.evaluateApiReadiness(missingParamName);
+  assert.strictEqual(rMissingParam.status, 'PARTIAL');
+  assert.ok(rMissingParam.missing.some((m) => /undocumented path parameter.*orderId.*itemId/i.test(m)));
+
+  const exactParamNames = missingParamName.replace('Path parameters: id (uuid)', 'Path parameters: orderId (uuid), itemId (uuid)');
+  const rExact = wf.evaluateApiReadiness(exactParamNames);
+  assert.strictEqual(rExact.status, 'AGREED');
+  assert.deepStrictEqual(rExact.endpoints, [{ method: 'GET', route: '/api/orders/:orderId/items/:itemId' }]);
+
+  // 3. HTTP method semantics: GET with Request body rejected; HEAD with Response DTO rejected; HEAD with Response: none accepted
+  const getWithBody = [
+    'API status: AGREED',
+    'Interface: HTTP',
+    'Method: GET',
+    'Route: /api/orders',
+    'Request body: OrderFilterBody',
+    'Response DTO: OrderListResponse',
+    'Validation: limit <= 100',
+    'Errors: 400 VALIDATION_ERROR',
+    'Authentication: Bearer token',
+    'Unresolved decisions: none',
+  ].join('\n');
+  assert.strictEqual(wf.evaluateApiReadiness(getWithBody).status, 'PARTIAL');
+  assert.ok(wf.evaluateApiReadiness(getWithBody).missing.some((m) => /GET endpoint must not declare a Request body/i.test(m)));
+
+  const headWithDto = [
+    'API status: AGREED',
+    'Interface: HTTP',
+    'Method: HEAD',
+    'Route: /api/orders/:id',
+    'Path parameters: id (uuid)',
+    'Response DTO: OrderResponse',
+    'Validation: id must be uuid',
+    'Errors: 404 NOT_FOUND',
+    'Authentication: Bearer token',
+    'Unresolved decisions: none',
+  ].join('\n');
+  assert.strictEqual(wf.evaluateApiReadiness(headWithDto).status, 'PARTIAL');
+  assert.ok(wf.evaluateApiReadiness(headWithDto).missing.some((m) => /HEAD endpoint must not declare a response body/i.test(m)));
+
+  const headValid = headWithDto.replace('Response DTO: OrderResponse', 'Response: none');
+  assert.strictEqual(wf.evaluateApiReadiness(headValid).status, 'AGREED');
+
+  // 4. Unsupported HTTP method and route missing leading slash rejected explicitly
+  const badMethodRoute = [
+    'API status: AGREED',
+    'Interface: HTTP',
+    'Method: FETCH',
+    'Route: api/orders',
+    'Request: none',
+    'Response DTO: OrderResponse',
+    'Validation: none required',
+    'Errors: 400 VALIDATION_ERROR',
+    'Authentication: Bearer token',
+    'Unresolved decisions: none',
+  ].join('\n');
+  const rBadMR = wf.evaluateApiReadiness(badMethodRoute);
+  assert.strictEqual(rBadMR.status, 'PARTIAL');
+  assert.ok(rBadMR.missing.some((m) => /unsupported HTTP method/i.test(m)));
+  assert.ok(rBadMR.missing.some((m) => /must start with \//i.test(m)));
+
+  // 5. Non-HTTP prose fallback eliminated; multi-operation non-HTTP validated per block
+  const looseCliProse = 'API status: AGREED\nInterface: CLI\nTakes input and produces output with error handling.\nUnresolved decisions: none';
+  assert.strictEqual(wf.evaluateApiReadiness(looseCliProse).status, 'PARTIAL');
+
+  const multiNonHttp = [
+    'API status: AGREED',
+    'Interface: Event',
+    'Unresolved decisions: none',
+    '',
+    '### Event: order.created',
+    'Payload: OrderCreatedEvent { orderId: string, quantity: number }',
+    'Output: ACK / dead-letter on schema mismatch',
+    'Errors: INVALID_PAYLOAD routed to dlq.orders',
+    '',
+    '### Event: order.cancelled',
+    'Payload: OrderCancelledEvent { orderId: string }',
+    'Output: ACK',
+  ].join('\n');
+  const rMultiNonHttp = wf.evaluateApiReadiness(multiNonHttp);
+  assert.strictEqual(rMultiNonHttp.status, 'PARTIAL');
+  assert.ok(rMultiNonHttp.missing.some((m) => /operation #2: error\/failure behavior/i.test(m)));
+
+  const multiNonHttpComplete = `${multiNonHttp}\nErrors: ORDER_NOT_FOUND logged and acked`;
+  assert.strictEqual(wf.evaluateApiReadiness(multiNonHttpComplete).status, 'AGREED');
+});
+
+test('dependency scheduling enforces per-task failure propagation, task-order violations, transitive specialist overlaps, phase-gated worker overlaps, and readyTasks', () => {
+  const fullApi = [
+    'API status: AGREED',
+    'Interface: HTTP',
+    'Method: POST',
+    'Route: /api/orders',
+    'Request DTO: CreateOrderRequest',
+    'Response DTO: OrderResponse',
+    'Validation: quantity > 0',
+    'Errors: 400 VALIDATION_ERROR',
+    'Authentication: Bearer token',
+    'Unresolved decisions: none',
+  ].join('\n');
+
+  const body = Array.from({ length: 15 }, (_, i) => {
+    const n = i + 1;
+    if (n === 7) return `## 7. API contract\n${fullApi}\n`;
+    if (n === 8) return '## 8. Backend ownership + allowed paths\nAllowed write paths:\n- src/api/\n';
+    if (n === 9) return '## 9. Frontend ownership + allowed paths\nAllowed write paths:\n- src/ui/\n';
+    if (n === 12) {
+      return [
+        '## 12. Atomic tasks, dependencies, completion checks',
+        'Specialist dependencies:',
+        '- ui-ux-designer | deps: researcher',
+        '- seo-specialist | deps: ui-ux-designer',
+        'Task graph:',
+        '- T1 | backend-engineer | deps: none | paths: src/api/orders.js | ac: AC-1 | check: npm test',
+        '- T2 | frontend-engineer | deps: T1 | paths: src/ui/Orders.jsx | ac: AC-2 | check: npm run build',
+        '- T3 | backend-engineer | deps: none | paths: src/api/export.js | ac: AC-3 | check: npm test',
+      ].join('\n') + '\n';
+    }
+    return `## ${n}. Section ${n}\nDetails for section ${n}.\n`;
+  }).join('\n');
+  const rev = wf.computeContractRevision(body);
+
+  // 1. Per-task failure propagation: Backend is IN_PROGRESS on T3, but T1 is FAILED -> BLOCKED with explicit blocker
+  const failedTaskState = wf.parseWorkflowState(makeContract(body, [
+    'Phase: PHASE_2', 'Mode: standard', `Contract revision: ${rev}`, `Approval: approved (${rev}, turn 2)`,
+    'Agents:',
+    '- pm-architect | pm-1 | 2026-12-15T10:00:00Z | 2026-12-15T10:01:00Z | COMPLETED | native',
+    '- backend-engineer | be-1 | 2026-12-15T10:02:00Z | - | IN_PROGRESS | native',
+    'Tasks:',
+    '- T1 | backend-engineer | FAILED | src/api/orders.js',
+    '- T3 | backend-engineer | IN_PROGRESS | src/api/export.js',
+  ].join('\n')));
+  const sFailedTask = wf.computeSchedule(failedTaskState);
+  assert.strictEqual(sFailedTask.decision, 'BLOCKED');
+  assert.ok(sFailedTask.blockedBy.some((b) => /T2.*blocked by prerequisite task.*T1.*FAILED/i.test(b)));
+  assert.deepStrictEqual(sFailedTask.explanation.waitingDeps, ['T2->T1']);
+
+  // 2. Task dependency-order violation: T2 COMPLETED while prerequisite T1 is IN_PROGRESS -> BLOCKED
+  const orderViolationState = wf.parseWorkflowState(makeContract(body, [
+    'Phase: PHASE_2', 'Mode: standard', `Contract revision: ${rev}`, `Approval: approved (${rev}, turn 2)`,
+    'Agents:',
+    '- pm-architect | pm-1 | 2026-12-15T10:00:00Z | 2026-12-15T10:01:00Z | COMPLETED | native',
+    '- backend-engineer | be-1 | 2026-12-15T10:02:00Z | - | IN_PROGRESS | native',
+    'Tasks:',
+    '- T1 | backend-engineer | IN_PROGRESS | src/api/orders.js',
+    '- T2 | frontend-engineer | COMPLETED | src/ui/Orders.jsx',
+  ].join('\n')));
+  const sOrderViol = wf.computeSchedule(orderViolationState);
+  assert.strictEqual(sOrderViol.decision, 'BLOCKED');
+  assert.ok(sOrderViol.blockedBy.some((b) => /cannot be COMPLETED while prerequisite task "T1" is IN_PROGRESS/i.test(b)));
+
+  // 3. Valid per-task unblocking exposes deterministic readyTasks ['T2'] and permits timing overlap
+  const validOverlapState = wf.parseWorkflowState(makeContract(body, [
+    'Phase: PHASE_2', 'Mode: standard', `Contract revision: ${rev}`, `Approval: approved (${rev}, turn 2)`,
+    'Agents:',
+    '- pm-architect | pm-1 | 2026-12-15T10:00:00Z | 2026-12-15T10:01:00Z | COMPLETED | native',
+    '- backend-engineer | be-1 | 2026-12-15T10:02:00Z | 2026-12-15T10:06:00Z | IN_PROGRESS | native',
+    'Tasks:',
+    '- T1 | backend-engineer | COMPLETED | src/api/orders.js',
+    '- T3 | backend-engineer | IN_PROGRESS | src/api/export.js',
+  ].join('\n')));
+  const sReady = wf.computeSchedule(validOverlapState);
+  assert.strictEqual(sReady.decision, 'RUN');
+  assert.deepStrictEqual(sReady.agents, ['frontend-engineer']);
+  assert.deepStrictEqual(sReady.explanation.readyTasks, ['T2']);
+
+  // Timing with T1 COMPLETED permits Backend + Frontend overlap in PHASE_2
+  const timingAllowedState = wf.parseWorkflowState(makeContract(body, [
+    'Phase: PHASE_2', 'Mode: standard', `Contract revision: ${rev}`, `Approval: approved (${rev}, turn 2)`,
+    'Agents:',
+    '- backend-engineer | be-1 | 2026-12-15T10:02:00Z | 2026-12-15T10:06:00Z | COMPLETED | native',
+    '- frontend-engineer | fe-1 | 2026-12-15T10:04:00Z | 2026-12-15T10:07:00Z | COMPLETED | native',
+    'Tasks:',
+    '- T1 | backend-engineer | COMPLETED | src/api/orders.js',
+  ].join('\n')));
+  const tAllowed = wf.computeTiming(timingAllowedState);
+  assert.deepStrictEqual(tAllowed.allowedParallelPairs, [['backend-engineer', 'frontend-engineer']]);
+  assert.deepStrictEqual(tAllowed.unexpectedOverlaps, []);
+
+  // 4. Transitive specialist dependency (seo -> ui-ux -> researcher) rejects (researcher, seo-specialist) overlap
+  const transitiveSpecState = wf.parseWorkflowState(makeContract(body, [
+    'Phase: PHASE_1', 'Mode: standard', `Contract revision: ${rev}`, 'Approval: pending',
+    'Agents:',
+    '- researcher | r-1 | 2026-12-15T10:01:00Z | 2026-12-15T10:05:00Z | COMPLETED | native',
+    '- seo-specialist | seo-1 | 2026-12-15T10:02:00Z | 2026-12-15T10:04:00Z | COMPLETED | native',
+  ].join('\n')));
+  const tTrans = wf.computeTiming(transitiveSpecState);
+  assert.deepStrictEqual(tTrans.allowedParallelPairs, []);
+  assert.deepStrictEqual(tTrans.unexpectedOverlaps, [['researcher', 'seo-specialist']]);
+
+  // 5. Phase-gated worker overlap: Backend + Frontend overlapping in PHASE_1 is unexpected
+  const earlyWorkersState = wf.parseWorkflowState(makeContract(body, [
+    'Phase: PHASE_1', 'Mode: standard', `Contract revision: ${rev}`, 'Approval: pending',
+    'Agents:',
+    '- backend-engineer | be-1 | 2026-12-15T10:02:00Z | 2026-12-15T10:05:00Z | COMPLETED | native',
+    '- frontend-engineer | fe-1 | 2026-12-15T10:03:00Z | 2026-12-15T10:06:00Z | COMPLETED | native',
+    'Tasks:',
+    '- T1 | backend-engineer | COMPLETED | src/api/orders.js',
+  ].join('\n')));
+  const tEarly = wf.computeTiming(earlyWorkersState);
+  assert.deepStrictEqual(tEarly.allowedParallelPairs, []);
+  assert.deepStrictEqual(tEarly.unexpectedOverlaps, [['backend-engineer', 'frontend-engineer']]);
+});
