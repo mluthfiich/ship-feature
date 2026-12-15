@@ -54,11 +54,11 @@ If a platform ignores a tool list (check run log), record it and treat that boun
 
 ### Spawn, track, wait, verify
 
-Spawn all independent agents in a wave before waiting, then wait collectively via native platform mechanisms (no polling loops, no exceeding host concurrency). Record id/ref, ISO-8601 start/end times, status, and mode in Workflow State; never advance while `IN_PROGRESS`. Verify artifacts/outputs before `COMPLETED` (missing artifact = `FAILED`). Claim parallelism only when recorded intervals overlap (`scripts/workflow-check.js timing`). If the platform cannot wait, checkpoint `IN_PROGRESS` and instruct user to rerun `/ship-feature`; if a required result is unavailable, mark `BLOCKED`.
+Spawn independent agents in a wave before waiting; wait collectively via native mechanisms (no polling, respect host concurrency, never relaunch `IN_PROGRESS`). Record id/ref, ISO-8601 timezone timestamps, status, and mode; never advance while `IN_PROGRESS`. Assess `FAILED` before retry (max 1 automatic retry for clearly transient failures; never blindly retry validation/contract/security errors). Verify outputs before `COMPLETED`. Claim parallelism only on verified permitted overlaps (`scripts/workflow-check.js timing`). If unable to wait, checkpoint `IN_PROGRESS` and instruct user to rerun `/ship-feature`; missing required result -> `BLOCKED`.
 
 ## Phase 1: Specification, then the approval gate
 
-Read-only analysis using dependency-aware waves (`scripts/workflow-check.js schedule .`). Launch Wave 1 (`1B` + `1C`) in parallel when both apply; run Wave 2 (`1D`) once UI/UX is ready (using research only if relevant, never waiting on `NOT_APPLICABLE`). Record every `NOT_APPLICABLE` step with its reason; never write a report yourself to satisfy a step.
+Read-only analysis using earliest-safe-start waves (`scripts/workflow-check.js schedule .`). Launch Wave 1 (`1B` + `1C`) in parallel when both apply; launch Wave 2 (`1D`) as soon as its real dependencies are ready (waits for `1C` when UI-dependent, waits for `1B` only when explicitly research-dependent; never waits on unrelated research or `NOT_APPLICABLE`). Record every `NOT_APPLICABLE` step with its reason; never write a report yourself to satisfy a step.
 
 | Step | Agent | Runs when | Output (orchestrator writes) |
 |---|---|---|---|

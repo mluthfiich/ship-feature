@@ -1030,48 +1030,122 @@ function staleArtifactProblems(state, workspaceDir) {
   return inspectSpecialistArtifacts(state, workspaceDir).map((issue) => issue.message);
 }
 
+const PERMITTED_PARALLEL_GROUPS = [
+  new Set(['researcher', 'ui-ux-designer', 'seo-specialist']),
+  new Set(['backend-engineer', 'frontend-engineer']),
+  new Set(['spec-compliance-reviewer', 'quality-unslop-reviewer']),
+];
+
+function isPermittedParallelPair(aName, bName) {
+  if (aName === bName) return false;
+  return PERMITTED_PARALLEL_GROUPS.some((group) => group.has(aName) && group.has(bName));
+}
+
 function parseTimestampMs(raw) {
   if (!raw) return null;
   const s = String(raw).trim();
   if (!s || s === '-' || /^pending$/i.test(s)) return null;
-  // Require ISO-8601 date/time format (YYYY-MM-DD...) so arbitrary tokens like "t0" are not fabricated as durations.
-  if (!/^\d{4}-\d{2}-\d{2}(?:[T ]\d{2}:\d{2}(?::\d{2}(?:\.\d+)?)?(?:Z|[+-]\d{2}:?\d{2})?)?$/.test(s)) return null;
+  // Require complete ISO-8601 date-time with explicit timezone (Z or +/-HH:MM or +/-HHMM).
+  const m = /^(\d{4})-(\d{2})-(\d{2})T(\d{2}):(\d{2})(?::(\d{2})(?:\.(\d{1,6}))?)?(Z|[+-](?:[01]\d|2[0-3]):?[0-5]\d)$/.exec(s);
+  if (!m) return null;
+  const year = Number(m[1]);
+  const month = Number(m[2]);
+  const day = Number(m[3]);
+  const hour = Number(m[4]);
+  const minute = Number(m[5]);
+  const second = m[6] ? Number(m[6]) : 0;
+  if (month < 1 || month > 12 || day < 1 || day > 31 || hour > 23 || minute > 59 || second > 59) return null;
+  // Reject calendar rollover such as 2026-02-31.
+  const check = new Date(Date.UTC(year, month - 1, day));
+  if (check.getUTCFullYear() !== year || check.getUTCMonth() !== month - 1 || check.getUTCDate() !== day) return null;
   const ms = Date.parse(s);
   return Number.isFinite(ms) ? ms : null;
 }
 
+function computeActiveUnionMs(intervals) {
+  if (intervals.length === 0) return 0;
+  const sorted = [...intervals].sort((a, b) => a.startMs - b.startMs || a.endMs - b.endMs);
+  let total = 0;
+  let curStart = sorted[0].startMs;
+  let curEnd = sorted[0].endMs;
+  for (let i = 1; i < sorted.length; i += 1) {
+    if (sorted[i].startMs <= curEnd) {
+      curEnd = Math.max(curEnd, sorted[i].endMs);
+    } else {
+      total += curEnd - curStart;
+      curStart = sorted[i].startMs;
+      curEnd = sorted[i].endMs;
+    }
+  }
+  return total + (curEnd - curStart);
+}
+
 // Compute actual execution durations and verified parallel overlaps strictly from
-// valid ISO-8601 timestamps recorded in Workflow State. Never fabricates durations.
+// complete ISO-8601 timestamps with explicit timezones recorded in Workflow State.
+// Never fabricates durations, never counts NOT_APPLICABLE as executed work, and
+// separates permitted parallel overlaps from unexpected cross-phase overlaps.
 function computeTiming(state) {
   const perAgent = [];
   const intervals = [];
+  const invalidIntervals = [];
+  const seenNames = new Set();
+  const duplicateAgents = [...(state.agentProblems || [])];
   let agentsExecuted = 0;
 
   for (const agent of state.agents || []) {
-    if (agent.status && agent.status !== 'NOT_STARTED' && agent.status !== 'NOT_APPLICABLE') {
-      agentsExecuted += 1;
+    const key = agent.name.toLowerCase();
+    if (seenNames.has(key)) {
+      invalidIntervals.push({ name: agent.name, reason: 'duplicate agent row excluded from timing statistics' });
+      continue;
     }
-    const startMs = parseTimestampMs(agent.started);
-    const endMs = parseTimestampMs(agent.ended);
-    const validInterval = startMs !== null && endMs !== null && endMs >= startMs;
-    const durationMs = validInterval ? endMs - startMs : null;
+    seenNames.add(key);
+
+    if (!agent.status || agent.status === 'NOT_STARTED' || agent.status === 'NOT_APPLICABLE') {
+      continue;
+    }
+    agentsExecuted += 1;
+
+    const rawStart = agent.started ? String(agent.started).trim() : '';
+    const rawEnd = agent.ended ? String(agent.ended).trim() : '';
+    const startMs = parseTimestampMs(rawStart);
+    const endMs = parseTimestampMs(rawEnd);
+
+    let reason = null;
+    if (startMs === null || endMs === null) {
+      reason = 'missing or invalid ISO-8601 timestamp with timezone';
+    } else if (endMs < startMs) {
+      reason = 'end timestamp is earlier than start timestamp';
+    }
+
+    const valid = reason === null;
+    const durationMs = valid ? endMs - startMs : null;
     perAgent.push({
       name: agent.name,
       status: agent.status,
-      started: agent.started || null,
-      ended: agent.ended || null,
+      started: rawStart || null,
+      ended: rawEnd || null,
       durationMs,
+      valid,
     });
-    if (validInterval) intervals.push({ name: agent.name, startMs, endMs, durationMs });
+    if (valid) {
+      intervals.push({ name: agent.name, startMs, endMs, durationMs });
+    } else {
+      invalidIntervals.push({ name: agent.name, started: rawStart || null, ended: rawEnd || null, reason });
+    }
   }
 
   const overlappingPairs = [];
+  const allowedParallelPairs = [];
+  const unexpectedOverlaps = [];
   for (let i = 0; i < intervals.length; i += 1) {
     for (let j = i + 1; j < intervals.length; j += 1) {
       const a = intervals[i];
       const b = intervals[j];
       if (a.startMs < b.endMs && b.startMs < a.endMs) {
-        overlappingPairs.push([a.name, b.name]);
+        const pair = [a.name, b.name];
+        overlappingPairs.push(pair);
+        if (isPermittedParallelPair(a.name, b.name)) allowedParallelPairs.push(pair);
+        else unexpectedOverlaps.push(pair);
       }
     }
   }
@@ -1080,12 +1154,18 @@ function computeTiming(state) {
     return {
       available: false,
       status: 'NOT AVAILABLE',
+      source: 'orchestrator-recorded-timestamps',
       agentsExecuted,
       wallClockMs: null,
       sumAgentMs: null,
+      activeUnionMs: null,
       parallelVerified: false,
       overlappingPairs: [],
-      criticalPathAgent: null,
+      allowedParallelPairs: [],
+      unexpectedOverlaps: [],
+      longestAgent: null,
+      invalidIntervals,
+      duplicateAgents,
       perAgent,
     };
   }
@@ -1093,74 +1173,361 @@ function computeTiming(state) {
   const minStart = Math.min(...intervals.map((x) => x.startMs));
   const maxEnd = Math.max(...intervals.map((x) => x.endMs));
   const sumAgentMs = intervals.reduce((acc, x) => acc + x.durationMs, 0);
+  const activeUnionMs = computeActiveUnionMs(intervals);
   const longest = intervals.reduce((best, x) => (x.durationMs > best.durationMs ? x : best), intervals[0]);
 
   return {
     available: true,
     status: 'AVAILABLE',
+    source: 'orchestrator-recorded-timestamps',
     agentsExecuted,
     wallClockMs: maxEnd - minStart,
     sumAgentMs,
-    parallelVerified: overlappingPairs.length > 0,
+    activeUnionMs,
+    parallelVerified: allowedParallelPairs.length > 0 && unexpectedOverlaps.length === 0,
     overlappingPairs,
-    criticalPathAgent: { name: longest.name, durationMs: longest.durationMs },
+    allowedParallelPairs,
+    unexpectedOverlaps,
+    longestAgent: { name: longest.name, durationMs: longest.durationMs },
+    invalidIntervals,
+    duplicateAgents,
     perAgent,
   };
 }
 
-// Dependency-aware wave schedule for the current workflow state.
-// Phase 1: Wave 1 = [researcher, ui-ux-designer] (independent parallel batch);
-//          Wave 2 = [seo-specialist] (waits only for applicable UI/UX; never waits on NOT_APPLICABLE);
-//          Consolidation = [pm-architect-pass-2] (only when any specialist is applicable/completed).
-// Phase 2: [backend-engineer, frontend-engineer] (contract-first parallel when both applicable).
-// Phase 3: [spec-compliance-reviewer, quality-unslop-reviewer] (always one independent parallel batch).
-// Phase 4: [qa-engineer].
-function computeSchedule(state) {
+function seoExplicitlyDependsOnResearch(state, options = {}) {
+  if (typeof options.seoDependsOnResearch === 'boolean') return options.seoDependsOnResearch;
+  const seoReason = routingReason(state, 'seo-specialist');
+  return /\b(?:depends?\s+on|requires?|after)\s+(?:research|researcher)\b/i.test(seoReason);
+}
+
+// Dependency-aware, fail-closed scheduler aligned with computeResumeAction.
+// Never dispatches IN_PROGRESS, FAILED, BLOCKED, INTERRUPTED, or duplicate agents,
+// enforces phase prerequisites (approval, revision, artifacts, reviews, findings),
+// and starts SEO as soon as its real dependencies are satisfied without waiting on
+// unrelated Research work.
+function computeSchedule(state, workspaceDir = null, options = {}) {
+  const mk = ({ phase = state.phase || 'UNKNOWN', decision, wave = null, agents = [], parallelEligible = false, waitingFor = [], blockedBy = [], reason = '' }) => ({
+    phase,
+    decision,
+    wave,
+    agents,
+    parallelEligible,
+    waitingFor,
+    blockedBy,
+    reason,
+  });
+
+  if (!state.phaseValid) {
+    return mk({ decision: 'BLOCKED', blockedBy: [`unknown phase "${state.phase || ''}"`], reason: 'Workflow phase is unknown' });
+  }
+  if (state.phase === 'BLOCKED') {
+    return mk({ decision: 'BLOCKED', blockedBy: ['Phase is BLOCKED'], reason: 'Workflow is currently BLOCKED' });
+  }
+
+  // Shared fail-closed global state checks (matching computeResumeAction).
+  if (state.agentProblems && state.agentProblems.length > 0) {
+    return mk({ decision: 'BLOCKED', blockedBy: state.agentProblems.slice(0, 4), reason: 'Duplicate or invalid agent rows' });
+  }
+  const unknownAgent = (state.agents || []).find((a) => !VALID_STATUSES.has(a.status));
+  if (unknownAgent) {
+    return mk({ decision: 'BLOCKED', blockedBy: [`agent ${unknownAgent.name} has unknown status "${unknownAgent.status}"`], reason: 'Unknown agent status fails closed' });
+  }
+  const failedAgent = (state.agents || []).find((a) => a.status === 'FAILED');
+  if (failedAgent) {
+    return mk({ decision: 'BLOCKED', blockedBy: [`${failedAgent.name} is FAILED; assess failure before retry`], reason: 'Failed agent blocks automatic scheduling' });
+  }
+  const blockedAgent = (state.agents || []).find((a) => a.status === 'BLOCKED');
+  if (blockedAgent) {
+    return mk({ decision: 'BLOCKED', blockedBy: [`${blockedAgent.name} is BLOCKED`], reason: 'Blocked agent must be resolved first' });
+  }
+  if (state.modeRaw && !state.modeValid) {
+    return mk({ decision: 'BLOCKED', blockedBy: [`unknown execution mode "${state.modeRaw}"`], reason: 'Invalid execution mode fails closed' });
+  }
+  const rProblems = routingProblems(state);
+  if (rProblems.length > 0) {
+    return mk({ decision: 'BLOCKED', blockedBy: rProblems.slice(0, 4), reason: 'Routing plan conflict' });
+  }
+  if (state.artifactProblems && state.artifactProblems.length > 0) {
+    return mk({ decision: 'BLOCKED', blockedBy: state.artifactProblems.slice(0, 4), reason: 'Invalid Artifacts block' });
+  }
+
+  const statusOf = (name) => {
+    const row = findAgent(state, name);
+    return row ? row.status : 'NOT_STARTED';
+  };
   const isNotApplicable = (name) => {
     const planned = routingDecision(state, name);
-    const row = findAgent(state, name);
-    return planned === 'NOT_APPLICABLE' || (row && row.status === 'NOT_APPLICABLE');
+    return planned === 'NOT_APPLICABLE' || statusOf(name) === 'NOT_APPLICABLE';
   };
-  const isCompleted = (name) => {
-    const row = findAgent(state, name);
-    return Boolean(row && row.status === 'COMPLETED');
-  };
+  const isCompleted = (name) => statusOf(name) === 'COMPLETED';
+  const isRunning = (name) => statusOf(name) === 'IN_PROGRESS';
+  const isInterrupted = (name) => statusOf(name) === 'INTERRUPTED';
+
+  // Approval binding check for any approved record.
+  if (state.approval.state === 'approved' && !state.approvalValidForCurrentRevision) {
+    return mk({
+      decision: 'BLOCKED',
+      blockedBy: ['Approval is not bound to current contract revision; recheck specialists and re-approve'],
+      reason: 'Stale or unbound approval blocks scheduling',
+    });
+  }
+
+  // Artifact integrity checks when workspaceDir is available.
+  if (workspaceDir && ['PHASE_2', 'PHASE_3', 'PHASE_4'].includes(state.phase)) {
+    const issues = inspectSpecialistArtifacts(state, workspaceDir, { validateContent: true });
+    if (issues.length > 0) {
+      return mk({
+        decision: 'BLOCKED',
+        blockedBy: issues.map((i) => i.message).slice(0, 4),
+        reason: 'Specialist artifact integrity check failed',
+      });
+    }
+  }
+
+  if (state.phase === 'DONE') {
+    if (workspaceDir) {
+      const terminalProblems = validateTerminalState(state, workspaceDir);
+      if (terminalProblems.length > 0) {
+        return mk({ decision: 'BLOCKED', wave: 'DONE', blockedBy: terminalProblems.slice(0, 4), reason: 'Terminal DONE state is invalid' });
+      }
+    }
+    return mk({ decision: 'NO_WORK', wave: 'DONE', reason: 'Workflow completed' });
+  }
+
+  if (state.phase === 'AWAITING_APPROVAL') {
+    if (workspaceDir) {
+      const gate = validatePhaseOneGate(state, workspaceDir);
+      if (!gate.ok) {
+        return mk({ decision: 'BLOCKED', wave: '1F_GATE', blockedBy: [gate.reason], reason: 'Phase 1 gate validation failed' });
+      }
+    }
+    return mk({ decision: 'WAIT_FOR_HUMAN_APPROVAL', wave: '1F_GATE', waitingFor: ['human-approval'], reason: 'Human approval required before Phase 2' });
+  }
 
   if (state.phase === 'PHASE_1') {
+    if (workspaceDir) {
+      const p1Issues = inspectSpecialistArtifacts(state, workspaceDir).filter((i) => i.action !== 'BLOCKED_STALE_ARTIFACT');
+      if (p1Issues.length > 0) {
+        return mk({ decision: 'BLOCKED', wave: 'PHASE_1', blockedBy: p1Issues.map((i) => i.message).slice(0, 4), reason: 'Phase 1 artifact consistency failed' });
+      }
+    }
+    if (isInterrupted('pm-architect')) {
+      return mk({ decision: 'BLOCKED', wave: '1A', blockedBy: ['pm-architect is INTERRUPTED; explicit recovery decision required'], reason: 'Interrupted agent requires recovery decision' });
+    }
+    if (isRunning('pm-architect')) {
+      return mk({ decision: 'WAIT', wave: '1A', waitingFor: ['pm-architect'], reason: 'Waiting for pm-architect pass 1 to finish' });
+    }
     if (!isCompleted('pm-architect')) {
-      return { phase: 'PHASE_1', wave: '1A', agents: ['pm-architect'], parallelEligible: false, blockedBy: [] };
+      return mk({ decision: 'RUN', wave: '1A', agents: ['pm-architect'], reason: 'Run PM & Architect pass 1' });
     }
-    const wave1 = ['researcher', 'ui-ux-designer'].filter((name) => !isNotApplicable(name) && !isCompleted(name));
-    if (wave1.length > 0) {
-      return { phase: 'PHASE_1', wave: '1_WAVE_1', agents: wave1, parallelEligible: wave1.length > 1, blockedBy: [] };
+
+    const specialists = ['researcher', 'ui-ux-designer', 'seo-specialist'];
+    const interruptedSpec = specialists.find((name) => !isNotApplicable(name) && isInterrupted(name));
+    if (interruptedSpec) {
+      return mk({
+        decision: 'BLOCKED',
+        wave: '1_SPECIALISTS',
+        blockedBy: [`${interruptedSpec} is INTERRUPTED; explicit recovery decision required`],
+        reason: 'Interrupted specialist requires explicit recovery decision',
+      });
     }
-    const seoNeeded = !isNotApplicable('seo-specialist') && !isCompleted('seo-specialist');
-    if (seoNeeded) {
-      return { phase: 'PHASE_1', wave: '1_WAVE_2', agents: ['seo-specialist'], parallelEligible: false, blockedBy: [] };
+
+    const ready = [];
+    const running = [];
+    const waitingDeps = [];
+
+    for (const name of ['researcher', 'ui-ux-designer']) {
+      if (isNotApplicable(name) || isCompleted(name)) continue;
+      if (isRunning(name)) running.push(name);
+      else ready.push(name);
     }
-    const anySpecialistCompleted = ['researcher', 'ui-ux-designer', 'seo-specialist'].some((name) => isCompleted(name));
-    if (anySpecialistCompleted && !isCompleted('pm-architect-pass-2')) {
-      return { phase: 'PHASE_1', wave: '1E', agents: ['pm-architect-pass-2'], parallelEligible: false, blockedBy: [] };
+
+    if (!isNotApplicable('seo-specialist') && !isCompleted('seo-specialist')) {
+      if (isRunning('seo-specialist')) {
+        running.push('seo-specialist');
+      } else {
+        const uiReady = options.seoDependsOnUiUx === false || isNotApplicable('ui-ux-designer') || isCompleted('ui-ux-designer');
+        const needsResearch = seoExplicitlyDependsOnResearch(state, options);
+        const researchReady = !needsResearch || isNotApplicable('researcher') || isCompleted('researcher');
+        if (uiReady && researchReady) {
+          ready.push('seo-specialist');
+        } else {
+          if (!uiReady) waitingDeps.push('ui-ux-designer');
+          if (!researchReady) waitingDeps.push('researcher');
+        }
+      }
     }
-    return { phase: 'PHASE_1', wave: '1F_GATE', agents: [], parallelEligible: false, blockedBy: [] };
+
+    if (ready.length > 0) {
+      const wave = ready.length === 1 && ready[0] === 'seo-specialist' ? '1_WAVE_2' : '1_WAVE_1';
+      return mk({
+        decision: 'RUN',
+        wave,
+        agents: ready,
+        parallelEligible: ready.length > 1,
+        waitingFor: running,
+        reason: ready.length > 1
+          ? `Launch independent specialists in parallel: ${ready.join(', ')}`
+          : `Launch ready specialist: ${ready[0]}`,
+      });
+    }
+
+    if (running.length > 0) {
+      return mk({
+        decision: 'WAIT',
+        wave: '1_SPECIALISTS',
+        waitingFor: running,
+        reason: `Waiting for running specialist(s): ${running.join(', ')}`,
+      });
+    }
+
+    const anySpecialistCompleted = specialists.some((name) => isCompleted(name));
+    if (anySpecialistCompleted) {
+      if (isInterrupted('pm-architect-pass-2')) {
+        return mk({ decision: 'BLOCKED', wave: '1E', blockedBy: ['pm-architect-pass-2 is INTERRUPTED; explicit recovery decision required'], reason: 'Interrupted PM pass 2 requires recovery decision' });
+      }
+      if (isRunning('pm-architect-pass-2')) {
+        return mk({ decision: 'WAIT', wave: '1E', waitingFor: ['pm-architect-pass-2'], reason: 'Waiting for pm-architect pass 2' });
+      }
+      if (!isCompleted('pm-architect-pass-2')) {
+        return mk({ decision: 'RUN', wave: '1E', agents: ['pm-architect-pass-2'], reason: 'Consolidate completed specialist reports' });
+      }
+    }
+
+    if (workspaceDir) {
+      const gate = validatePhaseOneGate(state, workspaceDir);
+      if (!gate.ok) {
+        return mk({ decision: 'BLOCKED', wave: '1F_GATE', blockedBy: [gate.reason], reason: 'Phase 1 gate validation failed' });
+      }
+    }
+    return mk({ decision: 'WAIT_FOR_HUMAN_APPROVAL', wave: '1F_GATE', waitingFor: ['human-approval'], reason: 'Phase 1 ready for Human Approval Gate' });
   }
 
   if (state.phase === 'PHASE_2') {
-    const workers = WORKER_AGENTS.filter((name) => !isNotApplicable(name) && !isCompleted(name));
-    return { phase: 'PHASE_2', wave: '2_WORKERS', agents: workers, parallelEligible: workers.length > 1, blockedBy: [] };
+    if (!state.approvalValidForCurrentRevision) {
+      return mk({
+        decision: 'BLOCKED',
+        wave: '2_WORKERS',
+        blockedBy: ['Phase 2 requires recorded human approval for the current contract revision'],
+        reason: 'Unapproved contract cannot enter Phase 2',
+      });
+    }
+    for (const worker of WORKER_AGENTS) {
+      if (!isNotApplicable(worker) && isInterrupted(worker)) {
+        return mk({
+          decision: 'BLOCKED',
+          wave: '2_WORKERS',
+          blockedBy: [`${worker} is INTERRUPTED; inspect diff and ask user before re-spawning`],
+          reason: 'Interrupted worker requires explicit user decision',
+        });
+      }
+    }
+    const ready = WORKER_AGENTS.filter((name) => !isNotApplicable(name) && !isCompleted(name) && !isRunning(name));
+    const running = WORKER_AGENTS.filter((name) => !isNotApplicable(name) && isRunning(name));
+    if (ready.length > 0) {
+      return mk({
+        decision: 'RUN',
+        wave: '2_WORKERS',
+        agents: ready,
+        parallelEligible: ready.length > 1,
+        waitingFor: running,
+        reason: ready.length > 1 ? 'Launch Backend and Frontend in contract-first parallel batch' : `Launch worker: ${ready[0]}`,
+      });
+    }
+    if (running.length > 0) {
+      return mk({ decision: 'WAIT', wave: '2_WORKERS', waitingFor: running, reason: `Waiting for running worker(s): ${running.join(', ')}` });
+    }
+    return mk({ decision: 'NO_WORK', wave: '2_WORKERS', reason: 'Phase 2 workers completed; ready for Phase 3 review' });
   }
 
   if (state.phase === 'PHASE_3') {
-    const reviewers = ['spec-compliance-reviewer', 'quality-unslop-reviewer'].filter((name) => !isCompleted(name));
-    return { phase: 'PHASE_3', wave: '3_REVIEWERS', agents: reviewers, parallelEligible: reviewers.length > 1, blockedBy: [] };
+    if (!state.approvalValidForCurrentRevision) {
+      return mk({ decision: 'BLOCKED', wave: '3_REVIEWERS', blockedBy: ['Phase 3 requires valid contract approval'], reason: 'Unapproved contract' });
+    }
+    const incompleteWorkers = WORKER_AGENTS.filter((name) => !isNotApplicable(name) && !isCompleted(name));
+    if (incompleteWorkers.length > 0) {
+      return mk({
+        decision: 'BLOCKED',
+        wave: '3_REVIEWERS',
+        blockedBy: [`Phase 2 workers not completed: ${incompleteWorkers.join(', ')}`],
+        reason: 'Implementation must complete before Phase 3 review',
+      });
+    }
+    const reviewers = ['spec-compliance-reviewer', 'quality-unslop-reviewer'];
+    const skippedReviewer = reviewers.find((name) => isNotApplicable(name));
+    if (skippedReviewer) {
+      return mk({ decision: 'BLOCKED', wave: '3_REVIEWERS', blockedBy: [`${skippedReviewer} cannot be NOT_APPLICABLE`], reason: 'Both reviewers are mandatory' });
+    }
+    const interruptedReviewer = reviewers.find((name) => isInterrupted(name));
+    if (interruptedReviewer) {
+      return mk({ decision: 'BLOCKED', wave: '3_REVIEWERS', blockedBy: [`${interruptedReviewer} is INTERRUPTED; explicit recovery decision required`], reason: 'Interrupted reviewer requires recovery decision' });
+    }
+    const openBlocking = openBlockingFindings(state.findings);
+    if (openBlocking.length > 0) {
+      return mk({
+        decision: 'BLOCKED',
+        wave: '3_REVIEWERS',
+        blockedBy: [`${openBlocking.length} unresolved Critical/High finding(s): ${openBlocking.map((f) => f.id).join(', ')}`],
+        reason: 'Critical/High review findings block progression to QA',
+      });
+    }
+    const ready = reviewers.filter((name) => !isCompleted(name) && !isRunning(name));
+    const running = reviewers.filter((name) => isRunning(name));
+    if (ready.length > 0) {
+      return mk({
+        decision: 'RUN',
+        wave: '3_REVIEWERS',
+        agents: ready,
+        parallelEligible: ready.length > 1,
+        waitingFor: running,
+        reason: ready.length > 1 ? 'Launch both independent reviewers in parallel on one snapshot' : `Launch reviewer: ${ready[0]}`,
+      });
+    }
+    if (running.length > 0) {
+      return mk({ decision: 'WAIT', wave: '3_REVIEWERS', waitingFor: running, reason: `Waiting for running reviewer(s): ${running.join(', ')}` });
+    }
+    return mk({ decision: 'NO_WORK', wave: '3_REVIEWERS', reason: 'Both independent reviews completed; ready for Phase 4 QA' });
   }
 
   if (state.phase === 'PHASE_4') {
-    const qa = isCompleted('qa-engineer') ? [] : ['qa-engineer'];
-    return { phase: 'PHASE_4', wave: '4_QA', agents: qa, parallelEligible: false, blockedBy: [] };
+    if (!state.approvalValidForCurrentRevision) {
+      return mk({ decision: 'BLOCKED', wave: '4_QA', blockedBy: ['Phase 4 requires valid contract approval'], reason: 'Unapproved contract' });
+    }
+    const incompleteReviewers = ['spec-compliance-reviewer', 'quality-unslop-reviewer'].filter((name) => !isCompleted(name));
+    if (incompleteReviewers.length > 0) {
+      return mk({
+        decision: 'BLOCKED',
+        wave: '4_QA',
+        blockedBy: [`Reviewers must complete before QA: ${incompleteReviewers.join(', ')}`],
+        reason: 'Both independent reviews must complete before QA',
+      });
+    }
+    const openBlocking = openBlockingFindings(state.findings);
+    if (openBlocking.length > 0) {
+      return mk({
+        decision: 'BLOCKED',
+        wave: '4_QA',
+        blockedBy: [`${openBlocking.length} unresolved Critical/High finding(s) block QA: ${openBlocking.map((f) => f.id).join(', ')}`],
+        reason: 'Critical/High findings must be resolved before QA',
+      });
+    }
+    if (isNotApplicable('qa-engineer')) {
+      return mk({ decision: 'BLOCKED', wave: '4_QA', blockedBy: ['qa-engineer cannot be NOT_APPLICABLE'], reason: 'QA is mandatory' });
+    }
+    if (isInterrupted('qa-engineer')) {
+      return mk({ decision: 'BLOCKED', wave: '4_QA', blockedBy: ['qa-engineer is INTERRUPTED; verify workspace fingerprint and ask user before re-running QA'], reason: 'Interrupted QA requires explicit recovery decision' });
+    }
+    if (isRunning('qa-engineer')) {
+      return mk({ decision: 'WAIT', wave: '4_QA', waitingFor: ['qa-engineer'], reason: 'QA execution is already IN_PROGRESS; do not launch duplicate QA' });
+    }
+    if (!isCompleted('qa-engineer')) {
+      return mk({ decision: 'RUN', wave: '4_QA', agents: ['qa-engineer'], reason: 'Run QA in isolated disposable copy' });
+    }
+    return mk({ decision: 'NO_WORK', wave: '4_QA', reason: 'QA completed; ready for Phase 5 final report' });
   }
 
-  return { phase: state.phase || 'UNKNOWN', wave: null, agents: [], parallelEligible: false, blockedBy: [] };
+  return mk({ decision: 'BLOCKED', blockedBy: [`Unhandled phase "${state.phase}"`], reason: 'Unhandled workflow phase' });
 }
 function openBlockingFindings(findings) {
   return findings.filter(
@@ -1610,7 +1977,7 @@ function computeResumeAction(workspaceDir) {
       return {
         action: spec.action,
         reason: `${spec.agent} is ${row ? row.status : 'NOT_STARTED'}`,
-        schedule: computeSchedule(state),
+        schedule: computeSchedule(state, workspaceDir),
         completedSteps,
         state,
       };
@@ -1672,7 +2039,7 @@ function computeResumeAction(workspaceDir) {
     if (workerDone('backend-engineer') && workerDone('frontend-engineer')) {
       return { action: 'ENTER_PHASE_3_REVIEW', reason: 'Phase 2 workers completed', completedSteps, state };
     }
-    return { action: 'RUN_PHASE_2_WORKERS', reason: 'Approved contract ready for remaining Phase 2 workers', schedule: computeSchedule(state), completedSteps, state };
+    return { action: 'RUN_PHASE_2_WORKERS', reason: 'Approved contract ready for remaining Phase 2 workers', schedule: computeSchedule(state, workspaceDir), completedSteps, state };
   }
 
   if (state.phase === 'PHASE_3') {
@@ -1696,7 +2063,7 @@ function computeResumeAction(workspaceDir) {
     if (r1 && r1.status === 'COMPLETED' && r2 && r2.status === 'COMPLETED') {
       return { action: 'ENTER_PHASE_4_QA', reason: 'Both reviews completed with no open Critical/High findings', completedSteps, state };
     }
-    return { action: 'RUN_PHASE_3_REVIEWERS', reason: 'Complete independent reviewers on review snapshot', schedule: computeSchedule(state), completedSteps, state };
+    return { action: 'RUN_PHASE_3_REVIEWERS', reason: 'Complete independent reviewers on review snapshot', schedule: computeSchedule(state, workspaceDir), completedSteps, state };
   }
 
   if (state.phase === 'PHASE_4') {
@@ -1770,8 +2137,9 @@ function main(argv) {
       return 1;
     }
     const st = parseWorkflowState(fs.readFileSync(contractFile, 'utf8'));
-    console.log(JSON.stringify(computeSchedule(st), null, 2));
-    return 0;
+    const result = computeSchedule(st, ws);
+    console.log(JSON.stringify(result, null, 2));
+    return result.decision === 'BLOCKED' ? 1 : 0;
   }
   if (cmd === 'timing') {
     if (!target || !fs.existsSync(target)) {

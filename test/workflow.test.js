@@ -1095,7 +1095,7 @@ test('two-way agent and artifact consistency matrix and duplicate agent protecti
   assert.match(dupAgentRes.reason, /duplicate agent row/i);
 });
 
-test('computeSchedule and CLI schedule emit dependency-aware parallel waves across Phases 1 to 4', () => {
+test('computeSchedule and CLI schedule enforce states, phase gates (1-5), and earliest-safe-start dependencies', () => {
   const body = numberedDoc(15);
   const rev = wf.computeContractRevision(body);
 
@@ -1109,27 +1109,70 @@ test('computeSchedule and CLI schedule emit dependency-aware parallel waves acro
     '- pm-architect | pm-1 | 2026-12-15T10:00:00Z | 2026-12-15T10:01:00Z | COMPLETED | native',
   ].join('\n')));
   const s1 = wf.computeSchedule(p1Wave1);
+  assert.strictEqual(s1.decision, 'RUN');
   assert.strictEqual(s1.wave, '1_WAVE_1');
   assert.deepStrictEqual(s1.agents, ['researcher', 'ui-ux-designer']);
   assert.strictEqual(s1.parallelEligible, true);
 
-  // Phase 1 Wave 2: SEO runs once Wave 1 is done (or NOT_APPLICABLE) without waiting on inapplicable agents
-  const p1Wave2 = wf.parseWorkflowState(makeContract(body, [
+  // IN_PROGRESS agent is never relaunched; independent ready agent CAN still launch alongside it
+  const p1PartialRunning = wf.parseWorkflowState(makeContract(body, [
     'Phase: PHASE_1',
     'Mode: standard',
     `Contract revision: ${rev}`,
     'Approval: pending',
     'Agents:',
     '- pm-architect | pm-1 | 2026-12-15T10:00:00Z | 2026-12-15T10:01:00Z | COMPLETED | native',
-    '- researcher | - | - | - | NOT_APPLICABLE | native',
+    '- researcher | r-1 | 2026-12-15T10:01:05Z | - | IN_PROGRESS | native',
+  ].join('\n')));
+  const sPartial = wf.computeSchedule(p1PartialRunning);
+  assert.strictEqual(sPartial.decision, 'RUN');
+  assert.deepStrictEqual(sPartial.agents, ['ui-ux-designer']);
+  assert.deepStrictEqual(sPartial.waitingFor, ['researcher']);
+
+  // Earliest-safe-start: SEO launches as soon as UI/UX is COMPLETED even while unrelated Researcher is IN_PROGRESS
+  const p1SeoEarly = wf.parseWorkflowState(makeContract(body, [
+    'Phase: PHASE_1',
+    'Mode: standard',
+    `Contract revision: ${rev}`,
+    'Approval: pending',
+    'Agents:',
+    '- pm-architect | pm-1 | 2026-12-15T10:00:00Z | 2026-12-15T10:01:00Z | COMPLETED | native',
+    '- researcher | r-1 | 2026-12-15T10:01:05Z | - | IN_PROGRESS | native',
     '- ui-ux-designer | ux-1 | 2026-12-15T10:01:05Z | 2026-12-15T10:02:00Z | COMPLETED | native',
   ].join('\n')));
-  const s2 = wf.computeSchedule(p1Wave2);
-  assert.strictEqual(s2.wave, '1_WAVE_2');
-  assert.deepStrictEqual(s2.agents, ['seo-specialist']);
-  assert.strictEqual(s2.parallelEligible, false);
+  const sSeoEarly = wf.computeSchedule(p1SeoEarly);
+  assert.strictEqual(sSeoEarly.decision, 'RUN');
+  assert.strictEqual(sSeoEarly.wave, '1_WAVE_2');
+  assert.deepStrictEqual(sSeoEarly.agents, ['seo-specialist']);
+  assert.deepStrictEqual(sSeoEarly.waitingFor, ['researcher']);
 
-  // Phase 1 skips PM pass 2 when all specialists are NOT_APPLICABLE
+  // When SEO explicitly depends on Researcher, SEO waits while Researcher is IN_PROGRESS
+  const p1SeoWaitsResearch = wf.parseWorkflowState(makeContract(body, [
+    'Phase: PHASE_1',
+    'Mode: standard',
+    `Contract revision: ${rev}`,
+    'Approval: pending',
+    'Routing:',
+    '- pm-architect | REQUIRED | always',
+    '- researcher | REQUIRED | external SEO standard check',
+    '- ui-ux-designer | NOT_APPLICABLE | metadata only',
+    '- seo-specialist | REQUIRED | public landing page; depends on researcher findings',
+    '- backend-engineer | REQUIRED | metadata route',
+    '- frontend-engineer | NOT_APPLICABLE | server rendered',
+    '- spec-compliance-reviewer | REQUIRED | always',
+    '- quality-unslop-reviewer | REQUIRED | always',
+    '- qa-engineer | REQUIRED | always',
+    'Agents:',
+    '- pm-architect | pm-1 | 2026-12-15T10:00:00Z | 2026-12-15T10:01:00Z | COMPLETED | native',
+    '- researcher | r-1 | 2026-12-15T10:01:05Z | - | IN_PROGRESS | native',
+    '- ui-ux-designer | - | - | - | NOT_APPLICABLE | native',
+  ].join('\n')));
+  const sSeoWait = wf.computeSchedule(p1SeoWaitsResearch);
+  assert.strictEqual(sSeoWait.decision, 'WAIT');
+  assert.deepStrictEqual(sSeoWait.agents, []);
+  assert.deepStrictEqual(sSeoWait.waitingFor, ['researcher']);
+
+  // Phase 1 skips PM pass 2 when all specialists are NOT_APPLICABLE -> WAIT_FOR_HUMAN_APPROVAL
   const p1NoSpec = wf.parseWorkflowState(makeContract(body, [
     'Phase: PHASE_1',
     'Mode: lean',
@@ -1141,9 +1184,59 @@ test('computeSchedule and CLI schedule emit dependency-aware parallel waves acro
     '- ui-ux-designer | - | - | - | NOT_APPLICABLE | native',
     '- seo-specialist | - | - | - | NOT_APPLICABLE | native',
   ].join('\n')));
-  assert.strictEqual(wf.computeSchedule(p1NoSpec).wave, '1F_GATE');
+  const sGate = wf.computeSchedule(p1NoSpec);
+  assert.strictEqual(sGate.decision, 'WAIT_FOR_HUMAN_APPROVAL');
+  assert.strictEqual(sGate.wave, '1F_GATE');
 
-  // Phase 2: Backend + Frontend parallel-eligible when both applicable
+  // FAILED, BLOCKED, INTERRUPTED, duplicate, and unknown statuses all fail closed (never auto-retried)
+  for (const badStatus of ['FAILED', 'BLOCKED', 'INTERRUPTED', 'WEIRD_STATE']) {
+    const badState = wf.parseWorkflowState(makeContract(body, [
+      'Phase: PHASE_2',
+      'Mode: standard',
+      `Contract revision: ${rev}`,
+      `Approval: approved (${rev}, turn 2)`,
+      'Agents:',
+      '- pm-architect | pm-1 | 2026-12-15T10:00:00Z | 2026-12-15T10:01:00Z | COMPLETED | native',
+      `- backend-engineer | be-1 | 2026-12-15T10:02:00Z | - | ${badStatus} | native`,
+    ].join('\n')));
+    const res = wf.computeSchedule(badState);
+    assert.strictEqual(res.decision, 'BLOCKED', `status ${badStatus} must block automatic scheduling`);
+    assert.ok(res.blockedBy.length > 0, `status ${badStatus} must populate blockedBy`);
+  }
+
+  // Phase 2 gate: unapproved or stale approval blocks CLI schedule (exit 1)
+  const p2UnapprovedDir = writeWs({
+    'docs/task-contract.md': makeContract(body, [
+      'Phase: PHASE_2',
+      'Mode: standard',
+      `Contract revision: ${rev}`,
+      'Approval: pending',
+      'Agents: pm-architect | pm-1 | 2026-12-15T10:00:00Z | 2026-12-15T10:01:00Z | COMPLETED | native',
+    ].join('\n')),
+  });
+  const cliP2Unapproved = spawnSync(process.execPath, [WF_SCRIPT, 'schedule', p2UnapprovedDir], { encoding: 'utf8' });
+  assert.strictEqual(cliP2Unapproved.status, 1);
+  assert.strictEqual(JSON.parse(cliP2Unapproved.stdout).decision, 'BLOCKED');
+
+  // Phase 2 gate: missing required specialist artifact blocks CLI schedule
+  const p2MissingArtDir = writeWs({
+    'docs/task-contract.md': makeContract(body, [
+      'Phase: PHASE_2',
+      'Mode: standard',
+      `Contract revision: ${rev}`,
+      `Approval: approved (${rev}, turn 2)`,
+      'Agents:',
+      '- pm-architect | pm-1 | 2026-12-15T10:00:00Z | 2026-12-15T10:01:00Z | COMPLETED | native',
+      '- researcher | r-1 | 2026-12-15T10:01:05Z | 2026-12-15T10:02:00Z | COMPLETED | native',
+      'Artifacts:',
+      '- research-report | COMPLETED | sha256:abcdef123456',
+    ].join('\n')),
+  });
+  const cliP2MissingArt = spawnSync(process.execPath, [WF_SCRIPT, 'schedule', p2MissingArtDir], { encoding: 'utf8' });
+  assert.strictEqual(cliP2MissingArt.status, 1);
+  assert.strictEqual(JSON.parse(cliP2MissingArt.stdout).decision, 'BLOCKED');
+
+  // Phase 2: Backend + Frontend parallel-eligible when approved & both applicable
   const p2Both = wf.parseWorkflowState(makeContract(body, [
     'Phase: PHASE_2',
     'Mode: standard',
@@ -1153,11 +1246,24 @@ test('computeSchedule and CLI schedule emit dependency-aware parallel waves acro
     '- pm-architect | pm-1 | 2026-12-15T10:00:00Z | 2026-12-15T10:01:00Z | COMPLETED | native',
   ].join('\n')));
   const sP2 = wf.computeSchedule(p2Both);
+  assert.strictEqual(sP2.decision, 'RUN');
   assert.strictEqual(sP2.wave, '2_WORKERS');
   assert.deepStrictEqual(sP2.agents, ['backend-engineer', 'frontend-engineer']);
   assert.strictEqual(sP2.parallelEligible, true);
 
-  // Phase 3: Both reviewers always scheduled as one independent parallel wave
+  // Phase 3 gate: blocked before workers complete
+  const p3Early = wf.parseWorkflowState(makeContract(body, [
+    'Phase: PHASE_3',
+    'Mode: standard',
+    `Contract revision: ${rev}`,
+    `Approval: approved (${rev}, turn 2)`,
+    'Agents:',
+    '- pm-architect | pm-1 | 2026-12-15T10:00:00Z | 2026-12-15T10:01:00Z | COMPLETED | native',
+    '- backend-engineer | be-1 | 2026-12-15T10:02:00Z | - | IN_PROGRESS | native',
+  ].join('\n')));
+  assert.strictEqual(wf.computeSchedule(p3Early).decision, 'BLOCKED');
+
+  // Phase 3: Both reviewers scheduled as one independent parallel wave
   const p3Dir = writeWs({
     'docs/task-contract.md': makeContract(body, [
       'Phase: PHASE_3',
@@ -1173,16 +1279,88 @@ test('computeSchedule and CLI schedule emit dependency-aware parallel waves acro
   const cliSched = spawnSync(process.execPath, [WF_SCRIPT, 'schedule', p3Dir], { encoding: 'utf8' });
   assert.strictEqual(cliSched.status, 0);
   const sP3 = JSON.parse(cliSched.stdout);
+  assert.strictEqual(sP3.decision, 'RUN');
   assert.strictEqual(sP3.wave, '3_REVIEWERS');
   assert.deepStrictEqual(sP3.agents, ['spec-compliance-reviewer', 'quality-unslop-reviewer']);
   assert.strictEqual(sP3.parallelEligible, true);
+
+  // Phase 4 negative gates: blocked before both reviewers complete, blocked on open Critical/High, WAIT when QA IN_PROGRESS
+  const p4NoReview = wf.parseWorkflowState(makeContract(body, [
+    'Phase: PHASE_4',
+    'Mode: standard',
+    `Contract revision: ${rev}`,
+    `Approval: approved (${rev}, turn 2)`,
+    'Agents:',
+    '- pm-architect | pm-1 | 2026-12-15T10:00:00Z | 2026-12-15T10:01:00Z | COMPLETED | native',
+    '- spec-compliance-reviewer | sr-1 | 2026-12-15T10:04:00Z | 2026-12-15T10:05:00Z | COMPLETED | native',
+  ].join('\n')));
+  assert.strictEqual(wf.computeSchedule(p4NoReview).decision, 'BLOCKED');
+
+  const p4OpenFinding = wf.parseWorkflowState(makeContract(body, [
+    'Phase: PHASE_4',
+    'Mode: standard',
+    `Contract revision: ${rev}`,
+    `Approval: approved (${rev}, turn 2)`,
+    'Agents:',
+    '- pm-architect | pm-1 | 2026-12-15T10:00:00Z | 2026-12-15T10:01:00Z | COMPLETED | native',
+    '- spec-compliance-reviewer | sr-1 | 2026-12-15T10:04:00Z | 2026-12-15T10:05:00Z | COMPLETED | native',
+    '- quality-unslop-reviewer | qr-1 | 2026-12-15T10:04:00Z | 2026-12-15T10:05:00Z | COMPLETED | native',
+    'Review findings: F-1 | High | backend-engineer | open',
+  ].join('\n')));
+  assert.strictEqual(wf.computeSchedule(p4OpenFinding).decision, 'BLOCKED');
+
+  const p4Running = wf.parseWorkflowState(makeContract(body, [
+    'Phase: PHASE_4',
+    'Mode: standard',
+    `Contract revision: ${rev}`,
+    `Approval: approved (${rev}, turn 2)`,
+    'Agents:',
+    '- pm-architect | pm-1 | 2026-12-15T10:00:00Z | 2026-12-15T10:01:00Z | COMPLETED | native',
+    '- spec-compliance-reviewer | sr-1 | 2026-12-15T10:04:00Z | 2026-12-15T10:05:00Z | COMPLETED | native',
+    '- quality-unslop-reviewer | qr-1 | 2026-12-15T10:04:00Z | 2026-12-15T10:05:00Z | COMPLETED | native',
+    '- qa-engineer | qa-1 | 2026-12-15T10:06:00Z | - | IN_PROGRESS | native',
+  ].join('\n')));
+  const sP4Wait = wf.computeSchedule(p4Running);
+  assert.strictEqual(sP4Wait.decision, 'WAIT');
+  assert.deepStrictEqual(sP4Wait.agents, []);
+  assert.deepStrictEqual(sP4Wait.waitingFor, ['qa-engineer']);
+
+  // Phase 4 positive: launches qa-engineer when both reviewers completed and no open blocking findings
+  const p4Ready = wf.parseWorkflowState(makeContract(body, [
+    'Phase: PHASE_4',
+    'Mode: standard',
+    `Contract revision: ${rev}`,
+    `Approval: approved (${rev}, turn 2)`,
+    'Agents:',
+    '- pm-architect | pm-1 | 2026-12-15T10:00:00Z | 2026-12-15T10:01:00Z | COMPLETED | native',
+    '- spec-compliance-reviewer | sr-1 | 2026-12-15T10:04:00Z | 2026-12-15T10:05:00Z | COMPLETED | native',
+    '- quality-unslop-reviewer | qr-1 | 2026-12-15T10:04:00Z | 2026-12-15T10:05:00Z | COMPLETED | native',
+  ].join('\n')));
+  const sP4Run = wf.computeSchedule(p4Ready);
+  assert.strictEqual(sP4Run.decision, 'RUN');
+  assert.strictEqual(sP4Run.wave, '4_QA');
+  assert.deepStrictEqual(sP4Run.agents, ['qa-engineer']);
+
+  // Phase 5 (DONE) gate: invalid terminal state (missing QA) blocks CLI schedule
+  const doneNoQaDir = writeWs({
+    'docs/task-contract.md': makeContract(body, [
+      'Phase: DONE',
+      'Mode: lean',
+      `Contract revision: ${rev}`,
+      `Approval: approved (${rev}, turn 2)`,
+      'Agents: pm-architect | pm-1 | 2026-12-15T10:00:00Z | 2026-12-15T10:01:00Z | COMPLETED | native',
+    ].join('\n')),
+  });
+  const cliDoneBad = spawnSync(process.execPath, [WF_SCRIPT, 'schedule', doneNoQaDir], { encoding: 'utf8' });
+  assert.strictEqual(cliDoneBad.status, 1);
+  assert.strictEqual(JSON.parse(cliDoneBad.stdout).decision, 'BLOCKED');
 });
 
-test('computeTiming and CLI timing measure actual ISO-8601 durations, verify overlap, and never fabricate missing timestamps', () => {
+test('computeTiming and CLI timing enforce strict ISO-8601 timezones, permitted overlaps, union duration, and longestAgent', () => {
   const body = numberedDoc(15);
   const rev = wf.computeContractRevision(body);
 
-  // Overlapping parallel reviewers -> parallelVerified = true
+  // Permitted overlapping parallel reviewers -> parallelVerified = true, activeUnionMs < sumAgentMs
   const parallelContract = makeContract(body, [
     'Phase: DONE',
     'Mode: standard',
@@ -1190,6 +1368,7 @@ test('computeTiming and CLI timing measure actual ISO-8601 durations, verify ove
     `Approval: approved (${rev}, turn 2)`,
     'Agents:',
     '- pm-architect | pm-1 | 2026-12-15T10:00:00Z | 2026-12-15T10:01:00Z | COMPLETED | native',
+    '- researcher | - | - | - | NOT_APPLICABLE | native',
     '- spec-compliance-reviewer | sr-1 | 2026-12-15T10:02:00Z | 2026-12-15T10:04:00Z | COMPLETED | native',
     '- quality-unslop-reviewer | qr-1 | 2026-12-15T10:02:30Z | 2026-12-15T10:05:00Z | COMPLETED | native',
   ].join('\n'));
@@ -1198,36 +1377,52 @@ test('computeTiming and CLI timing measure actual ISO-8601 durations, verify ove
   assert.strictEqual(cliTime.status, 0);
   const timing = JSON.parse(cliTime.stdout);
   assert.strictEqual(timing.available, true);
-  assert.strictEqual(timing.agentsExecuted, 3);
+  assert.strictEqual(timing.source, 'orchestrator-recorded-timestamps');
+  assert.strictEqual(timing.agentsExecuted, 3, 'NOT_APPLICABLE is not counted as executed');
   assert.strictEqual(timing.wallClockMs, 300000);
   assert.strictEqual(timing.sumAgentMs, 330000);
+  assert.strictEqual(timing.activeUnionMs, 240000);
   assert.strictEqual(timing.parallelVerified, true);
-  assert.deepStrictEqual(timing.overlappingPairs, [['spec-compliance-reviewer', 'quality-unslop-reviewer']]);
-  assert.strictEqual(timing.criticalPathAgent.name, 'quality-unslop-reviewer');
-  assert.strictEqual(timing.criticalPathAgent.durationMs, 150000);
+  assert.deepStrictEqual(timing.allowedParallelPairs, [['spec-compliance-reviewer', 'quality-unslop-reviewer']]);
+  assert.deepStrictEqual(timing.unexpectedOverlaps, []);
+  assert.strictEqual(timing.longestAgent.name, 'quality-unslop-reviewer');
+  assert.strictEqual(timing.longestAgent.durationMs, 150000);
+  assert.strictEqual('criticalPathAgent' in timing, false, 'longestAgent is not mislabeled as criticalPathAgent');
 
-  // Sequential non-overlapping intervals -> parallelVerified = false
-  const serialState = wf.parseWorkflowState(makeContract(body, [
+  // Unexpected cross-phase overlap (pm-architect overlapping qa-engineer) -> NOT valid parallel execution
+  const crossPhase = wf.parseWorkflowState(makeContract(body, [
     'Phase: DONE',
     'Agents:',
-    '- spec-compliance-reviewer | sr-1 | 2026-12-15T10:02:00Z | 2026-12-15T10:03:00Z | COMPLETED | native',
-    '- quality-unslop-reviewer | qr-1 | 2026-12-15T10:03:00Z | 2026-12-15T10:04:00Z | COMPLETED | native',
+    '- pm-architect | pm-1 | 2026-12-15T10:00:00Z | 2026-12-15T10:03:00Z | COMPLETED | native',
+    '- qa-engineer | qa-1 | 2026-12-15T10:02:00Z | 2026-12-15T10:04:00Z | COMPLETED | native',
   ].join('\n')));
-  const serialTiming = wf.computeTiming(serialState);
-  assert.strictEqual(serialTiming.available, true);
-  assert.strictEqual(serialTiming.parallelVerified, false);
-  assert.deepStrictEqual(serialTiming.overlappingPairs, []);
+  const crossTiming = wf.computeTiming(crossPhase);
+  assert.strictEqual(crossTiming.parallelVerified, false);
+  assert.deepStrictEqual(crossTiming.unexpectedOverlaps, [['pm-architect', 'qa-engineer']]);
 
-  // Symbolic/missing timestamps ("t0", "-") -> NOT AVAILABLE, never fabricated
-  const noTimeState = wf.parseWorkflowState(makeContract(body, [
+  // Sequential & zero-duration intervals -> valid, not parallel
+  const seqZero = wf.parseWorkflowState(makeContract(body, [
     'Phase: DONE',
     'Agents:',
-    '- pm-architect | pm-1 | t0 | t1 | COMPLETED | native',
-    '- researcher | - | - | - | NOT_APPLICABLE | native',
+    '- spec-compliance-reviewer | sr-1 | 2026-12-15T10:02:00Z | 2026-12-15T10:02:00Z | COMPLETED | native',
+    '- quality-unslop-reviewer | qr-1 | 2026-12-15T10:02:00Z | 2026-12-15T10:03:00Z | COMPLETED | native',
   ].join('\n')));
-  const noTiming = wf.computeTiming(noTimeState);
-  assert.strictEqual(noTiming.available, false);
-  assert.strictEqual(noTiming.status, 'NOT AVAILABLE');
-  assert.strictEqual(noTiming.wallClockMs, null);
-  assert.strictEqual(noTiming.parallelVerified, false);
+  const seqTiming = wf.computeTiming(seqZero);
+  assert.strictEqual(seqTiming.available, true);
+  assert.strictEqual(seqTiming.perAgent[0].durationMs, 0);
+  assert.strictEqual(seqTiming.parallelVerified, false);
+
+  // Invalid timezone, calendar rollover, end-before-start, and symbolic timestamps are rejected and recorded in invalidIntervals
+  const badTimes = wf.parseWorkflowState(makeContract(body, [
+    'Phase: DONE',
+    'Agents:',
+    '- pm-architect | pm-1 | 2026-12-15T10:00:00 | 2026-12-15T10:01:00 | COMPLETED | native',
+    '- backend-engineer | be-1 | 2026-02-31T10:00:00Z | 2026-02-31T10:01:00Z | COMPLETED | native',
+    '- frontend-engineer | fe-1 | 2026-12-15T10:05:00Z | 2026-12-15T10:02:00Z | COMPLETED | native',
+    '- qa-engineer | qa-1 | t0 | t1 | COMPLETED | native',
+  ].join('\n')));
+  const badTiming = wf.computeTiming(badTimes);
+  assert.strictEqual(badTiming.available, false);
+  assert.strictEqual(badTiming.status, 'NOT AVAILABLE');
+  assert.strictEqual(badTiming.invalidIntervals.length, 4);
 });
