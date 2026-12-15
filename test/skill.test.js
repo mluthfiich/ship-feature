@@ -344,6 +344,12 @@ test('execution modes, routing plan, context packs, and token awareness are wire
   assert.match(skill, /BLOCKED_MISSING_ARTIFACT_HASH/, 'SKILL.md documents missing artifact hash blocker');
   assert.match(pack, /PM Discovery Brief/i, 'context-pack.md documents PM Discovery Brief boundary');
   assert.doesNotMatch(pack, /always includes contract section 13/i, 'context-pack.md accurately reflects specialist sections 1-5');
+  assert.match(skill, /Wave 1/, 'SKILL.md defines Phase 1 Wave 1');
+  assert.match(skill, /Wave 2/, 'SKILL.md defines Phase 1 Wave 2');
+  assert.match(skill, /Parallel: NO/, 'SKILL.md documents automatic serial fallback');
+  assert.match(skill, /no extra approval prompt/i, 'SKILL.md avoids extra approval round-trip for serial fallback');
+  assert.match(skill, /contract-first parallel/i, 'SKILL.md documents contract-first parallel Phase 2');
+  assert.match(skill, /scripts\/workflow-check\.js timing/, 'SKILL.md references actual timing helper');
   assert.match(roles, /STATUS/);
   assert.match(roles, /NEXT_ACTION/);
   assert.match(roles, /context pack/i);

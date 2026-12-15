@@ -1094,3 +1094,140 @@ test('two-way agent and artifact consistency matrix and duplicate agent protecti
   assert.strictEqual(dupAgentRes.action, 'BLOCKED_AGENT_STATUS');
   assert.match(dupAgentRes.reason, /duplicate agent row/i);
 });
+
+test('computeSchedule and CLI schedule emit dependency-aware parallel waves across Phases 1 to 4', () => {
+  const body = numberedDoc(15);
+  const rev = wf.computeContractRevision(body);
+
+  // Phase 1 Wave 1: Researcher + UI/UX scheduled together as one parallel-eligible wave
+  const p1Wave1 = wf.parseWorkflowState(makeContract(body, [
+    'Phase: PHASE_1',
+    'Mode: standard',
+    `Contract revision: ${rev}`,
+    'Approval: pending',
+    'Agents:',
+    '- pm-architect | pm-1 | 2026-12-15T10:00:00Z | 2026-12-15T10:01:00Z | COMPLETED | native',
+  ].join('\n')));
+  const s1 = wf.computeSchedule(p1Wave1);
+  assert.strictEqual(s1.wave, '1_WAVE_1');
+  assert.deepStrictEqual(s1.agents, ['researcher', 'ui-ux-designer']);
+  assert.strictEqual(s1.parallelEligible, true);
+
+  // Phase 1 Wave 2: SEO runs once Wave 1 is done (or NOT_APPLICABLE) without waiting on inapplicable agents
+  const p1Wave2 = wf.parseWorkflowState(makeContract(body, [
+    'Phase: PHASE_1',
+    'Mode: standard',
+    `Contract revision: ${rev}`,
+    'Approval: pending',
+    'Agents:',
+    '- pm-architect | pm-1 | 2026-12-15T10:00:00Z | 2026-12-15T10:01:00Z | COMPLETED | native',
+    '- researcher | - | - | - | NOT_APPLICABLE | native',
+    '- ui-ux-designer | ux-1 | 2026-12-15T10:01:05Z | 2026-12-15T10:02:00Z | COMPLETED | native',
+  ].join('\n')));
+  const s2 = wf.computeSchedule(p1Wave2);
+  assert.strictEqual(s2.wave, '1_WAVE_2');
+  assert.deepStrictEqual(s2.agents, ['seo-specialist']);
+  assert.strictEqual(s2.parallelEligible, false);
+
+  // Phase 1 skips PM pass 2 when all specialists are NOT_APPLICABLE
+  const p1NoSpec = wf.parseWorkflowState(makeContract(body, [
+    'Phase: PHASE_1',
+    'Mode: lean',
+    `Contract revision: ${rev}`,
+    'Approval: pending',
+    'Agents:',
+    '- pm-architect | pm-1 | 2026-12-15T10:00:00Z | 2026-12-15T10:01:00Z | COMPLETED | native',
+    '- researcher | - | - | - | NOT_APPLICABLE | native',
+    '- ui-ux-designer | - | - | - | NOT_APPLICABLE | native',
+    '- seo-specialist | - | - | - | NOT_APPLICABLE | native',
+  ].join('\n')));
+  assert.strictEqual(wf.computeSchedule(p1NoSpec).wave, '1F_GATE');
+
+  // Phase 2: Backend + Frontend parallel-eligible when both applicable
+  const p2Both = wf.parseWorkflowState(makeContract(body, [
+    'Phase: PHASE_2',
+    'Mode: standard',
+    `Contract revision: ${rev}`,
+    `Approval: approved (${rev}, turn 2)`,
+    'Agents:',
+    '- pm-architect | pm-1 | 2026-12-15T10:00:00Z | 2026-12-15T10:01:00Z | COMPLETED | native',
+  ].join('\n')));
+  const sP2 = wf.computeSchedule(p2Both);
+  assert.strictEqual(sP2.wave, '2_WORKERS');
+  assert.deepStrictEqual(sP2.agents, ['backend-engineer', 'frontend-engineer']);
+  assert.strictEqual(sP2.parallelEligible, true);
+
+  // Phase 3: Both reviewers always scheduled as one independent parallel wave
+  const p3Dir = writeWs({
+    'docs/task-contract.md': makeContract(body, [
+      'Phase: PHASE_3',
+      'Mode: standard',
+      `Contract revision: ${rev}`,
+      `Approval: approved (${rev}, turn 2)`,
+      'Agents:',
+      '- pm-architect | pm-1 | 2026-12-15T10:00:00Z | 2026-12-15T10:01:00Z | COMPLETED | native',
+      '- backend-engineer | be-1 | 2026-12-15T10:02:00Z | 2026-12-15T10:03:00Z | COMPLETED | native',
+      '- frontend-engineer | - | - | - | NOT_APPLICABLE | native',
+    ].join('\n')),
+  });
+  const cliSched = spawnSync(process.execPath, [WF_SCRIPT, 'schedule', p3Dir], { encoding: 'utf8' });
+  assert.strictEqual(cliSched.status, 0);
+  const sP3 = JSON.parse(cliSched.stdout);
+  assert.strictEqual(sP3.wave, '3_REVIEWERS');
+  assert.deepStrictEqual(sP3.agents, ['spec-compliance-reviewer', 'quality-unslop-reviewer']);
+  assert.strictEqual(sP3.parallelEligible, true);
+});
+
+test('computeTiming and CLI timing measure actual ISO-8601 durations, verify overlap, and never fabricate missing timestamps', () => {
+  const body = numberedDoc(15);
+  const rev = wf.computeContractRevision(body);
+
+  // Overlapping parallel reviewers -> parallelVerified = true
+  const parallelContract = makeContract(body, [
+    'Phase: DONE',
+    'Mode: standard',
+    `Contract revision: ${rev}`,
+    `Approval: approved (${rev}, turn 2)`,
+    'Agents:',
+    '- pm-architect | pm-1 | 2026-12-15T10:00:00Z | 2026-12-15T10:01:00Z | COMPLETED | native',
+    '- spec-compliance-reviewer | sr-1 | 2026-12-15T10:02:00Z | 2026-12-15T10:04:00Z | COMPLETED | native',
+    '- quality-unslop-reviewer | qr-1 | 2026-12-15T10:02:30Z | 2026-12-15T10:05:00Z | COMPLETED | native',
+  ].join('\n'));
+  const dir = writeWs({ 'docs/task-contract.md': parallelContract });
+  const cliTime = spawnSync(process.execPath, [WF_SCRIPT, 'timing', path.join(dir, 'docs/task-contract.md')], { encoding: 'utf8' });
+  assert.strictEqual(cliTime.status, 0);
+  const timing = JSON.parse(cliTime.stdout);
+  assert.strictEqual(timing.available, true);
+  assert.strictEqual(timing.agentsExecuted, 3);
+  assert.strictEqual(timing.wallClockMs, 300000);
+  assert.strictEqual(timing.sumAgentMs, 330000);
+  assert.strictEqual(timing.parallelVerified, true);
+  assert.deepStrictEqual(timing.overlappingPairs, [['spec-compliance-reviewer', 'quality-unslop-reviewer']]);
+  assert.strictEqual(timing.criticalPathAgent.name, 'quality-unslop-reviewer');
+  assert.strictEqual(timing.criticalPathAgent.durationMs, 150000);
+
+  // Sequential non-overlapping intervals -> parallelVerified = false
+  const serialState = wf.parseWorkflowState(makeContract(body, [
+    'Phase: DONE',
+    'Agents:',
+    '- spec-compliance-reviewer | sr-1 | 2026-12-15T10:02:00Z | 2026-12-15T10:03:00Z | COMPLETED | native',
+    '- quality-unslop-reviewer | qr-1 | 2026-12-15T10:03:00Z | 2026-12-15T10:04:00Z | COMPLETED | native',
+  ].join('\n')));
+  const serialTiming = wf.computeTiming(serialState);
+  assert.strictEqual(serialTiming.available, true);
+  assert.strictEqual(serialTiming.parallelVerified, false);
+  assert.deepStrictEqual(serialTiming.overlappingPairs, []);
+
+  // Symbolic/missing timestamps ("t0", "-") -> NOT AVAILABLE, never fabricated
+  const noTimeState = wf.parseWorkflowState(makeContract(body, [
+    'Phase: DONE',
+    'Agents:',
+    '- pm-architect | pm-1 | t0 | t1 | COMPLETED | native',
+    '- researcher | - | - | - | NOT_APPLICABLE | native',
+  ].join('\n')));
+  const noTiming = wf.computeTiming(noTimeState);
+  assert.strictEqual(noTiming.available, false);
+  assert.strictEqual(noTiming.status, 'NOT AVAILABLE');
+  assert.strictEqual(noTiming.wallClockMs, null);
+  assert.strictEqual(noTiming.parallelVerified, false);
+});

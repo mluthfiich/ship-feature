@@ -1030,6 +1030,138 @@ function staleArtifactProblems(state, workspaceDir) {
   return inspectSpecialistArtifacts(state, workspaceDir).map((issue) => issue.message);
 }
 
+function parseTimestampMs(raw) {
+  if (!raw) return null;
+  const s = String(raw).trim();
+  if (!s || s === '-' || /^pending$/i.test(s)) return null;
+  // Require ISO-8601 date/time format (YYYY-MM-DD...) so arbitrary tokens like "t0" are not fabricated as durations.
+  if (!/^\d{4}-\d{2}-\d{2}(?:[T ]\d{2}:\d{2}(?::\d{2}(?:\.\d+)?)?(?:Z|[+-]\d{2}:?\d{2})?)?$/.test(s)) return null;
+  const ms = Date.parse(s);
+  return Number.isFinite(ms) ? ms : null;
+}
+
+// Compute actual execution durations and verified parallel overlaps strictly from
+// valid ISO-8601 timestamps recorded in Workflow State. Never fabricates durations.
+function computeTiming(state) {
+  const perAgent = [];
+  const intervals = [];
+  let agentsExecuted = 0;
+
+  for (const agent of state.agents || []) {
+    if (agent.status && agent.status !== 'NOT_STARTED' && agent.status !== 'NOT_APPLICABLE') {
+      agentsExecuted += 1;
+    }
+    const startMs = parseTimestampMs(agent.started);
+    const endMs = parseTimestampMs(agent.ended);
+    const validInterval = startMs !== null && endMs !== null && endMs >= startMs;
+    const durationMs = validInterval ? endMs - startMs : null;
+    perAgent.push({
+      name: agent.name,
+      status: agent.status,
+      started: agent.started || null,
+      ended: agent.ended || null,
+      durationMs,
+    });
+    if (validInterval) intervals.push({ name: agent.name, startMs, endMs, durationMs });
+  }
+
+  const overlappingPairs = [];
+  for (let i = 0; i < intervals.length; i += 1) {
+    for (let j = i + 1; j < intervals.length; j += 1) {
+      const a = intervals[i];
+      const b = intervals[j];
+      if (a.startMs < b.endMs && b.startMs < a.endMs) {
+        overlappingPairs.push([a.name, b.name]);
+      }
+    }
+  }
+
+  if (intervals.length === 0) {
+    return {
+      available: false,
+      status: 'NOT AVAILABLE',
+      agentsExecuted,
+      wallClockMs: null,
+      sumAgentMs: null,
+      parallelVerified: false,
+      overlappingPairs: [],
+      criticalPathAgent: null,
+      perAgent,
+    };
+  }
+
+  const minStart = Math.min(...intervals.map((x) => x.startMs));
+  const maxEnd = Math.max(...intervals.map((x) => x.endMs));
+  const sumAgentMs = intervals.reduce((acc, x) => acc + x.durationMs, 0);
+  const longest = intervals.reduce((best, x) => (x.durationMs > best.durationMs ? x : best), intervals[0]);
+
+  return {
+    available: true,
+    status: 'AVAILABLE',
+    agentsExecuted,
+    wallClockMs: maxEnd - minStart,
+    sumAgentMs,
+    parallelVerified: overlappingPairs.length > 0,
+    overlappingPairs,
+    criticalPathAgent: { name: longest.name, durationMs: longest.durationMs },
+    perAgent,
+  };
+}
+
+// Dependency-aware wave schedule for the current workflow state.
+// Phase 1: Wave 1 = [researcher, ui-ux-designer] (independent parallel batch);
+//          Wave 2 = [seo-specialist] (waits only for applicable UI/UX; never waits on NOT_APPLICABLE);
+//          Consolidation = [pm-architect-pass-2] (only when any specialist is applicable/completed).
+// Phase 2: [backend-engineer, frontend-engineer] (contract-first parallel when both applicable).
+// Phase 3: [spec-compliance-reviewer, quality-unslop-reviewer] (always one independent parallel batch).
+// Phase 4: [qa-engineer].
+function computeSchedule(state) {
+  const isNotApplicable = (name) => {
+    const planned = routingDecision(state, name);
+    const row = findAgent(state, name);
+    return planned === 'NOT_APPLICABLE' || (row && row.status === 'NOT_APPLICABLE');
+  };
+  const isCompleted = (name) => {
+    const row = findAgent(state, name);
+    return Boolean(row && row.status === 'COMPLETED');
+  };
+
+  if (state.phase === 'PHASE_1') {
+    if (!isCompleted('pm-architect')) {
+      return { phase: 'PHASE_1', wave: '1A', agents: ['pm-architect'], parallelEligible: false, blockedBy: [] };
+    }
+    const wave1 = ['researcher', 'ui-ux-designer'].filter((name) => !isNotApplicable(name) && !isCompleted(name));
+    if (wave1.length > 0) {
+      return { phase: 'PHASE_1', wave: '1_WAVE_1', agents: wave1, parallelEligible: wave1.length > 1, blockedBy: [] };
+    }
+    const seoNeeded = !isNotApplicable('seo-specialist') && !isCompleted('seo-specialist');
+    if (seoNeeded) {
+      return { phase: 'PHASE_1', wave: '1_WAVE_2', agents: ['seo-specialist'], parallelEligible: false, blockedBy: [] };
+    }
+    const anySpecialistCompleted = ['researcher', 'ui-ux-designer', 'seo-specialist'].some((name) => isCompleted(name));
+    if (anySpecialistCompleted && !isCompleted('pm-architect-pass-2')) {
+      return { phase: 'PHASE_1', wave: '1E', agents: ['pm-architect-pass-2'], parallelEligible: false, blockedBy: [] };
+    }
+    return { phase: 'PHASE_1', wave: '1F_GATE', agents: [], parallelEligible: false, blockedBy: [] };
+  }
+
+  if (state.phase === 'PHASE_2') {
+    const workers = WORKER_AGENTS.filter((name) => !isNotApplicable(name) && !isCompleted(name));
+    return { phase: 'PHASE_2', wave: '2_WORKERS', agents: workers, parallelEligible: workers.length > 1, blockedBy: [] };
+  }
+
+  if (state.phase === 'PHASE_3') {
+    const reviewers = ['spec-compliance-reviewer', 'quality-unslop-reviewer'].filter((name) => !isCompleted(name));
+    return { phase: 'PHASE_3', wave: '3_REVIEWERS', agents: reviewers, parallelEligible: reviewers.length > 1, blockedBy: [] };
+  }
+
+  if (state.phase === 'PHASE_4') {
+    const qa = isCompleted('qa-engineer') ? [] : ['qa-engineer'];
+    return { phase: 'PHASE_4', wave: '4_QA', agents: qa, parallelEligible: false, blockedBy: [] };
+  }
+
+  return { phase: state.phase || 'UNKNOWN', wave: null, agents: [], parallelEligible: false, blockedBy: [] };
+}
 function openBlockingFindings(findings) {
   return findings.filter(
     (f) => /^(Critical|High)$/i.test(f.severity) && !CLOSED_FINDING_STATUS.test(f.status),
@@ -1475,7 +1607,13 @@ function computeResumeAction(workspaceDir) {
         anySpecialistProduced = true;
         continue;
       }
-      return { action: spec.action, reason: `${spec.agent} is ${row ? row.status : 'NOT_STARTED'}`, completedSteps, state };
+      return {
+        action: spec.action,
+        reason: `${spec.agent} is ${row ? row.status : 'NOT_STARTED'}`,
+        schedule: computeSchedule(state),
+        completedSteps,
+        state,
+      };
     }
     const pm2 = findAgent(state, 'pm-architect-pass-2') || state.agents.filter((a) => a.name === 'pm-architect')[1];
     if (anySpecialistProduced && (!pm2 || pm2.status !== 'COMPLETED')) {
@@ -1534,7 +1672,7 @@ function computeResumeAction(workspaceDir) {
     if (workerDone('backend-engineer') && workerDone('frontend-engineer')) {
       return { action: 'ENTER_PHASE_3_REVIEW', reason: 'Phase 2 workers completed', completedSteps, state };
     }
-    return { action: 'RUN_PHASE_2_WORKERS', reason: 'Approved contract ready for remaining Phase 2 workers', completedSteps, state };
+    return { action: 'RUN_PHASE_2_WORKERS', reason: 'Approved contract ready for remaining Phase 2 workers', schedule: computeSchedule(state), completedSteps, state };
   }
 
   if (state.phase === 'PHASE_3') {
@@ -1558,7 +1696,7 @@ function computeResumeAction(workspaceDir) {
     if (r1 && r1.status === 'COMPLETED' && r2 && r2.status === 'COMPLETED') {
       return { action: 'ENTER_PHASE_4_QA', reason: 'Both reviews completed with no open Critical/High findings', completedSteps, state };
     }
-    return { action: 'RUN_PHASE_3_REVIEWERS', reason: 'Complete independent reviewers on review snapshot', completedSteps, state };
+    return { action: 'RUN_PHASE_3_REVIEWERS', reason: 'Complete independent reviewers on review snapshot', schedule: computeSchedule(state), completedSteps, state };
   }
 
   if (state.phase === 'PHASE_4') {
@@ -1588,6 +1726,8 @@ function main(argv) {
       '  revision <task-contract.md>      Print deterministic revision id of sections 1-14',
       '  validate <kind> <file.md>        Validate research-report | ui-ux-spec | seo-spec | task-contract',
       '  resume <workspaceDir>            Inspect docs/task-contract.md and print next resume action JSON',
+      '  schedule <workspaceDir>          Print dependency-aware wave schedule JSON for current phase',
+      '  timing <task-contract.md>        Compute actual agent durations and parallel overlap JSON',
       '',
       INVOCATION_USAGE,
     ].join('\n'));
@@ -1622,6 +1762,26 @@ function main(argv) {
     console.log(JSON.stringify(res, null, 2));
     return 0;
   }
+  if (cmd === 'schedule') {
+    const ws = target || process.cwd();
+    const contractFile = path.join(ws, 'docs', 'task-contract.md');
+    if (!fs.existsSync(contractFile)) {
+      console.error(`Contract not found: ${contractFile}`);
+      return 1;
+    }
+    const st = parseWorkflowState(fs.readFileSync(contractFile, 'utf8'));
+    console.log(JSON.stringify(computeSchedule(st), null, 2));
+    return 0;
+  }
+  if (cmd === 'timing') {
+    if (!target || !fs.existsSync(target)) {
+      console.error('Usage: node workflow-check.js timing <task-contract.md>');
+      return 1;
+    }
+    const st = parseWorkflowState(fs.readFileSync(target, 'utf8'));
+    console.log(JSON.stringify(computeTiming(st), null, 2));
+    return 0;
+  }
   console.error(`Unknown command: ${cmd}`);
   return 1;
 }
@@ -1643,6 +1803,8 @@ module.exports = {
   inspectSpecialistArtifacts,
   staleArtifactProblems,
   checkSpecialistConsistency,
+  computeSchedule,
+  computeTiming,
   computeResumeAction,
 };
 
