@@ -515,6 +515,8 @@ function parseWorkflowState(contractMarkdown) {
   const mode = modeValid ? modeValue : null;
 
   const agents = [];
+  const agentProblems = [];
+  const seenAgents = new Set();
   const findings = [];
   const artifacts = {};
   const artifactProblems = [];
@@ -533,6 +535,11 @@ function parseWorkflowState(contractMarkdown) {
       .replace(/\s*\(\s*pass\s*\d+\s*\)\s*/i, '')
       .trim();
     const normName = passMatch && passMatch[1] === '2' ? `${baseName}-pass-2` : baseName;
+    const key = normName.toLowerCase();
+    if (seenAgents.has(key)) {
+      agentProblems.push(`duplicate agent row for ${normName}`);
+    }
+    seenAgents.add(key);
     agents.push({
       name: normName,
       id: parts[1],
@@ -698,6 +705,7 @@ function parseWorkflowState(contractMarkdown) {
     approvalValidForCurrentRevision: approval.state === 'approved' && !revisionMismatch,
     revisionMismatch,
     agents,
+    agentProblems,
     artifacts,
     artifactsPresent,
     artifactProblems,
@@ -867,8 +875,25 @@ function hashRequiredForState(state, kind) {
   );
 }
 
-// Structured artifact integrity check for every COMPLETED specialist artifact.
-// Never silently skips missing files or missing/malformed hashes on modern contracts.
+function routingReason(state, agentName) {
+  if (!state.routing || !state.routing.present) return '';
+  const row = state.routing.rows.find((r) => r.name === agentName);
+  return row ? (row.reason || '').trim() : '';
+}
+
+function artifactHasReason(art) {
+  if (!art || !art.detail) return false;
+  const remainder = art.detail
+    .replace(/^NOT_APPLICABLE\b/i, '')
+    .replace(/^[\s|:-]+/, '')
+    .trim();
+  return remainder.length > 0;
+}
+
+// Structured two-way agent <-> artifact integrity check for every specialist.
+// Enforces status consistency in both directions, never silently skips missing
+// files or missing/malformed hashes on modern contracts, and keeps content
+// validation separate from hash integrity.
 function inspectSpecialistArtifacts(state, workspaceDir, { validateContent = false } = {}) {
   const issues = [];
   for (const problem of state.artifactProblems || []) {
@@ -876,7 +901,80 @@ function inspectSpecialistArtifacts(state, workspaceDir, { validateContent = fal
   }
   for (const spec of SPECIALIST_ARTIFACTS) {
     const row = findAgent(state, spec.agent);
-    if (!row || row.status !== 'COMPLETED') continue;
+    const art = state.artifacts && state.artifacts[spec.kind] ? state.artifacts[spec.kind] : null;
+    const enforceArtifactRow = hashRequiredForState(state, spec.kind);
+
+    // Direction 1: artifact row exists without a matching agent row.
+    if (!row) {
+      if (art && art.status !== 'NOT_STARTED') {
+        issues.push({
+          action: 'BLOCKED_INVALID_ARTIFACT',
+          message: `artifact ${spec.kind} is ${art.status} but agent ${spec.agent} is not recorded`,
+          agent: spec.agent,
+        });
+      }
+      continue;
+    }
+
+    // Direction 2: NOT_APPLICABLE agent must agree with artifact record and carry a reason.
+    if (row.status === 'NOT_APPLICABLE') {
+      if (art) {
+        if (art.status !== 'NOT_APPLICABLE') {
+          issues.push({
+            action: 'BLOCKED_INVALID_ARTIFACT',
+            message: `${spec.agent} is NOT_APPLICABLE but artifact ${spec.kind} is ${art.status}`,
+            agent: spec.agent,
+          });
+        } else if (!artifactHasReason(art) && !routingReason(state, spec.agent)) {
+          issues.push({
+            action: 'BLOCKED_INVALID_ARTIFACT',
+            message: `artifact ${spec.kind} is NOT_APPLICABLE without a recorded reason`,
+            agent: spec.agent,
+          });
+        }
+      }
+      continue;
+    }
+
+    // Direction 3: FAILED or BLOCKED agent cannot have a COMPLETED artifact.
+    if (row.status === 'FAILED' || row.status === 'BLOCKED') {
+      if (art && art.status === 'COMPLETED') {
+        issues.push({
+          action: 'BLOCKED_INVALID_ARTIFACT',
+          message: `${spec.agent} is ${row.status} but artifact ${spec.kind} is COMPLETED`,
+          agent: spec.agent,
+        });
+      }
+      continue;
+    }
+
+    // Direction 4: NOT_STARTED / IN_PROGRESS / INTERRUPTED agent cannot claim COMPLETED artifact.
+    if (row.status !== 'COMPLETED') {
+      if (art && art.status === 'COMPLETED') {
+        issues.push({
+          action: 'BLOCKED_INVALID_ARTIFACT',
+          message: `${spec.agent} is ${row.status} but artifact ${spec.kind} is COMPLETED`,
+          agent: spec.agent,
+        });
+      }
+      continue;
+    }
+
+    // Direction 5: COMPLETED agent requires consistent COMPLETED artifact, existing file, valid hash, and valid content.
+    if (art && art.status !== 'COMPLETED') {
+      issues.push({
+        action: 'BLOCKED_INVALID_ARTIFACT',
+        message: `${spec.agent} is COMPLETED but artifact ${spec.kind} is ${art.status}`,
+        agent: spec.agent,
+      });
+    } else if (!art && enforceArtifactRow) {
+      issues.push({
+        action: 'BLOCKED_MISSING_ARTIFACT',
+        message: `${spec.agent} is COMPLETED but Artifacts has no row for ${spec.kind}`,
+        agent: spec.agent,
+      });
+    }
+
     const content = readWorkspaceFile(workspaceDir, spec.file);
     if (!content) {
       issues.push({
@@ -888,7 +986,7 @@ function inspectSpecialistArtifacts(state, workspaceDir, { validateContent = fal
     }
     const recorded = recordedArtifactHash(state, spec.kind);
     if (!recorded) {
-      if (hashRequiredForState(state, spec.kind)) {
+      if (enforceArtifactRow) {
         issues.push({
           action: 'BLOCKED_MISSING_ARTIFACT_HASH',
           message: `${spec.file} is COMPLETED without a valid recorded sha256 hash`,
@@ -968,6 +1066,7 @@ function validateTerminalState(state, workspaceDir) {
   if (state.modeRaw && !state.modeValid) {
     problems.push(`unknown execution mode "${state.modeRaw}" (expected lean, standard, or full)`);
   }
+  problems.push(...(state.agentProblems || []));
   problems.push(...routingProblems(state, { terminal: true }));
   problems.push(...staleArtifactProblems(state, workspaceDir));
 
@@ -1195,6 +1294,16 @@ function computeResumeAction(workspaceDir) {
     };
   }
 
+  if (state.agentProblems && state.agentProblems.length > 0) {
+    return {
+      action: 'BLOCKED_AGENT_STATUS',
+      reason: `Workflow State Agents block is invalid: ${state.agentProblems.slice(0, 4).join('; ')}`,
+      problems: state.agentProblems,
+      completedSteps,
+      state,
+    };
+  }
+
   const unknown = state.agents.find((a) => !VALID_STATUSES.has(a.status));
   if (unknown) {
     return {
@@ -1258,6 +1367,23 @@ function computeResumeAction(workspaceDir) {
       completedSteps,
       state,
     };
+  }
+
+  // Two-way agent <-> artifact consistency check in every active phase.
+  // In PHASE_1, stale hashes are handled below as RERUN_STALE_ARTIFACT; every
+  // other status/missing mismatch fails closed immediately.
+  if (state.phase === 'PHASE_1') {
+    const p1Issues = inspectSpecialistArtifacts(state, workspaceDir).filter((i) => i.action !== 'BLOCKED_STALE_ARTIFACT');
+    if (p1Issues.length > 0) {
+      const first = p1Issues[0];
+      return {
+        action: first.action,
+        reason: `Specialist agent/artifact consistency failed: ${p1Issues.map((i) => i.message).slice(0, 4).join('; ')}`,
+        agent: first.agent || undefined,
+        completedSteps,
+        state,
+      };
+    }
   }
 
   // After approval, a missing, unhashed, invalid, or changed specialist report
@@ -1514,6 +1640,7 @@ module.exports = {
   validateArtifact,
   parseWorkflowState,
   routingProblems,
+  inspectSpecialistArtifacts,
   staleArtifactProblems,
   checkSpecialistConsistency,
   computeResumeAction,

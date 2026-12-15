@@ -344,3 +344,64 @@ test('Scenario C (Full Mode): payment architecture invokes Researcher + Backend,
   const done = JSON.parse(runNode(WF_SCRIPT, ['resume', dir], dir).stdout);
   assert.strictEqual(done.action, 'REPORT_DONE', done.reason);
 });
+
+test('PM Discovery Brief receives normalized arguments across invocation forms without duplicating full PRDs to specialists', () => {
+  const dir = makeFixture('pm-brief');
+  const prdRel = 'docs/my prd/feature spec.md';
+  const prdFull = path.join(dir, ...prdRel.split('/'));
+  fs.mkdirSync(path.dirname(prdFull), { recursive: true });
+  fs.writeFileSync(prdFull, '# Full PRD\nUNIQUE_FULL_PRD_BODY_DO_NOT_COPY_TO_EVERY_SPECIALIST\n', 'utf8');
+
+  const cases = [
+    { argv: ['mode', '--', '--mode', 'lean', 'Fix backend validation'], mode: 'lean', prompt: 'Fix backend validation', prd: null },
+    { argv: ['mode', '--', '--mode=standard', `@${prdRel}`], mode: 'standard', prompt: '', prd: prdRel },
+    { argv: ['mode', '--', '--mode', 'full', '"Add checkout flow"', `@${prdRel}`], mode: 'full', prompt: 'Add checkout flow', prd: prdRel },
+  ];
+
+  for (const tc of cases) {
+    const res = runNode(WF_SCRIPT, tc.argv, dir);
+    assert.strictEqual(res.status, 0);
+    const parsed = JSON.parse(res.stdout);
+    assert.strictEqual(parsed.ok, true);
+    assert.strictEqual(parsed.mode, tc.mode);
+    assert.strictEqual(parsed.featurePrompt, tc.prompt);
+    assert.strictEqual(parsed.prdPath, tc.prd);
+    assert.doesNotMatch(parsed.featurePrompt, /--mode/, 'mode flag never leaks into featurePrompt');
+
+    // Construct the compact PM Discovery Brief from normalized parser output
+    const brief = [
+      'PM DISCOVERY BRIEF',
+      `EXECUTION MODE: ${parsed.mode}`,
+      `FEATURE REQUEST: ${parsed.featurePrompt || '(see PRD)'}`,
+      `PRD: ${parsed.prdPath || 'NOT PROVIDED'}`,
+      'PROJECT TYPE: Node.js',
+      'PROJECT INSTRUCTIONS: README.md',
+      'ARCHITECTURE: Single module src/app.js',
+      'AFFECTED AREAS: src/app.js',
+      'DEPENDENCIES: node built-ins only',
+      'CONSTRAINTS: Fail-closed validation, no secrets in logs',
+      'UNCERTAINTIES: None',
+      'EXPECTED OUTPUT: Draft contract (sections 1-14) and nine-agent routing plan',
+    ].join('\n');
+    assert.match(brief, new RegExp(`EXECUTION MODE: ${tc.mode}`));
+    assert.doesNotMatch(brief, /--mode/);
+    assert.doesNotMatch(brief, /UNIQUE_FULL_PRD_BODY_DO_NOT_COPY_TO_EVERY_SPECIALIST/);
+  }
+
+  // Specialist context pack references the PRD by name instead of pasting full PRD content,
+  // while preserving architecture & security constraints from sections 1-5.
+  const body = contractSections({
+    summary: 'Add checkout flow with fail-closed input validation.',
+    scope: 'In-scope: checkout endpoint. Constraints: no secrets in logs.',
+  });
+  const contractFile = writeContract(dir, body, ['Phase: PHASE_1', 'Mode: full']);
+  const specPack = runNode(
+    CP_SCRIPT,
+    ['build', '--role', 'specialist', '--contract', contractFile, '--paths', 'src/app.js', '--refs', prdRel],
+    dir,
+  );
+  assert.strictEqual(specPack.status, 0);
+  assert.match(specPack.stdout, /Constraints: no secrets in logs/);
+  assert.match(specPack.stdout, /docs\/my prd\/feature spec\.md/);
+  assert.doesNotMatch(specPack.stdout, /UNIQUE_FULL_PRD_BODY_DO_NOT_COPY_TO_EVERY_SPECIALIST/);
+});

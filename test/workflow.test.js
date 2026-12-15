@@ -988,3 +988,109 @@ test('artifact integrity fails closed on missing files, missing/malformed hashes
   });
   assert.strictEqual(wf.computeResumeAction(validReuse).action, 'ENTER_APPROVAL_GATE');
 });
+
+test('two-way agent and artifact consistency matrix and duplicate agent protection fail closed', () => {
+  const body = numberedDoc(15, 'See docs/research-report.md.\n');
+  const rev = wf.computeContractRevision(body);
+  const research = numberedDoc(12, RESEARCH_SOURCE);
+  const validHash = `sha256:${wf.validateArtifact('research-report', research).sha256}`;
+
+  const wsWith = (agentLine, artifactLine, { phase = 'PHASE_2', includeFile = true, fileContent = research } = {}) => {
+    const files = {
+      'docs/task-contract.md': makeContract(body, [
+        `Phase: ${phase}`,
+        'Mode: standard',
+        `Contract revision: ${rev}`,
+        phase === 'PHASE_1' ? 'Approval: pending' : `Approval: approved (${rev}, turn 2)`,
+        'Agents:',
+        '- pm-architect | p1 | t0 | t1 | COMPLETED | native',
+        ...(agentLine ? [agentLine] : []),
+        ...(artifactLine ? ['Artifacts:', artifactLine] : []),
+      ].join('\n')),
+    };
+    if (includeFile) files['docs/research-report.md'] = fileContent;
+    return writeWs(files);
+  };
+
+  // COMPLETED agent + COMPLETED artifact with valid hash -> PASS (proceeds to Phase 2 workers)
+  assert.strictEqual(
+    wf.computeResumeAction(wsWith('- researcher | r1 | t1 | t2 | COMPLETED | native', `- research-report | COMPLETED | ${validHash}`)).action,
+    'RUN_PHASE_2_WORKERS',
+  );
+
+  // COMPLETED agent + FAILED / BLOCKED / NOT_APPLICABLE artifact -> BLOCKED_INVALID_ARTIFACT
+  for (const badArtStatus of ['FAILED', 'BLOCKED', 'NOT_APPLICABLE']) {
+    const res = wf.computeResumeAction(
+      wsWith('- researcher | r1 | t1 | t2 | COMPLETED | native', `- research-report | ${badArtStatus} | ${validHash}`),
+    );
+    assert.strictEqual(res.action, 'BLOCKED_INVALID_ARTIFACT', `COMPLETED agent + ${badArtStatus} artifact must block`);
+  }
+
+  // NOT_APPLICABLE agent + NOT_APPLICABLE artifact with reason -> PASS
+  assert.strictEqual(
+    wf.computeResumeAction(wsWith('- researcher | - | - | - | NOT_APPLICABLE | native', '- research-report | NOT_APPLICABLE | internal only', { includeFile: false })).action,
+    'RUN_PHASE_2_WORKERS',
+  );
+
+  // NOT_APPLICABLE agent + NOT_APPLICABLE artifact WITHOUT reason -> BLOCKED_INVALID_ARTIFACT
+  assert.strictEqual(
+    wf.computeResumeAction(wsWith('- researcher | - | - | - | NOT_APPLICABLE | native', '- research-report | NOT_APPLICABLE', { includeFile: false })).action,
+    'BLOCKED_INVALID_ARTIFACT',
+  );
+
+  // NOT_APPLICABLE agent + COMPLETED / FAILED artifact -> BLOCKED_INVALID_ARTIFACT
+  for (const badArtStatus of ['COMPLETED', 'FAILED']) {
+    const res = wf.computeResumeAction(
+      wsWith('- researcher | - | - | - | NOT_APPLICABLE | native', `- research-report | ${badArtStatus} | ${validHash}`),
+    );
+    assert.strictEqual(res.action, 'BLOCKED_INVALID_ARTIFACT', `NOT_APPLICABLE agent + ${badArtStatus} artifact must block`);
+  }
+
+  // FAILED / BLOCKED agent + COMPLETED artifact -> blocked by resume AND flagged by inspectSpecialistArtifacts
+  const failedDir = wsWith('- researcher | r1 | t1 | t2 | FAILED | native', `- research-report | COMPLETED | ${validHash}`);
+  assert.strictEqual(wf.computeResumeAction(failedDir).action, 'BLOCKED_FAILED_AGENT');
+  const failedState = wf.parseWorkflowState(fs.readFileSync(path.join(failedDir, 'docs/task-contract.md'), 'utf8'));
+  assert.ok(wf.inspectSpecialistArtifacts(failedState, failedDir).some((i) => i.action === 'BLOCKED_INVALID_ARTIFACT'));
+
+  const blockedDir = wsWith('- researcher | r1 | t1 | t2 | BLOCKED | native', `- research-report | COMPLETED | ${validHash}`);
+  assert.strictEqual(wf.computeResumeAction(blockedDir).action, 'BLOCKED_AGENT_STATUS');
+  const blockedState = wf.parseWorkflowState(fs.readFileSync(path.join(blockedDir, 'docs/task-contract.md'), 'utf8'));
+  assert.ok(wf.inspectSpecialistArtifacts(blockedState, blockedDir).some((i) => i.action === 'BLOCKED_INVALID_ARTIFACT'));
+
+  // Missing agent row + COMPLETED artifact -> BLOCKED_INVALID_ARTIFACT
+  assert.strictEqual(
+    wf.computeResumeAction(wsWith(null, `- research-report | COMPLETED | ${validHash}`)).action,
+    'BLOCKED_INVALID_ARTIFACT',
+  );
+
+  // COMPLETED agent + missing artifact row on modern contract -> BLOCKED_MISSING_ARTIFACT
+  assert.strictEqual(
+    wf.computeResumeAction(wsWith('- researcher | r1 | t1 | t2 | COMPLETED | native', null)).action,
+    'BLOCKED_MISSING_ARTIFACT',
+  );
+
+  // Matching hash on INVALID content still fails content validation (hash never bypasses content check)
+  const invalidResearch = numberedDoc(12, 'No source URL and no NOT RUN disclosure.\n');
+  const invalidResearchHash = `sha256:${wf.validateArtifact('research-report', invalidResearch).sha256}`;
+  assert.strictEqual(
+    wf.computeResumeAction(wsWith('- researcher | r1 | t1 | t2 | COMPLETED | native', `- research-report | COMPLETED | ${invalidResearchHash}`, { fileContent: invalidResearch })).action,
+    'BLOCKED_INVALID_ARTIFACT',
+  );
+
+  // Duplicate agent rows fail closed in active phases
+  const dupAgentDir = writeWs({
+    'docs/task-contract.md': makeContract(body, [
+      'Phase: PHASE_2',
+      'Mode: standard',
+      `Contract revision: ${rev}`,
+      `Approval: approved (${rev}, turn 2)`,
+      'Agents:',
+      '- pm-architect | p1 | t0 | t1 | COMPLETED | native',
+      '- backend-engineer | b1 | t1 | t2 | COMPLETED | native',
+      '- backend-engineer | b2 | t2 | t3 | FAILED | native',
+    ].join('\n')),
+  });
+  const dupAgentRes = wf.computeResumeAction(dupAgentDir);
+  assert.strictEqual(dupAgentRes.action, 'BLOCKED_AGENT_STATUS');
+  assert.match(dupAgentRes.reason, /duplicate agent row/i);
+});
