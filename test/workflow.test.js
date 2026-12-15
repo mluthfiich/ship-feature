@@ -1236,12 +1236,20 @@ test('computeSchedule and CLI schedule enforce states, phase gates (1-5), and ea
   assert.strictEqual(cliP2MissingArt.status, 1);
   assert.strictEqual(JSON.parse(cliP2MissingArt.stdout).decision, 'BLOCKED');
 
-  // Phase 2: Backend + Frontend parallel-eligible when approved & both applicable
-  const p2Both = wf.parseWorkflowState(makeContract(body, [
+  // Phase 2: Backend + Frontend parallel-eligible ONLY when API status: AGREED is complete
+  const agreedApiBody = Array.from({ length: 15 }, (_, i) => {
+    const n = i + 1;
+    if (n === 7) {
+      return '## 7. API contract\nAPI status: AGREED\nInterface: HTTP\nMethod: POST\nRoute: /api/orders\nRequest DTO: CreateOrderRequest\nResponse DTO: OrderResponse\nErrors: 400 VALIDATION_ERROR, 401 UNAUTHORIZED\nUnresolved decisions: none\n';
+    }
+    return `## ${n}. Section ${n}\nDetails for section ${n}.\n`;
+  }).join('\n');
+  const revAgreed = wf.computeContractRevision(agreedApiBody);
+  const p2Both = wf.parseWorkflowState(makeContract(agreedApiBody, [
     'Phase: PHASE_2',
     'Mode: standard',
-    `Contract revision: ${rev}`,
-    `Approval: approved (${rev}, turn 2)`,
+    `Contract revision: ${revAgreed}`,
+    `Approval: approved (${revAgreed}, turn 2)`,
     'Agents:',
     '- pm-architect | pm-1 | 2026-12-15T10:00:00Z | 2026-12-15T10:01:00Z | COMPLETED | native',
   ].join('\n')));
@@ -1556,9 +1564,19 @@ test('explicit Section 12 dependencies govern SEO start, Phase 2 parallelism, cy
   assert.match(cliExplain.stdout, /Parallel eligible: NO/);
   assert.match(cliExplain.stdout, /Dependency mode: explicit/);
 
-  // 4. Shared-file conflict prevents parallel scheduling
+  // 4. Shared-file conflict prevents parallel scheduling (even when API status: AGREED is complete)
+  const fullAgreedApi = [
+    'API status: AGREED',
+    'Interface: HTTP',
+    'Method: POST',
+    'Route: /api/orders',
+    'Request DTO: CreateOrderRequest',
+    'Response DTO: OrderResponse',
+    'Errors: 400 VALIDATION_ERROR',
+    'Unresolved decisions: none',
+  ].join('\n');
   const sharedBody = makeBody(
-    'POST /api/orders -> 201',
+    fullAgreedApi,
     [
       'Task graph:',
       '- T1 | backend-engineer | deps: none | paths: src/shared.ts | ac: AC-1 | check: npm test',
@@ -1614,11 +1632,31 @@ test('P0 active-worker conflicts, ancestor/descendant path overlap, API readines
   assert.strictEqual(wf.pathsOverlap('src/app', 'src/application'), false, 'prefix-only match must not be a false positive');
   assert.strictEqual(wf.normalizeRelPath('../escape.js'), null, 'traversal rejected');
 
-  // 2. Explicit API readiness evaluation
-  assert.strictEqual(wf.evaluateApiReadiness('API status: AGREED\nPOST /api/orders').status, 'AGREED');
+  const COMPLETE_HTTP_API = [
+    'API status: AGREED',
+    'Interface: HTTP',
+    'Method: POST',
+    'Route: /api/orders',
+    'Request DTO: CreateOrderRequest',
+    'Response DTO: OrderResponse',
+    'Errors: 400 VALIDATION_ERROR, 401 UNAUTHORIZED',
+    'Unresolved decisions: none',
+  ].join('\n');
+
+  // 2. Explicit API readiness evaluation (strict completeness)
+  assert.strictEqual(wf.evaluateApiReadiness(COMPLETE_HTTP_API).status, 'AGREED');
+  assert.strictEqual(wf.evaluateApiReadiness('POST /api/orders returns 201').status, 'UNRESOLVED', 'ordinary prose without API status must never default to AGREED');
+  assert.strictEqual(wf.evaluateApiReadiness('API status: AGREED\nPOST /api/orders').status, 'PARTIAL', 'AGREED without DTO/response/errors is downgraded to PARTIAL');
+  assert.strictEqual(wf.evaluateApiReadiness(`${COMPLETE_HTTP_API}\nUnresolved decisions: pagination cursor format`).status, 'PARTIAL');
   assert.strictEqual(wf.evaluateApiReadiness('API status: PARTIAL\nPOST /api/orders (missing DTO)').status, 'PARTIAL');
   assert.strictEqual(wf.evaluateApiReadiness('API status: UNRESOLVED\nTBD').status, 'UNRESOLVED');
-  assert.strictEqual(wf.evaluateApiReadiness('NOT_APPLICABLE (CLI worker only)').status, 'NOT_APPLICABLE');
+  assert.strictEqual(wf.evaluateApiReadiness('API status: NOT_APPLICABLE\nBackend-only CLI worker.').status, 'NOT_APPLICABLE');
+  assert.strictEqual(wf.evaluateApiReadiness('API status: NOT_APPLICABLE').status, 'UNRESOLVED', 'unjustified NOT_APPLICABLE rejected');
+  assert.strictEqual(wf.evaluateApiReadiness('API status: AGREED\nInterface: CLI\nInput: --config path\nOutput: JSON report').status, 'AGREED', 'non-HTTP interface does not require HTTP routes');
+  assert.strictEqual(wf.evaluateApiReadiness('API status: READY\nPOST /api/orders').status, 'UNRESOLVED', 'unknown API status fails closed');
+  assert.ok(wf.evaluateApiReadiness('API status: READY\nPOST /api/orders').problems.some((p) => /unknown API status/i.test(p)));
+  assert.strictEqual(wf.evaluateApiReadiness(`${COMPLETE_HTTP_API}\nAPI status: PARTIAL`).status, 'UNRESOLVED', 'contradictory API status fails closed');
+  assert.ok(wf.evaluateApiReadiness(`${COMPLETE_HTTP_API}\nAPI status: PARTIAL`).problems.some((p) => /duplicate or contradictory/i.test(p)));
 
   const makeBody = (sec7, sec12) => Array.from({ length: 15 }, (_, i) => {
     const n = i + 1;
@@ -1629,7 +1667,7 @@ test('P0 active-worker conflicts, ancestor/descendant path overlap, API readines
 
   // 3. P0: Backend IN_PROGRESS + Frontend NOT_STARTED with overlapping directory -> BLOCKED (never launches Frontend)
   const conflictBody = makeBody(
-    'API status: AGREED\nPOST /api/orders -> 201',
+    COMPLETE_HTTP_API,
     [
       'Task graph:',
       '- T1 | backend-engineer | deps: none | paths: src/api/ | ac: AC-1 | check: npm test',
@@ -1653,7 +1691,7 @@ test('P0 active-worker conflicts, ancestor/descendant path overlap, API readines
 
   // 4. P0: Backend IN_PROGRESS + Frontend independent & API AGREED -> BOTH schedule and resume allow Frontend
   const indepBody = makeBody(
-    'API status: AGREED\nPOST /api/orders -> 201',
+    COMPLETE_HTTP_API,
     [
       'Task graph:',
       '- T1 | backend-engineer | deps: none | paths: src/api/orders.js | ac: AC-1 | check: npm test',
@@ -1743,4 +1781,177 @@ test('P0 active-worker conflicts, ancestor/descendant path overlap, API readines
   assert.deepStrictEqual(sIso.agents, ['ui-ux-designer']);
   assert.ok(sIso.blockedBy.some((b) => /researcher is FAILED/.test(b)));
   assert.ok(sIso.blockedBy.some((b) => /seo-specialist blocked by researcher/.test(b)));
+});
+
+test('canonical ownership across Sections 8-12, macOS/Linux/Windows case policy, and restricted Task graph owners', () => {
+  // Filesystem case policy defaults
+  assert.strictEqual(wf.defaultCaseInsensitivePaths('win32'), true);
+  assert.strictEqual(wf.defaultCaseInsensitivePaths('darwin'), true);
+  assert.strictEqual(wf.defaultCaseInsensitivePaths('linux'), false);
+  assert.strictEqual(wf.pathsOverlap('src/API/orders.js', 'src/api/orders.js', { caseInsensitive: true }), true);
+  assert.strictEqual(wf.pathsOverlap('src/API/orders.js', 'src/api/orders.js', { caseInsensitive: false }), false);
+
+  const buildFull = ({ sec7, sec8, sec9, sec11, sec12 }) => Array.from({ length: 15 }, (_, i) => {
+    const n = i + 1;
+    if (n === 7) return `## 7. API contract\n${sec7}\n`;
+    if (n === 8) return `## 8. Backend ownership + allowed paths\n${sec8}\n`;
+    if (n === 9) return `## 9. Frontend ownership + allowed paths\n${sec9}\n`;
+    if (n === 11) return `## 11. Shared files + one owner per file\n${sec11}\n`;
+    if (n === 12) return `## 12. Atomic tasks, dependencies, completion checks\n${sec12}\n`;
+    return `## ${n}. Section ${n}\nDetails for section ${n}.\n`;
+  }).join('\n');
+
+  const agreedApi = [
+    'API status: AGREED',
+    'Interface: HTTP',
+    'Method: POST',
+    'Route: /api/orders',
+    'Request DTO: CreateOrderRequest',
+    'Response DTO: OrderResponse',
+    'Errors: 400 VALIDATION_ERROR',
+    'Unresolved decisions: none',
+  ].join('\n');
+
+  // 1. Valid canonical ownership across Sections 8, 9, 11, and 12
+  const validContract = buildFull({
+    sec7: agreedApi,
+    sec8: 'Allowed write paths:\n- src/api/\n- db/migrations/',
+    sec9: 'Allowed write paths:\n- src/client/\n- src/components/',
+    sec11: 'Shared ownership:\n- path: src/shared/api-types.ts\n  owner: backend-engineer\n  readers: frontend-engineer',
+    sec12: 'Task graph:\n- T1 | backend-engineer | deps: none | paths: src/api/orders.js, src/shared/api-types.ts | ac: AC-1 | check: npm test\n- T2 | frontend-engineer | deps: none | paths: src/client/Orders.jsx | ac: AC-2 | check: npm run build',
+  });
+  const parsedValid = wf.parseContractDependencies(validContract);
+  assert.deepStrictEqual(parsedValid.problems, []);
+  assert.strictEqual(parsedValid.sharedFileConflicts.length, 0);
+
+  // 2. Section 11 conflict omitted from Task graph (reader mistakenly writing to shared file in Section 9)
+  const sec11Conflict = buildFull({
+    sec7: agreedApi,
+    sec8: 'Allowed write paths:\n- src/api/',
+    sec9: 'Allowed write paths:\n- src/client/\n- src/shared/api-types.ts',
+    sec11: 'Shared ownership:\n- path: src/shared/api-types.ts\n  owner: backend-engineer\n  readers: frontend-engineer',
+    sec12: 'Task graph:\n- T1 | backend-engineer | deps: none | paths: src/api/orders.js | ac: AC-1 | check: npm test\n- T2 | frontend-engineer | deps: none | paths: src/client/Orders.jsx | ac: AC-2 | check: npm run build',
+  });
+  const parsedSec11 = wf.parseContractDependencies(sec11Conflict);
+  assert.ok(parsedSec11.problems.some((p) => /Section 11 assigns write ownership/i.test(p)));
+  assert.ok(parsedSec11.sharedFileConflicts.length > 0);
+
+  // 3. Task path outside owner's Section 8/9 write scope -> rejected
+  const outOfScope = buildFull({
+    sec7: agreedApi,
+    sec8: 'Allowed write paths:\n- src/api/',
+    sec9: 'Allowed write paths:\n- src/client/',
+    sec11: 'None.',
+    sec12: 'Task graph:\n- T1 | backend-engineer | deps: none | paths: src/other/hack.js | ac: AC-1 | check: npm test',
+  });
+  assert.ok(wf.parseContractDependencies(outOfScope).problems.some((p) => /outside canonical write scope/i.test(p)));
+
+  // 4. Shared file with two owners -> rejected
+  const twoOwners = buildFull({
+    sec7: agreedApi,
+    sec8: 'Allowed write paths:\n- src/api/',
+    sec9: 'Allowed write paths:\n- src/client/',
+    sec11: 'Shared ownership:\n- path: src/shared/types.ts\n  owner: backend-engineer, frontend-engineer',
+    sec12: 'None.',
+  });
+  assert.ok(wf.parseContractDependencies(twoOwners).problems.some((p) => /multiple write owners/i.test(p)));
+
+  // 5. Unsupported Task graph owners (reviewer, QA) -> rejected fail-closed
+  const unsupportedOwners = buildFull({
+    sec7: agreedApi,
+    sec8: 'Allowed write paths:\n- src/api/',
+    sec9: 'Allowed write paths:\n- src/client/',
+    sec11: 'None.',
+    sec12: 'Task graph:\n- T1 | spec-compliance-reviewer | deps: none | paths: src/api/ | ac: AC-1 | check: review\n- T2 | qa-engineer | deps: T1 | paths: src/api/ | ac: AC-2 | check: npm test',
+  });
+  const parsedUnsup = wf.parseContractDependencies(unsupportedOwners);
+  assert.ok(parsedUnsup.problems.some((p) => /spec-compliance-reviewer.*unsupported in Task graph/i.test(p)));
+  assert.ok(parsedUnsup.problems.some((p) => /qa-engineer.*unsupported in Task graph/i.test(p)));
+
+  // 6. Reviewer overlap is NOT verified as valid parallelism during Phase 1 or Phase 2
+  const p2RevOverlap = wf.parseWorkflowState(makeContract(validContract, [
+    'Phase: PHASE_2',
+    'Agents:',
+    '- spec-compliance-reviewer | sr-1 | 2026-12-15T10:02:00Z | 2026-12-15T10:04:00Z | COMPLETED | native',
+    '- quality-unslop-reviewer | qr-1 | 2026-12-15T10:02:30Z | 2026-12-15T10:05:00Z | COMPLETED | native',
+  ].join('\n')));
+  const p2RevTiming = wf.computeTiming(p2RevOverlap);
+  assert.strictEqual(p2RevTiming.parallelVerified, false, 'reviewer overlap in Phase 2 is not valid parallel execution');
+  assert.deepStrictEqual(p2RevTiming.unexpectedOverlaps, [['spec-compliance-reviewer', 'quality-unslop-reviewer']]);
+});
+
+test('optional per-task status tracking unblocks dependent workers safely and lifecycle warnings flag missing handles or stale IN_PROGRESS', () => {
+  const agreedApi = [
+    'API status: AGREED',
+    'Interface: HTTP',
+    'Method: POST',
+    'Route: /api/orders',
+    'Request DTO: CreateOrderRequest',
+    'Response DTO: OrderResponse',
+    'Errors: 400 VALIDATION_ERROR',
+    'Unresolved decisions: none',
+  ].join('\n');
+
+  const body = Array.from({ length: 15 }, (_, i) => {
+    const n = i + 1;
+    if (n === 7) return `## 7. API contract\n${agreedApi}\n`;
+    if (n === 12) {
+      return [
+        '## 12. Atomic tasks, dependencies, completion checks',
+        'Task graph:',
+        '- T1 | backend-engineer | deps: none | paths: src/api/orders.js | ac: AC-1 | check: npm test',
+        '- T2 | frontend-engineer | deps: T1 | paths: src/ui/Orders.jsx | ac: AC-2 | check: npm run build',
+        '- T3 | backend-engineer | deps: T1 | paths: src/api/export.js | ac: AC-3 | check: npm test',
+      ].join('\n') + '\n';
+    }
+    return `## ${n}. Section ${n}\nDetails for section ${n}.\n`;
+  }).join('\n');
+  const rev = wf.computeContractRevision(body);
+
+  // 1. Backend is still IN_PROGRESS (working on T3), but T1 is COMPLETED in Tasks: -> Frontend (T2) is unblocked!
+  const unblockedState = wf.parseWorkflowState(makeContract(body, [
+    'Phase: PHASE_2',
+    'Mode: standard',
+    `Contract revision: ${rev}`,
+    `Approval: approved (${rev}, turn 2)`,
+    'Agents:',
+    '- pm-architect | pm-1 | 2026-12-15T10:00:00Z | 2026-12-15T10:01:00Z | COMPLETED | native',
+    '- backend-engineer | be-1 | 2026-12-15T10:02:00Z | - | IN_PROGRESS | native',
+    'Tasks:',
+    '- T1 | backend-engineer | COMPLETED | src/api/orders.js',
+    '- T3 | backend-engineer | IN_PROGRESS | src/api/export.js',
+  ].join('\n')));
+  const sUnblocked = wf.computeSchedule(unblockedState, null, { nowMs: Date.parse('2026-12-15T10:10:00Z') });
+  assert.strictEqual(sUnblocked.decision, 'RUN');
+  assert.deepStrictEqual(sUnblocked.agents, ['frontend-engineer']);
+  assert.deepStrictEqual(sUnblocked.waitingFor, ['backend-engineer']);
+  assert.deepStrictEqual(sUnblocked.warnings, []);
+
+  // 2. Duplicate or unknown task status row in Tasks: fails closed
+  const badTaskState = wf.parseWorkflowState(makeContract(body, [
+    'Phase: PHASE_2',
+    'Mode: standard',
+    `Contract revision: ${rev}`,
+    `Approval: approved (${rev}, turn 2)`,
+    'Agents:',
+    '- pm-architect | pm-1 | 2026-12-15T10:00:00Z | 2026-12-15T10:01:00Z | COMPLETED | native',
+    'Tasks:',
+    '- T1 | backend-engineer | DONE_ISH | src/api/orders.js',
+  ].join('\n')));
+  assert.strictEqual(wf.computeSchedule(badTaskState).decision, 'BLOCKED');
+
+  // 3. Lifecycle warnings: missing handle and long-running IN_PROGRESS (> 30m) warn without relaunching
+  const staleRunningState = wf.parseWorkflowState(makeContract(body, [
+    'Phase: PHASE_2',
+    'Mode: standard',
+    `Contract revision: ${rev}`,
+    `Approval: approved (${rev}, turn 2)`,
+    'Agents:',
+    '- pm-architect | pm-1 | 2026-12-15T10:00:00Z | 2026-12-15T10:01:00Z | COMPLETED | native',
+    '- backend-engineer | - | 2026-12-15T10:02:00Z | - | IN_PROGRESS | native',
+  ].join('\n')));
+  const sWarn = wf.computeSchedule(staleRunningState, null, { nowMs: Date.parse('2026-12-15T11:00:00Z') });
+  assert.strictEqual(sWarn.decision, 'WAIT', 'never relaunches IN_PROGRESS based on elapsed time');
+  assert.ok(sWarn.warnings.some((w) => /no valid native execution handle/i.test(w)));
+  assert.ok(sWarn.warnings.some((w) => /has been IN_PROGRESS for 58m/i.test(w)));
 });

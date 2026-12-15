@@ -516,7 +516,14 @@ function parseListField(raw) {
 
 const PHASE_1_SPECIALISTS = new Set(['researcher', 'ui-ux-designer', 'seo-specialist']);
 
-function normalizeRelPath(raw, { caseInsensitive = process.platform === 'win32' } = {}) {
+// Conservative filesystem case-sensitivity policy:
+// Windows and macOS default to case-insensitive (without probing the user's disk);
+// Linux defaults to case-sensitive. Always overridable for deterministic tests or unusual volumes.
+function defaultCaseInsensitivePaths(platform = process.platform) {
+  return platform === 'win32' || platform === 'darwin';
+}
+
+function normalizeRelPath(raw, { caseInsensitive = defaultCaseInsensitivePaths() } = {}) {
   const s = String(raw || '').trim().replace(/\\/g, '/').replace(/\/+/g, '/');
   if (!s) return null;
   if (path.isAbsolute(raw) || s.startsWith('/') || /^[a-zA-Z]:\//.test(s)) return null;
@@ -538,45 +545,347 @@ function pathsOverlap(pathA, pathB, opts = {}) {
   return a === b || b.startsWith(`${a}/`) || a.startsWith(`${b}/`);
 }
 
-function evaluateApiReadiness(sec7) {
-  const text = lf(sec7 || '').trim();
-  if (!text) return { status: 'UNRESOLVED', reason: 'Section 7 API contract is empty' };
-  const explicit = /^API status:\s*(AGREED|PARTIAL|UNRESOLVED|NOT_APPLICABLE)\b/im.exec(text);
-  if (explicit) {
-    const status = explicit[1].toUpperCase();
-    return { status, reason: `Explicit API status: ${status}` };
-  }
-  if (/^(?:not[_\s-]?applicable|none(?:\s*\(|$))/i.test(text)) {
-    return { status: 'NOT_APPLICABLE', reason: 'API contract marked NOT_APPLICABLE' };
-  }
-  if (/^(?:tbd|todo|pending|unresolved|none yet)\b/i.test(text) || /\b(?:tbd|unresolved)\b/i.test(text)) {
-    return { status: 'UNRESOLVED', reason: 'Section 7 contains unresolved/TBD API items' };
-  }
-  if (/\b(?:partial|wip|draft|missing dto|missing schema)\b/i.test(text)) {
-    return { status: 'PARTIAL', reason: 'Section 7 is marked partial/draft' };
-  }
-  return { status: 'AGREED', reason: 'Section 7 defines the API/DTO contract without unresolved markers' };
+function pathWithinScope(candidatePath, scopePaths, opts = {}) {
+  const c = normalizeRelPath(candidatePath, opts);
+  if (!c) return false;
+  return scopePaths.some((sp) => {
+    const s = normalizeRelPath(sp, opts);
+    return Boolean(s && (c === s || c.startsWith(`${s}/`)));
+  });
 }
 
-// Deterministic parser for explicit, revision-bound dependencies inside Section 12.
-// Preserves ALL cross-worker dependency edges, ALL path-overlap conflicts (including
-// ancestor/descendant directories), validates specialist phase ordering & cycles,
-// and evaluates explicit API/DTO readiness from Section 7.
-function parseContractDependencies(contractMarkdown, { caseInsensitivePaths = process.platform === 'win32' } = {}) {
+// Strict, deterministic API/DTO readiness evaluator for Section 7.
+// Missing API status NEVER defaults to AGREED. Explicit AGREED must pass
+// structural completeness checks (DTO/schema, error behavior, no unresolved decisions).
+// Explicit NOT_APPLICABLE requires a justification.
+function evaluateApiReadiness(sec7) {
+  const text = lf(sec7 || '').trim();
+  if (!text) {
+    return { status: 'UNRESOLVED', explicit: false, complete: false, missing: ['API status'], reason: 'Section 7 API contract is empty' };
+  }
+
+  const statusLines = [...text.matchAll(/^API status:\s*(.*)$/gim)];
+  if (statusLines.length > 1) {
+    const values = statusLines.map((m) => (m[1] || '').trim().split(/\s+/)[0] || '(empty)');
+    return {
+      status: 'UNRESOLVED',
+      explicit: true,
+      complete: false,
+      missing: ['single unambiguous API status'],
+      problems: [`duplicate or contradictory API status declarations (${values.join(', ')})`],
+      reason: `Duplicate or contradictory API status declarations (${values.join(', ')})`,
+    };
+  }
+  if (statusLines.length === 1) {
+    const rawVal = (statusLines[0][1] || '').trim();
+    const firstTok = rawVal.split(/[\s:(-]+/)[0].toUpperCase();
+    if (!['AGREED', 'PARTIAL', 'UNRESOLVED', 'NOT_APPLICABLE'].includes(firstTok)) {
+      return {
+        status: 'UNRESOLVED',
+        explicit: true,
+        complete: false,
+        missing: ['valid API status'],
+        problems: [`unknown API status "${firstTok || '(empty)'}" (expected AGREED, PARTIAL, UNRESOLVED, or NOT_APPLICABLE)`],
+        reason: `Unknown API status "${firstTok || '(empty)'}"`,
+      };
+    }
+  }
+
+  const explicit = /^API status:\s*(AGREED|PARTIAL|UNRESOLVED|NOT_APPLICABLE)(.*)$/im.exec(text);
+  if (!explicit) {
+    if (/^(?:not[_\s-]?applicable|none)\s*[:(-]\s*\S+/i.test(text)) {
+      return { status: 'NOT_APPLICABLE', explicit: false, complete: true, missing: [], reason: 'API contract justified as NOT_APPLICABLE' };
+    }
+    return {
+      status: 'UNRESOLVED',
+      explicit: false,
+      complete: false,
+      missing: ['API status'],
+      reason: 'Missing explicit API status (use API status: AGREED | PARTIAL | UNRESOLVED | NOT_APPLICABLE); prose alone never proves agreement',
+    };
+  }
+
+  const declared = explicit[1].toUpperCase();
+  const restOnLine = (explicit[2] || '').replace(/^[\s:(-]+/, '').replace(/\)$/, '').trim();
+  const otherLines = text.split('\n').map((l) => l.trim()).filter((l) => l && !/^API status:/i.test(l));
+
+  if (declared === 'NOT_APPLICABLE') {
+    const hasJustification = restOnLine.length > 0 || otherLines.length > 0;
+    if (!hasJustification) {
+      return {
+        status: 'UNRESOLVED',
+        explicit: true,
+        complete: false,
+        missing: ['justification'],
+        reason: 'API status: NOT_APPLICABLE requires an explicit justification',
+      };
+    }
+    return { status: 'NOT_APPLICABLE', explicit: true, complete: true, missing: [], reason: `API contract NOT_APPLICABLE (${restOnLine || otherLines[0]})` };
+  }
+
+  if (declared === 'PARTIAL' || declared === 'UNRESOLVED') {
+    return { status: declared, explicit: true, complete: false, missing: [], reason: `Explicit API status: ${declared}` };
+  }
+
+  // declared === 'AGREED' -> validate structural completeness deterministically.
+  const missing = [];
+  const unresolvedLine = /^Unresolved decisions?:\s*(.+)$/im.exec(text);
+  if (unresolvedLine && !/^(?:none|n\/a|-)$/i.test(unresolvedLine[1].trim())) {
+    missing.push(`unresolved decisions remain (${unresolvedLine[1].trim()})`);
+  }
+  const textWithoutClearedUnresolved = text.replace(/^Unresolved decisions?:\s*(?:none|n\/a|-)\s*$/gim, '');
+  if (/\b(?:tbd|todo|unresolved)\b/i.test(textWithoutClearedUnresolved)) {
+    missing.push('contains TBD/unresolved markers');
+  }
+
+  const ifaceMatch = /^Interface:\s*(.+)$/im.exec(text);
+  const ifaceType = ifaceMatch ? ifaceMatch[1].trim() : '';
+  const looksHttp = /^http/i.test(ifaceType)
+    || /\b(?:GET|POST|PUT|PATCH|DELETE)\s+\/\S*/.test(text)
+    || /^Method:\s*(?:GET|POST|PUT|PATCH|DELETE)\b/im.test(text);
+
+  if (otherLines.length === 0) {
+    missing.push('interface definition');
+  } else if (looksHttp) {
+    const hasMethodAndRoute = /\b(?:GET|POST|PUT|PATCH|DELETE)\s+\/\S*/.test(text)
+      || (/^Method:\s*(?:GET|POST|PUT|PATCH|DELETE)\b/im.test(text) && /^Route:\s*\/\S*/im.test(text));
+    const hasRequestOrInput = /^Request(?:\s+DTO|\s+schema|\s+body)?:/im.test(text)
+      || /\b(?:Request DTO|request body|input schema|query params?)\b/i.test(text)
+      || /\bGET\s+\/\S*/.test(text);
+    const hasResponseOrOutput = /^Response(?:\s+DTO|\s+schema|\s+body)?:/im.test(text)
+      || /\b(?:Response DTO|response body|output schema)\b/i.test(text)
+      || /->\s*\d{3}\b/.test(text);
+    const hasErrors = /^Errors?:/im.test(text)
+      || /\b(?:4\d{2}|5\d{2}|error(?:s|\s+code|\s+response)?|VALIDATION_ERROR|UNAUTHORIZED|NOT_FOUND)\b/i.test(text);
+
+    if (!hasMethodAndRoute) missing.push('HTTP method and route');
+    if (!hasRequestOrInput) missing.push('request/input DTO');
+    if (!hasResponseOrOutput) missing.push('response/output DTO');
+    if (!hasErrors) missing.push('error behavior');
+  } else {
+    // Non-HTTP interface (CLI, Event, Library, RPC, IPC, etc.): require explicit interface + input/output contract.
+    const hasIface = Boolean(ifaceType) || /\b(?:CLI|event|topic|queue|RPC|gRPC|IPC|library|function|export|interface)\b/i.test(text);
+    const hasSchema = /\b(?:input|output|request|response|payload|DTO|schema|args?|return|->)\b/i.test(text);
+    if (!hasIface) missing.push('interface/protocol identifier');
+    if (!hasSchema) missing.push('input/output schema');
+  }
+
+  if (missing.length > 0) {
+    return {
+      status: 'PARTIAL',
+      explicit: true,
+      complete: false,
+      missing,
+      reason: `API status: AGREED is incomplete (missing: ${missing.join(', ')})`,
+    };
+  }
+  return { status: 'AGREED', explicit: true, complete: true, missing: [], reason: 'Explicit API status: AGREED with complete interface details' };
+}
+
+// Parse canonical ownership declarations across Sections 8 (Backend), 9 (Frontend),
+// and 11 (Shared files with single writer + optional readers).
+function parseCanonicalOwnership(contractMarkdown, { caseInsensitivePaths = defaultCaseInsensitivePaths() } = {}) {
+  const sec8 = extractSectionBody(contractMarkdown, 8);
+  const sec9 = extractSectionBody(contractMarkdown, 9);
+  const sec11 = extractSectionBody(contractMarkdown, 11);
+  const problems = [];
+  const pathOpts = { caseInsensitive: caseInsensitivePaths };
+
+  function parseAllowedPaths(sectionBody, ownerName, sectionNum) {
+    const paths = [];
+    const seen = new Set();
+    let inList = false;
+    let explicit = false;
+    for (const rawLine of lf(sectionBody).split('\n')) {
+      const line = rawLine.trim();
+      if (!line) { inList = false; continue; }
+      if (/^Allowed(?:\s+write)?\s+paths:\s*(.*)$/i.test(line)) {
+        explicit = true;
+        inList = true;
+        const inline = line.replace(/^Allowed(?:\s+write)?\s+paths:\s*/i, '').trim();
+        for (const p of parseListField(inline)) {
+          const norm = normalizeRelPath(p, pathOpts);
+          if (!norm) { problems.push(`section ${sectionNum} (${ownerName}) has invalid path "${p}"`); continue; }
+          if (seen.has(norm)) { problems.push(`section ${sectionNum} (${ownerName}) declares duplicate path "${p}"`); continue; }
+          seen.add(norm);
+          paths.push(p);
+        }
+        continue;
+      }
+      if (inList && /^[-*]/.test(line)) {
+        const p = line.replace(/^[-*]\s+/, '').replace(/^`|`$/g, '').trim();
+        if (!p || /^(?:none|n\/a|not_applicable)$/i.test(p)) continue;
+        const norm = normalizeRelPath(p, pathOpts);
+        if (!norm) { problems.push(`section ${sectionNum} (${ownerName}) has invalid path "${p}"`); continue; }
+        if (seen.has(norm)) { problems.push(`section ${sectionNum} (${ownerName}) declares duplicate path "${p}"`); continue; }
+        seen.add(norm);
+        paths.push(p);
+      } else if (/^[A-Z][A-Za-z /]+:\s*/.test(line)) {
+        inList = false;
+      }
+    }
+    return { explicit, paths };
+  }
+
+  const backendScope = parseAllowedPaths(sec8, 'backend-engineer', 8);
+  const frontendScope = parseAllowedPaths(sec9, 'frontend-engineer', 9);
+
+  // Parse Section 11 Shared ownership (supports YAML-like `- path: ... / owner: ... / readers: ...`
+  // and pipe-separated `- path | owner | readers`).
+  const shared = [];
+  const seenShared = new Set();
+  let inShared = false;
+  let explicitShared = false;
+  let currentItem = null;
+
+  function flushSharedItem() {
+    if (!currentItem) return;
+    const item = currentItem;
+    currentItem = null;
+    if (!item.path) {
+      problems.push('section 11 shared ownership entry is missing path');
+      return;
+    }
+    const norm = normalizeRelPath(item.path, pathOpts);
+    if (!norm) {
+      problems.push(`section 11 shared ownership has invalid path "${item.path}"`);
+      return;
+    }
+    if (seenShared.has(norm)) {
+      problems.push(`section 11 declares duplicate shared ownership for "${item.path}"`);
+      return;
+    }
+    seenShared.add(norm);
+    const owners = parseListField(item.owner || '');
+    if (owners.length === 0) {
+      problems.push(`section 11 shared file "${item.path}" has no write owner`);
+      return;
+    }
+    if (owners.length > 1) {
+      problems.push(`section 11 shared file "${item.path}" cannot have multiple write owners (${owners.join(', ')})`);
+      return;
+    }
+    const owner = owners[0].replace(/^`|`$/g, '').replace(/^ship-feature:/i, '').trim();
+    if (!WORKER_AGENTS.includes(owner)) {
+      problems.push(`section 11 shared file "${item.path}" has unsupported write owner "${owner}"`);
+      return;
+    }
+    const readers = parseListField(item.readers || '')
+      .map((r) => r.replace(/^`|`$/g, '').replace(/^ship-feature:/i, '').trim())
+      .filter((r) => r && r !== owner);
+    shared.push({ path: item.path, norm, owner, readers });
+  }
+
+  for (const rawLine of lf(sec11).split('\n')) {
+    const line = rawLine.trim();
+    if (!line) { flushSharedItem(); inShared = false; continue; }
+    if (/^Shared ownership:\s*$/i.test(line)) {
+      explicitShared = true;
+      inShared = true;
+      continue;
+    }
+    if (!inShared) continue;
+    if (/^[-*]\s+path\s*:/i.test(line)) {
+      flushSharedItem();
+      currentItem = { path: line.replace(/^[-*]\s+path\s*:/i, '').replace(/^`|`$/g, '').trim(), owner: '', readers: '' };
+      continue;
+    }
+    if (currentItem && /^owner\s*:/i.test(line)) {
+      currentItem.owner = line.replace(/^owner\s*:/i, '').trim();
+      continue;
+    }
+    if (currentItem && /^readers?\s*:/i.test(line)) {
+      currentItem.readers = line.replace(/^readers?\s*:/i, '').trim();
+      continue;
+    }
+    if (/^[-*]/.test(line) && line.includes('|')) {
+      flushSharedItem();
+      const parts = line.replace(/^[-*]\s+/, '').split('|').map((s) => s.trim());
+      currentItem = {
+        path: (parts[0] || '').replace(/^`|`$/g, '').trim(),
+        owner: (parts[1] || '').replace(/^owner\s*:\s*/i, '').trim(),
+        readers: (parts[2] || '').replace(/^readers?\s*:\s*/i, '').trim(),
+      };
+      flushSharedItem();
+    }
+  }
+  flushSharedItem();
+
+  // Validate Section 8 <-> Section 9 exclusive scope overlaps.
+  const scopeConflicts = [];
+  for (const bp of backendScope.paths) {
+    for (const fp of frontendScope.paths) {
+      if (pathsOverlap(bp, fp, pathOpts)) {
+        const msg = `Section 8 (backend-engineer: ${bp}) overlaps Section 9 (frontend-engineer: ${fp})`;
+        problems.push(msg);
+        scopeConflicts.push({
+          path: `${bp} <-> ${fp}`,
+          paths: [bp, fp],
+          owners: ['backend-engineer', 'frontend-engineer'],
+          source: 'sections-8-9',
+        });
+      }
+    }
+  }
+
+  // Validate Section 11 shared files against Section 8/9: readers must NOT claim write scope.
+  for (const sh of shared) {
+    const otherOwner = sh.owner === 'backend-engineer' ? 'frontend-engineer' : 'backend-engineer';
+    const otherPaths = otherOwner === 'backend-engineer' ? backendScope.paths : frontendScope.paths;
+    for (const op of otherPaths) {
+      if (pathsOverlap(sh.path, op, pathOpts)) {
+        problems.push(`Section 11 assigns write ownership of "${sh.path}" to ${sh.owner}, conflicting with ${otherOwner} write path "${op}"`);
+        scopeConflicts.push({
+          path: `${sh.path} <-> ${op}`,
+          paths: [sh.path, op],
+          owners: [sh.owner, otherOwner],
+          source: 'section-11-conflict',
+        });
+      }
+    }
+  }
+
+  const permittedWritePaths = {
+    'backend-engineer': [
+      ...backendScope.paths,
+      ...shared.filter((s) => s.owner === 'backend-engineer').map((s) => s.path),
+    ],
+    'frontend-engineer': [
+      ...frontendScope.paths,
+      ...shared.filter((s) => s.owner === 'frontend-engineer').map((s) => s.path),
+    ],
+  };
+
+  return {
+    hasCanonicalOwnership: backendScope.explicit || frontendScope.explicit || explicitShared,
+    backendExclusive: backendScope.paths,
+    frontendExclusive: frontendScope.paths,
+    shared,
+    permittedWritePaths,
+    scopeConflicts,
+    problems,
+  };
+}
+
+// Deterministic parser for explicit, revision-bound dependencies inside Section 12,
+// unified with canonical ownership (Sections 8, 9, 11) and strict API readiness (Section 7).
+function parseContractDependencies(contractMarkdown, { caseInsensitivePaths = defaultCaseInsensitivePaths() } = {}) {
   const sec12 = extractSectionBody(contractMarkdown, 12);
   const sec7 = extractSectionBody(contractMarkdown, 7);
   const apiEval = evaluateApiReadiness(sec7);
   const apiReadiness = apiEval.status;
-  const apiAgreed = apiReadiness === 'AGREED' || apiReadiness === 'NOT_APPLICABLE';
+  const apiAgreed = (apiReadiness === 'AGREED' && apiEval.complete) || apiReadiness === 'NOT_APPLICABLE';
+  const ownership = parseCanonicalOwnership(contractMarkdown, { caseInsensitivePaths });
 
   const specialistDeps = {};
   const tasks = [];
-  const problems = [];
+  const problems = [...ownership.problems, ...(apiEval.problems || [])];
   const seenTaskIds = new Set();
   const seenSpecialistDeclarations = new Set();
   let mode = null;
   let hasExplicitSpecialistDeps = false;
   let hasExplicitTasks = false;
+  const pathOpts = { caseInsensitive: caseInsensitivePaths };
 
   for (const rawLine of lf(sec12).split('\n')) {
     const line = rawLine.trim();
@@ -610,7 +919,10 @@ function parseContractDependencies(contractMarkdown, { caseInsensitivePaths = pr
       seenSpecialistDeclarations.add(agent);
       const depPart = parts.slice(1).find((p) => /^deps?\s*:/i.test(p));
       const deps = parseListField(depPart ? depPart.replace(/^deps?\s*:/i, '') : '');
+      const seenSpecDeps = new Set();
       for (const d of deps) {
+        if (seenSpecDeps.has(d)) problems.push(`specialist ${agent} lists duplicate dependency "${d}"`);
+        seenSpecDeps.add(d);
         if (!ROUTING_AGENTS.has(d)) {
           problems.push(`specialist dependency for ${agent} references unknown agent "${d}"`);
         } else if (!PHASE_1_SPECIALISTS.has(d)) {
@@ -632,6 +944,8 @@ function parseContractDependencies(contractMarkdown, { caseInsensitivePaths = pr
       seenTaskIds.add(id);
       if (!ROUTING_AGENTS.has(owner)) {
         problems.push(`task ${id} names unknown owner agent "${owner}"`);
+      } else if (!WORKER_AGENTS.includes(owner)) {
+        problems.push(`task ${id} owner "${owner}" is unsupported in Task graph (supported: backend-engineer, frontend-engineer; use Specialist dependencies for Phase 1 specialists)`);
       }
       const fields = {};
       for (const seg of parts.slice(2)) {
@@ -639,13 +953,29 @@ function parseContractDependencies(contractMarkdown, { caseInsensitivePaths = pr
         if (kv) fields[kv[1].toLowerCase()] = kv[2].trim();
       }
       const deps = parseListField(fields.deps || fields.dep || '');
+      const seenTaskDeps = new Set();
+      for (const d of deps) {
+        if (seenTaskDeps.has(d)) problems.push(`task ${id} lists duplicate dependency "${d}"`);
+        seenTaskDeps.add(d);
+      }
       const paths = parseListField(fields.paths || fields.path || '');
       const acs = parseListField(fields.ac || fields.acs || '');
       const check = (fields.check || fields.completion || '').trim();
       if (!check) problems.push(`task ${id} is missing a completion check (check:)`);
       for (const p of paths) {
-        if (!normalizeRelPath(p, { caseInsensitive: caseInsensitivePaths })) {
+        if (!normalizeRelPath(p, pathOpts)) {
           problems.push(`task ${id} has invalid path "${p}"`);
+        } else if (ownership.hasCanonicalOwnership && WORKER_AGENTS.includes(owner)) {
+          // Verify task write path is within canonical permitted write scope (Sections 8/9/11).
+          const sharedReaderMatch = ownership.shared.find((sh) => pathsOverlap(p, sh.path, pathOpts) && sh.owner !== owner);
+          if (sharedReaderMatch) {
+            problems.push(`task ${id} (${owner}) writes to shared path "${p}" owned by ${sharedReaderMatch.owner}`);
+          } else {
+            const allowed = ownership.permittedWritePaths[owner] || [];
+            if (allowed.length > 0 && !pathWithinScope(p, allowed, pathOpts)) {
+              problems.push(`task ${id} (${owner}) path "${p}" is outside canonical write scope (${allowed.join(', ')})`);
+            }
+          }
         }
       }
       tasks.push({ id, owner, deps, paths, acs, check });
@@ -763,13 +1093,22 @@ function parseContractDependencies(contractMarkdown, { caseInsensitivePaths = pr
     }
   }
 
+  // Merge Section 8/9/11 scope conflicts into sharedFileConflicts so the scheduler sees them even if omitted from Task graph.
+  for (const sc of ownership.scopeConflicts) {
+    sharedFileConflicts.push(sc);
+  }
+
   return {
     hasExplicitSpecialistDeps,
     hasExplicitTasks,
     specialistDeps,
     tasks,
+    ownership,
     problems,
     apiReadiness,
+    apiExplicit: apiEval.explicit,
+    apiComplete: apiEval.complete,
+    apiMissing: apiEval.missing,
     apiReason: apiEval.reason,
     apiAgreed,
     crossWorkerDependencies,
@@ -829,6 +1168,9 @@ function parseWorkflowState(contractMarkdown) {
   const agents = [];
   const agentProblems = [];
   const seenAgents = new Set();
+  const tasks = [];
+  const taskProblems = [];
+  const seenTaskRows = new Set();
   const findings = [];
   const artifacts = {};
   const artifactProblems = [];
@@ -934,6 +1276,25 @@ function parseWorkflowState(contractMarkdown) {
     }
   }
 
+  function pushTaskRow(rawRow) {
+    const parts = rawRow.split('|').map((s) => s.trim());
+    if (parts.length < 3) return;
+    const id = parts[0].replace(/^[-*]\s+/, '').replace(/^`|`$/g, '').trim();
+    if (!id || /^<id>$/i.test(id)) return;
+    const owner = parts[1].replace(/^`|`$/g, '').replace(/^ship-feature:/i, '').trim();
+    const status = parts[2].split(/\s+/)[0];
+    const scope = parts.slice(3).join(' | ').trim();
+    const key = id.toLowerCase();
+    if (seenTaskRows.has(key)) {
+      taskProblems.push(`duplicate task status row for ${id}`);
+    }
+    seenTaskRows.add(key);
+    if (!VALID_STATUSES.has(status)) {
+      taskProblems.push(`task ${id} has unknown status "${status}"`);
+    }
+    tasks.push({ id, owner, status, scope });
+  }
+
   for (const rawLine of block.split('\n')) {
     const line = rawLine.trim();
     if (!line || line === '```') { activeList = null; continue; }
@@ -941,6 +1302,11 @@ function parseWorkflowState(contractMarkdown) {
     if ((m = /^Agents?:\s*(.*)$/i.exec(line))) {
       activeList = 'agents';
       if (m[1] && m[1].includes('|')) pushAgentRow(m[1]);
+      continue;
+    }
+    if ((m = /^Tasks?:\s*(.*)$/i.exec(line))) {
+      activeList = 'tasks';
+      if (m[1] && m[1].includes('|')) pushTaskRow(m[1]);
       continue;
     }
     if ((m = /^Review findings?:\s*(.*)$/i.exec(line))) {
@@ -965,6 +1331,7 @@ function parseWorkflowState(contractMarkdown) {
       continue;
     }
     if (activeList === 'agents' && line.includes('|')) pushAgentRow(line);
+    else if (activeList === 'tasks' && line.includes('|')) pushTaskRow(line);
     else if (activeList === 'findings' && line.includes('|')) pushFindingRow(line);
     else if (activeList === 'routing' && line.includes('|')) pushRoutingRow(line);
     else if (activeList === 'artifacts' && (line.includes('|') || /^[-*]/.test(line))) pushArtifactRow(line);
@@ -1020,6 +1387,8 @@ function parseWorkflowState(contractMarkdown) {
     revisionMismatch,
     agents,
     agentProblems,
+    tasks,
+    taskProblems,
     artifacts,
     artifactsPresent,
     artifactProblems,
@@ -1363,8 +1732,10 @@ function isPermittedParallelPair(aName, bName, state) {
   if (aName === bName) return false;
   const pair = new Set([aName, bName]);
 
-  // Phase 3 reviewers are always an independent parallel pair.
-  if (pair.has('spec-compliance-reviewer') && pair.has('quality-unslop-reviewer')) return true;
+  // Phase 3 reviewers are an independent parallel pair only in/after Phase 3 (never in Phase 1/2/gate).
+  if (pair.has('spec-compliance-reviewer') && pair.has('quality-unslop-reviewer')) {
+    return !state || !state.phase || ['PHASE_3', 'PHASE_4', 'DONE'].includes(state.phase);
+  }
 
   // Phase 2 workers are permitted in parallel only when no cross-worker dependency,
   // no shared-file conflict, and API/DTO is agreed.
@@ -1544,6 +1915,26 @@ function computeTiming(state) {
   };
 }
 
+// Detect lifecycle anomalies for IN_PROGRESS agents (missing native execution handle
+// or long-running interval). Elapsed time alone is NEVER treated as proof a process
+// stopped and never triggers automatic relaunch.
+function inspectLifecycleWarnings(state, { nowMs = Date.now(), staleThresholdMs = 30 * 60 * 1000 } = {}) {
+  const warnings = [];
+  for (const agent of state.agents || []) {
+    if (agent.status !== 'IN_PROGRESS') continue;
+    const handle = String(agent.id || '').trim();
+    if (!handle || handle === '-' || /^pending$/i.test(handle)) {
+      warnings.push(`${agent.name} is IN_PROGRESS with no valid native execution handle/id; verify host state before recovery`);
+    }
+    const startMs = parseTimestampMs(agent.started);
+    if (startMs !== null && nowMs - startMs > staleThresholdMs) {
+      const mins = Math.floor((nowMs - startMs) / 60000);
+      warnings.push(`${agent.name} has been IN_PROGRESS for ${mins}m; verify host status (elapsed time alone does not prove termination)`);
+    }
+  }
+  return warnings;
+}
+
 function seoExplicitlyDependsOnResearch(state, options = {}) {
   if (typeof options.seoDependsOnResearch === 'boolean') return options.seoDependsOnResearch;
   const seoReason = routingReason(state, 'seo-specialist');
@@ -1556,6 +1947,7 @@ function seoExplicitlyDependsOnResearch(state, options = {}) {
 // and starts SEO as soon as its real dependencies are satisfied without waiting on
 // unrelated Research work.
 function computeSchedule(state, workspaceDir = null, options = {}) {
+  const lifecycleWarnings = inspectLifecycleWarnings(state, options);
   const mk = ({ phase = state.phase || 'UNKNOWN', decision, wave = null, agents = [], parallelEligible = false, waitingFor = [], blockedBy = [], reason = '', parallelReason = '' }) => {
     const deps = state.dependencies || {};
     const dependencyMode = (deps.hasExplicitSpecialistDeps || deps.hasExplicitTasks) ? 'explicit' : 'conservative-legacy';
@@ -1567,6 +1959,7 @@ function computeSchedule(state, workspaceDir = null, options = {}) {
       parallelEligible,
       waitingFor,
       blockedBy,
+      warnings: lifecycleWarnings,
       reason,
       explanation: {
         dependencyMode,
@@ -1586,6 +1979,9 @@ function computeSchedule(state, workspaceDir = null, options = {}) {
   // Shared fail-closed global state checks (matching computeResumeAction).
   if (state.agentProblems && state.agentProblems.length > 0) {
     return mk({ decision: 'BLOCKED', blockedBy: state.agentProblems.slice(0, 4), reason: 'Duplicate or invalid agent rows' });
+  }
+  if (state.taskProblems && state.taskProblems.length > 0) {
+    return mk({ decision: 'BLOCKED', blockedBy: state.taskProblems.slice(0, 4), reason: 'Duplicate or invalid Tasks status rows' });
   }
   const unknownAgent = (state.agents || []).find((a) => !VALID_STATUSES.has(a.status));
   if (unknownAgent) {
@@ -1816,10 +2212,18 @@ function computeSchedule(state, workspaceDir = null, options = {}) {
     let ready = [];
     let parallelReason = '';
 
+    // Helper: a cross-worker prerequisite task is satisfied if its owning agent is COMPLETED/NOT_APPLICABLE
+    // OR if that exact prerequisite task ID is explicitly recorded as COMPLETED in Workflow State `Tasks:`.
+    const taskStatusMap = new Map((state.tasks || []).map((t) => [t.id.toUpperCase(), t.status]));
+    const isEdgeSatisfied = (edge) => {
+      if (isCompleted(edge.dependsOn) || isNotApplicable(edge.dependsOn)) return true;
+      return taskStatusMap.get(String(edge.depTaskId || '').toUpperCase()) === 'COMPLETED';
+    };
+
     // Evaluate EVERY candidate against the full active Phase 2 set (running + failed/blocked + other candidates).
     for (const worker of candidates) {
       // 1. Check ALL cross-worker dependency edges where this worker is the dependent.
-      const unmetEdges = edges.filter((e) => e.from === worker && !isCompleted(e.dependsOn) && !isNotApplicable(e.dependsOn));
+      const unmetEdges = edges.filter((e) => e.from === worker && !isEdgeSatisfied(e));
       if (unmetEdges.length > 0) {
         const desc = unmetEdges.map((e) => `${e.from}(${e.taskId}) depends on ${e.dependsOn}(${e.depTaskId})`).join('; ');
         parallelReason = `Serialized: ${desc}`;
@@ -2726,9 +3130,11 @@ module.exports = {
   computeContractRevision,
   extractNumberedHeadings,
   validateArtifact,
+  defaultCaseInsensitivePaths,
   normalizeRelPath,
   pathsOverlap,
   evaluateApiReadiness,
+  parseCanonicalOwnership,
   parseContractDependencies,
   validateDependencyState,
   parseWorkflowState,
@@ -2736,6 +3142,7 @@ module.exports = {
   inspectSpecialistArtifacts,
   staleArtifactProblems,
   checkSpecialistConsistency,
+  inspectLifecycleWarnings,
   computeSchedule,
   computeTiming,
   computeResumeAction,
