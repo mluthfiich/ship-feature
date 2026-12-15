@@ -1,11 +1,11 @@
 # Ship-Feature Security Hardening Report
 
 **Repository:** `mluthfiich/ship-feature`
-**Baseline:** `main` at `77d798972cefd6ca2ea2eb67d06cd9fecbd627d2` + uncommitted SF-D15–D21 hardening
+**Baseline:** `main` at `f5ae049046c7cd2e037832545ac0b8def2e9c31b` (hardening commits `44bb97f` and `f5ae049`, pushed to `origin/main`; documentation/evidence sync committed separately)
 **Historical phase baseline:** `b141525970a90764548beefc05498b8a316011f6`
 **Date:** 2026-12-15
 **Scope:** security-relevant controls in Ship-Feature's orchestration scripts, agent boundaries, and QA isolation, plus security-relevant fixes in the current hardening.
-**Overall status:** deterministic security controls and regressions **VERIFIED locally (133 tests)**; committed `77d7989` **CI #43 passed 9/9 jobs**; current uncommitted tree CI **`NOT RUN`**; Windows process-tree path **`NOT RUN` locally**; native E2E on current tree **`BLOCKED` / `NOT RUN`** by quota. This is an internal engineering review, **not** an external security audit or penetration test.
+**Overall status:** deterministic security controls and regressions **VERIFIED locally (133 tests) and in CI runs #44/#45 (9/9 jobs each; Windows #45 ran 133/133 tests, 0 skipped)**; Windows process-tree path **`VERIFIED` on Windows CI #45** (not executed locally on the macOS host); native E2E on the hardening tree **`BLOCKED` / `NOT RUN`** by quota. This is an internal engineering review, **not** an external security audit or penetration test.
 
 ---
 
@@ -35,7 +35,7 @@
 - No claim of kernel, VM, container, or network isolation. QA isolation is filesystem copy isolation plus verification.
 - No claim that ownership markers defend against a hostile same-user attacker; they are deletion-safety/provenance checks.
 - No penetration test, fuzzing campaign, dependency CVE scan, or external security review was performed. The repository has zero runtime dependencies.
-- No claim that platform-enforced tool allowlists or `inheritMcp: false` were runtime-observed on the current uncommitted tree; native E2E is quota-blocked. Historical observations predate current edits.
+- No claim that platform-enforced tool allowlists or `inheritMcp: false` were runtime-observed on hardening commits `44bb97f`/`f5ae049`; native E2E is quota-blocked. Historical observations predate these commits.
 - Antigravity `commandExecutionPolicy: sandbox` runtime effect is not verified end to end.
 
 ---
@@ -64,7 +64,7 @@ Details and regression test names are in [`docs/runtime-reliability-report.md`](
 | **SF-D15** | Correct canonical heading for `quality-unslop-reviewer` in context-pack profile extraction. | Prevents wrong/missing profile context for the security/audit reviewer; all nine headings verified against `agent-roles.md`. |
 | **SF-D16** | Fail-closed guards for `workflow-check.js` CLI inputs (`hash`, `revision`, `validate`, `timing`): not-found/not-file/read-error, artifact-kind allowlist, unknown flag and excess-arg rejection. | Prevents crash/stack-trace leakage and accidental use of wrong/missing files or flags; deterministic exit 1 errors. |
 | **SF-D17** | Exclusive ownership markers (`.qa-*.owner.json`, `wx`, mode `0600`, random token, copyDir binding) required before `safeCleanup` deletes a QA copy; unowned temp-prefix directories untouched; marker validation rejects symlinks, non-regular/oversized files, bad JSON, and mismatched copyDir. | Deletion safety and provenance: prevents an unrelated directory that happens to match the QA temp prefix from being recursively deleted. **Not** a hostile same-user boundary. |
-| **SF-D18** | POSIX detached process group + group signal/kill escalation (SIGTERM then SIGKILL after 2 s) and finalize reaping; Windows `taskkill /pid <pid> /T /F`. | Limits orphaned QA child/grandchild processes after timeout or signal; prevents lingering processes from mutating state/logs after QA returns. Windows path not locally exercised. |
+| **SF-D18** | POSIX detached process group + group signal/kill escalation (SIGTERM then SIGKILL after 2 s) and finalize reaping; Windows `taskkill /pid <pid> /T /F` before direct `child.kill` (`f5ae049`). | Limits orphaned QA child/grandchild processes after timeout or signal; prevents lingering processes from mutating state/logs after QA returns. POSIX `VERIFIED` locally and in CI; Windows `VERIFIED` on Windows CI #45 (Node 22 log; 133/133 pass, 0 skipped), not executed on local macOS host. |
 | **SF-D19** | Structured `BLOCKED` results for artifact-snapshot failure, post-run fingerprint failure, cleanup refusal/failure, spawn failure, log-write failure; cleanup status and error fields surfaced. | Prevents hidden failure paths from silently reporting PASS or throwing unstructured exceptions; preserves fail-closed verdicts. |
 | **SF-D20** | Exclusive unique QA log filenames `qa-run-<ms>-<12 hex>.log` created with `wx`, mode `0600`, up to 5 retries. | Prevents predictable same-millisecond log collision/overwrite between concurrent QA runs; restrictive permissions on log files; logs stay outside copy. |
 | **SF-D21** | QA CLI guards: `fingerprint`/`prepare` require explicit workspace (no `process.cwd()` fallback), `verify` checks fingerprint files exist, `cleanup` requires `<copyDir>`. | Prevents accidental fingerprinting/preparing of the caller's current directory and uncaught file errors; keeps CLI fail-closed. |
@@ -98,12 +98,12 @@ Implementation: `skills/ship-feature/scripts/qa-isolate.js`.
 
 | Check | Result | Evidence |
 |---|---|---|
-| `npm test` (current tree, macOS Node 24.22.1) | **PASS** — 133 tests, 132 pass, 0 fail, 1 skip (Windows-only platform test on macOS) | `/private/tmp/sf-current-npm-test.log` |
+| `npm test` (current tree, macOS Node 24.22.1) | **PASS** — 133 tests, 132 pass, 0 fail, 1 skip (Windows-only platform test on macOS) | `/private/tmp/sf-postci-npm-test.log` |
 | QA isolation suite | 25 tests: 24 pass, 1 skip | `test/qa-isolation.test.js` |
-| Agent generation sync | **PASS** | `/private/tmp/sf-current-agent-check.log` |
-| Antigravity strict plugin validation | **PASS** (icon note only; 9 agents; tests pin read-only tool lists and `inheritMcp: false`) | `/private/tmp/sf-current-agy-validate.log` |
-| Claude Code plugin validation | **PASS** (icon warning only) | `/private/tmp/sf-current-claude-validate.log` |
-| Reviewer ground-truth dataset integrity | **PASS (`VERIFIED`)** — deterministic marker/reference checks only | `/private/tmp/sf-reviewer-ground-truth-check.log` |
+| Agent generation sync | **PASS** | `/private/tmp/sf-postci-agent-check.log` |
+| Antigravity strict plugin validation | **PASS** (icon note only; 9 agents; tests pin read-only tool lists and `inheritMcp: false`) | `/private/tmp/sf-postci-agy-validate.log` |
+| Claude Code plugin validation | **PASS** (icon warning only) | `/private/tmp/sf-postci-claude-validate.log` |
+| Reviewer ground-truth dataset integrity | **PASS (`VERIFIED`)** — deterministic marker/reference checks only | `/private/tmp/sf-postci-reviewer-ground-truth-check.log` |
 | Current-tree CI | **`NOT RUN`** (uncommitted) | — |
 | Committed `77d7989` CI | **PASS** — run #43 (`49578083414`), 9/9 jobs | GitHub Actions |
 | Windows local execution | **`NOT RUN`** — QA `taskkill` tree path and Windows shim test not executed locally | — |
@@ -187,9 +187,9 @@ Implementation: `skills/ship-feature/scripts/qa-isolate.js`.
 
 ## 9. Evidence index
 
-- Current tests: `/private/tmp/sf-current-npm-test.log` (133 tests: 132 pass, 1 skip)
-- Validators: `/private/tmp/sf-current-agent-check.log`, `/private/tmp/sf-current-agy-validate.log`, `/private/tmp/sf-current-claude-validate.log`
-- Reviewer dataset integrity: `/private/tmp/sf-reviewer-ground-truth-check.log`
+- Current tests: `/private/tmp/sf-postci-npm-test.log` (133 tests: 132 pass, 1 skip)
+- Validators: `/private/tmp/sf-postci-agent-check.log`, `/private/tmp/sf-postci-agy-validate.log`, `/private/tmp/sf-postci-claude-validate.log`
+- Reviewer dataset integrity: `/private/tmp/sf-postci-reviewer-ground-truth-check.log`
 - QA remeasurement: `/private/tmp/sf-current-qa-measurements.json`
 - Current results record: [`benchmark/results/post-improvement-results.json`](../benchmark/results/post-improvement-results.json)
 - Defect audit: [`docs/improvement-audit.md`](improvement-audit.md)

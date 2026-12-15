@@ -1,7 +1,7 @@
 # Ship-Feature Reviewer Evaluation Report
 
 **Repository:** `mluthfiich/ship-feature`
-**Baseline:** `main` at `77d798972cefd6ca2ea2eb67d06cd9fecbd627d2` + uncommitted hardening
+**Baseline:** `main` at `f5ae049046c7cd2e037832545ac0b8def2e9c31b` (hardening commits `44bb97f` and `f5ae049`, pushed to `origin/main`; documentation/evidence sync committed separately)
 **Date:** 2026-12-15
 **Overall status:** deterministic **ground-truth dataset integrity `VERIFIED`**; **native reviewer evaluation `NOT RUN`** because provider quotas blocked runtime execution. No precision, recall, severity-accuracy, overlap, or attribution values exist; every metric is `null` with status `NOT RUN`.
 
@@ -90,7 +90,7 @@ From `expected-findings.json`:
 
 ## 4. Dataset integrity verification (executed)
 
-Command: `node benchmark/reviewer-ground-truth/check-dataset.js` → log `/private/tmp/sf-reviewer-ground-truth-check.log`.
+Command: `node benchmark/reviewer-ground-truth/check-dataset.js` → log `/private/tmp/sf-postci-reviewer-ground-truth-check.log`.
 
 ```json
 {
@@ -134,7 +134,7 @@ What this does **not** verify: reviewer behavior, finding quality, precision/rec
 
 - Antigravity CLI 1.5.17: `RESOURCE_EXHAUSTED` (429) individual quota reached during historical benchmark attempts.
 - Claude Code 2.1.331: weekly account quota exhausted; reported reset `2026-12-17T07:00 Asia/Jakarta`.
-- Current uncommitted tree has no native runtime execution; historical E2E runs predate current edits.
+- No native runtime execution has been performed on hardening commits `44bb97f`/`f5ae049`; historical E2E runs predate them.
 
 `runs` is empty in `evaluation-status.json`; no fabricated reviewer findings or scores are present.
 
@@ -191,7 +191,7 @@ Historical reviewer-boundary observations (for example both reviewers running in
 
 | Item | Status | Evidence |
 |---|---|---|
-| Ground-truth dataset files and references | `VERIFIED` | `node benchmark/reviewer-ground-truth/check-dataset.js`; log `/private/tmp/sf-reviewer-ground-truth-check.log` |
+| Ground-truth dataset files and references | `VERIFIED` | `node benchmark/reviewer-ground-truth/check-dataset.js`; log `/private/tmp/sf-postci-reviewer-ground-truth-check.log` |
 | Expected findings evidence markers | `VERIFIED` | Checker matches all 12 findings and 5 non-findings markers against snapshots |
 | Native reviewer precision/recall/severity/overlap | `NOT RUN` | `expected-findings.json`/`evaluation-status.json` metrics `null`, runs empty |
 | Historical blind implementation quality scores | `PARTIALLY VERIFIED` / legacy single-evaluator evidence | `benchmark/results/baseline-results.json`; `benchmark/results/benchmark-report.md` §3.5 |
@@ -204,7 +204,7 @@ Evidence paths:
 - [`benchmark/reviewer-ground-truth/evaluation-status.json`](../benchmark/reviewer-ground-truth/evaluation-status.json)
 - [`benchmark/reviewer-ground-truth/check-dataset.js`](../benchmark/reviewer-ground-truth/check-dataset.js)
 - [`benchmark/reviewer-ground-truth/cases/`](../benchmark/reviewer-ground-truth/cases/)
-- `/private/tmp/sf-reviewer-ground-truth-check.log`
+- `/private/tmp/sf-postci-reviewer-ground-truth-check.log`
 - [`docs/improvement-audit.md`](improvement-audit.md)
 - [`docs/runtime-reliability-report.md`](runtime-reliability-report.md)
 - [`docs/security-hardening-report.md`](security-hardening-report.md)

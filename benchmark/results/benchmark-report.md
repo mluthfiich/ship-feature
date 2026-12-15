@@ -1,11 +1,11 @@
 # Ship-Feature Benchmark and Improvement Report
 
 **Repository:** `mluthfiich/ship-feature`
-**Current branch:** `main` at `77d798972cefd6ca2ea2eb67d06cd9fecbd627d2` + uncommitted current hardening (SF-D15–D21 and documentation)
+**Current branch:** `main` at `f5ae049046c7cd2e037832545ac0b8def2e9c31b` (hardening commits `44bb97f` and `f5ae049`, pushed to `origin/main`; documentation/evidence sync committed separately)
 **Historical phase baseline:** `b141525970a90764548beefc05498b8a316011f6`
 **Historical committed target:** `77d798972cefd6ca2ea2eb67d06cd9fecbd627d2`
 **Report date:** 2026-12-15
-**Overall status:** **PARTIAL PASS** — deterministic local tests and measurements pass; the pilot-first C0–C3 live benchmark campaign is **`NOT RUN` / `BLOCKED`** by provider quotas; current uncommitted tree CI is **`NOT RUN`** (committed `77d7989` passed CI run #43, 9/9 jobs).
+**Overall status:** **PARTIAL PASS** — deterministic local tests and hardening CI pass (commits `44bb97f`/`f5ae049`; CI runs #44/#45, 9/9 jobs each; Windows CI #45 ran 133/133 tests with 0 skipped); the pilot-first C0–C3 live benchmark campaign is **`NOT RUN` / `BLOCKED`** by provider quotas; native E2E and reviewer evaluation on the hardening commits are **`NOT RUN` / `BLOCKED`**.
 
 ---
 
@@ -30,16 +30,16 @@ Workflow lifecycle states remain `NOT_STARTED`, `IN_PROGRESS`, `COMPLETED`, `BLO
 Ship-Feature is a zero-dependency, nine-agent orchestration skill with a mandatory human approval gate, two independent reviewers, mandatory isolated QA, and fail-closed workflow validation. This audit covers two phases:
 
 1. **Committed phase (`b141525` → `77d7989`):** confirmed and fixed SF-D01–SF-D14 (task-graph parsing, API-contract classification, context-pack filtering/dependencies, QA workspace requirement, compact diagnostics) and added deterministic optimizations O1–O5. At `77d7989` the repository had **122 tests** and CI run #43 (`49578083414`) passed **9/9 jobs** on Ubuntu, Windows, and macOS 15 Intel with Node 18, 22, and 24.
-2. **Current uncommitted hardening (`77d7989` + working tree):** confirmed and fixed SF-D15–SF-D21 (context-pack heading for the quality reviewer, workflow-check CLI fail-closed guards, QA ownership markers, QA process-tree termination, structured QA `BLOCKED` finalization/spawn/log paths, collision-resistant exclusive QA logs, QA CLI input/file guards). The current tree has **133 tests: 132 pass, 0 fail, 1 skipped** locally on macOS Node 24.22.1. The skip is the Windows-only platform test on macOS.
+2. **Committed hardening (`44bb97f`/`f5ae049` on top of `77d7989`):** confirmed and fixed SF-D15–SF-D21 (context-pack heading for the quality reviewer, workflow-check CLI fail-closed guards, QA ownership markers, QA process-tree termination, structured QA `BLOCKED` finalization/spawn/log paths, collision-resistant exclusive QA logs, QA CLI input/file guards). The hardening tree has **133 tests: 132 pass, 0 fail, 1 skipped** locally on macOS Node 24.22.1; Windows CI run #45 ran **133/133 tests with 0 skipped**, including the QA process-tree test. CI runs #44 (`49587526720` on `44bb97f`) and #45 (`49587908435` on `f5ae049`) each passed **9/9 jobs**.
 
 What is verified today:
 
 - **Deterministic workflow gate (historical `77d7989`):** 4 separate compact CLI calls, **788 stdout bytes / 115.84 ms median** → 1 `check . --compact` call, **405 bytes / 33.23 ms median**. That is **−48.60% bytes** and **−71.31% median time** vs the compact 4-call baseline, and **−95.72% bytes** vs the full 4-call baseline.
 - **Context pack inherited Lean (historical `77d7989`):** **15,028 → 14,362 UTF-8 JSON bytes** (**−666 bytes, −4.43%**) without needing an explicit `--compact` flag; explicit `--compact` output is identical, and `--no-compact` restores 15,028 bytes exactly.
-- **QA routine PASS output:** historical `77d7989` **1,183 → 238 bytes** (**−945 bytes, −79.88%**). Current uncommitted hardening adds a collision-resistant log suffix, remeasured at **1,196 → 251 bytes** (**−945 bytes, −79.01%**); failure with `--compact` emits full JSON diagnostics (current **1,200 bytes**, historical 1,187 bytes; `+13 bytes` from the unique log suffix).
+- **QA routine PASS output:** historical `77d7989` **1,183 → 238 bytes** (**−945 bytes, −79.88%**). Committed hardening (`44bb97f`/`f5ae049`) adds a collision-resistant log suffix, remeasured at **1,196 → 251 bytes** (**−945 bytes, −79.01%**); failure with `--compact` emits full JSON diagnostics (hardening **1,200 bytes**, historical 1,187 bytes; `+13 bytes` from the unique log suffix).
 - **`SKILL.md` preload:** **15,490 → 15,685 bytes** (**+195 bytes, +1.26%**), a disclosed cost of new guidance.
-- **Current local checks:** `npm test` 133 tests (132 pass, 0 fail, 1 skip) in 2328.403792 ms; `node scripts/build-agents.js --check`, `agy plugin validate --strict .`, and `claude plugin validate .` pass; reviewer ground-truth dataset integrity check passes (2 cases, 12 expected findings, 5 known non-findings).
-- **Current-tree CI:** `NOT RUN` (changes are uncommitted). Committed `77d7989` CI run #43 passed 9/9 jobs.
+- **Hardening-tree checks:** `npm test` 133 tests (132 pass, 0 fail, 1 Windows-only skip) in 2329.48925 ms; `node scripts/build-agents.js --check`, `agy plugin validate --strict .` (1.5.31), and `claude plugin validate .` (2.1.331) pass; reviewer ground-truth dataset integrity check passes (2 cases, 12 expected findings, 5 known non-findings).
+- **Hardening CI:** runs #44 (`44bb97f`, id `49587526720`) and #45 (`f5ae049`, id `49587908435`) each passed 9/9 jobs (Ubuntu/Windows/macOS 15 Intel × Node 18/22/24); Windows CI #45 ran 133/133 tests with 0 skipped including the QA process-tree test. Earlier committed `77d7989` passed CI run #43 (9/9 jobs).
 - **Live protocol campaign:** two runtime campaigns (`claude-code`, `antigravity-cli`) × 12 cells = **24 cells**, all **`NOT RUN`**, 0/12 pilot cells per runtime, 0/36 valid target runs per runtime.
 - **Historical exploratory runs only:** 13 normalized attempted runs, all marked `counts_toward_protocol_target: false`: 6 C0 direct (5 `VERIFIED`, 1 `PARTIALLY VERIFIED`), 2 C1 Lean (`BLOCKED` by Antigravity 429), and 5 `LEGACY-B-BASELINE` at `b141525` (4 `BLOCKED`, 1 `PARTIALLY VERIFIED` artifact-only, legacy 0–10 score 9.73). `LEGACY-B-BASELINE` is explicitly outside C0–C3.
 - **No completed same-runtime direct-vs-treatment pair exists.** Speed improvement, token reduction, quality difference, and rework reduction are all **`NOT AVAILABLE`**. No live superiority claim is made.
@@ -55,9 +55,9 @@ What is verified today:
 |---|---|
 | Historical baseline | `b141525970a90764548beefc05498b8a316011f6` — "Cut SKILL.md preload by 33%, add compact validate CLI, and auto-compact lean context packs" |
 | Historical committed target | `77d798972cefd6ca2ea2eb67d06cd9fecbd627d2` — "Harden workflow validation, optimize CLI overhead, and add benchmark audit" (2026-12-15T22:36:11+07:00) |
-| Current working tree | `main` + uncommitted SF-D15–D21 hardening, benchmark records, and docs; no commit, push, merge, publish, or deploy performed |
+| Current source head | `main` at `f5ae049046c7cd2e037832545ac0b8def2e9c31b` — hardening commits `44bb97f` (CI #44) and `f5ae049` (CI #45) on top of `77d7989`; documentation/evidence sync committed separately; no merge, release, publish, or deploy performed |
 | Package version | `1.5.1`; Node engine `>=18`; zero runtime dependencies |
-| Local environment | Darwin 27.2.0 arm64 (macOS), Node v24.22.1 |
+| Local environment | Darwin 27.2.0 arm64 (macOS), Node v24.22.1; Antigravity CLI 1.5.31 and Claude Code 2.1.331 for deterministic validation |
 | Historical runtime CLIs | Claude Code 2.1.331 (`claude-sonnet-5-5`), Antigravity CLI 1.5.17 (`gemini-4-carbon-medium`) |
 
 ### 1.2 Architecture
@@ -99,9 +99,9 @@ Modes (`lean`, `standard` default, `full`) change discovery/reporting depth only
 |---|---|---:|---|
 | `b141525` (git archive) | `node --test` | 118 tests: 117 pass, 0 fail, 1 skip (Windows-only on macOS) | Historical |
 | `77d7989` (committed target) | `npm test` | 122 tests: 121 pass, 0 fail, 1 skip; CI-run evidence | **CI run #43** (`49578083414`), success, 9/9 jobs (Ubuntu/Windows/macOS 15 Intel × Node 18/22/24), created `2026-12-15T15:36:20Z`, updated `2026-12-15T15:37:06Z` |
-| Current `main` + uncommitted | `npm test` | **133 tests: 132 pass, 0 fail, 1 skip** in 2328.403792 ms; log `/private/tmp/sf-current-npm-test.log` | **`NOT RUN`** (uncommitted) |
+| Hardening commits `44bb97f`/`f5ae049` (local) | `npm test` | **133 tests: 132 pass, 0 fail, 1 skip** in 2329.48925 ms; log `/private/tmp/sf-postci-npm-test.log` | **CI runs #44/#45**: success, 9/9 jobs each (Ubuntu/Windows/macOS 15 Intel × Node 18/22/24); Windows #45: 133/133 pass, 0 skipped |
 
-Current uncommitted source/test changes add 11 tests over `77d7989`: +1 context-pack all-nine-heading test, +1 workflow CLI fail-closed test, and +9 QA ownership/process-tree/finalization/unique-log/CLI/spawn/log-write tests; the existing QA `--env` test also asserts stderr redaction.
+Hardening commits add 11 tests over `77d7989`: +1 context-pack all-nine-heading test, +1 workflow CLI fail-closed test, and +9 QA ownership/process-tree/finalization/unique-log/CLI/spawn/log-write tests; the existing QA `--env` test also asserts stderr redaction.
 
 ---
 
@@ -135,7 +135,7 @@ All 24 cells are `NOT RUN`; historical exploratory attempts are listed per cell 
 ### 2.4 Fairness controls
 
 - Identical runtime/model/settings per campaign; identical task specification (C1–C3 prepend only `/ship-feature --mode <mode>`); fresh Git-initialized fixture per run; no reused outputs; mandatory approval gate and review/QA preserved; blind scoring before revealing labels.
-- Historical exploratory runs were executed before current hardening and predate SF-D15–D21.
+- Historical exploratory runs were executed before hardening commits `44bb97f`/`f5ae049` and predate SF-D15–D21.
 
 ---
 
@@ -239,9 +239,9 @@ These are exact UTF-8 stdout byte and local wall-clock measurements of shipped C
 
 Source: [`post-improvement-results.json`](post-improvement-results.json) → `deterministic_measurements`; raw `/private/tmp/sf-deterministic-results.json`.
 
-### 4.2 Current uncommitted tree QA remeasurement (after SF-D17–D21)
+### 4.2 Hardening-tree QA remeasurement (after SF-D17–D21; committed as `44bb97f`/`f5ae049`)
 
-D20 changed the QA log filename to a collision-resistant `qa-run-<ms>-<12 hex>.log`, adding 13 bytes to the log path in JSON output. Re-measured on a fresh fixture with 5 runs per variant at `2026-12-15T15:55:14.693Z`:
+D20 changed the QA log filename to a collision-resistant `qa-run-<ms>-<12 hex>.log`, adding 13 bytes to the log path in JSON output. Re-measured on a fresh fixture with 5 runs per variant at `2026-12-15T15:55:14.693Z` during hardening verification (same hardening code later committed as `44bb97f`/`f5ae049`):
 
 | Variant | Status | Stdout bytes | Median | Min / Max |
 |---|---:|---:|---:|---:|
@@ -249,9 +249,9 @@ D20 changed the QA log filename to a collision-resistant `qa-run-<ms>-<12 hex>.l
 | `--compact` PASS | 0 | **251** | 97.474 ms | 96.452 / 98.209 ms |
 | `--compact` FAIL | 1 (status `FAIL`) | **1,200** (full JSON diagnostics) | — | — |
 
-Derived: compact vs current full saves **945 bytes / 79.01%**; **+13 bytes** vs historical `77d7989` values (1,183 full / 238 compact / 1,187 fail) due solely to the unique log suffix. Historical values are preserved separately and never conflated with current values. Source: `/private/tmp/sf-current-qa-measurements.json`; also recorded in `post-improvement-results.json` under `current_hardening_verification.qa_remeasurement`.
+Derived: compact vs hardening full saves **945 bytes / 79.01%**; **+13 bytes** vs historical `77d7989` values (1,183 full / 238 compact / 1,187 fail) due solely to the unique log suffix. Historical values are preserved separately and never conflated with hardening-tree values. Source: `/private/tmp/sf-current-qa-measurements.json`; also recorded in `post-improvement-results.json` under `current_hardening_verification.qa_remeasurement`.
 
-### 4.3 Current-tree smoke checks
+### 4.3 Hardening-tree smoke checks
 
 - `workflow-check.js check <historical fixture> --compact` → exit 0, valid `WAIT_FOR_AGENT` decision (now with elapsed-time `IN_PROGRESS` warnings). `VERIFIED`; not a new speed benchmark.
 - `context-pack.js build --role backend --contract <historical contract> --json` → 15,008 stdout bytes, matching the historical compact measurement. `VERIFIED`; not a new token measurement.
@@ -281,36 +281,36 @@ Derived: compact vs current full saves **945 bytes / 79.01%**; **+13 bytes** vs 
 
 Optimizations committed at `77d7989`: O1 single-call `check . --compact`; O2 QA `--compact` PASS with full FAIL; O3 Lean auto-compaction inherited from Workflow State with `--no-compact`; O4 terse Lean contract guidance for PM (synced to both platform agents); O5 documentation sync. The detailed audit is in [`docs/improvement-audit.md`](../../docs/improvement-audit.md).
 
-### 5.2 Current uncommitted findings (SF-D15–SF-D21)
+### 5.2 Committed hardening findings (SF-D15–SF-D21; `44bb97f`, `f5ae049`)
 
 | ID | Area | Defect before fix | Fix | Regression test |
 |---|---|---|---|---|
 | **SF-D15** | Context pack | `quality-unslop-reviewer` mapped to heading "Quality, unslop, security, and audit reviewer", which does not exist in `agent-roles.md` ("Quality, security, and audit reviewer"); single-profile extraction for that agent failed. | Canonical heading corrected. | `every canonical agent heading resolves for single-profile extraction` (`test/context-pack.test.js`) checks all nine headings and CLI profile extraction. |
 | **SF-D16** | workflow-check CLI | `hash`, `revision`, `validate`, and `timing` could throw raw stack traces on missing/non-file/unreadable inputs, ignore unknown flags, or accept excess positional arguments. | Fail-closed usage/not-found/not-file/read-error messages, artifact-kind allowlist, unknown-flag rejection, exit 1. | `workflow-check CLI fails closed with clear errors instead of stack traces for missing or invalid inputs` (`test/workflow.test.js`). |
 | **SF-D17** | QA cleanup | `safeCleanup` checked only temp-prefix path and basename prefix; an unrelated directory matching the prefix could be deleted without ownership proof. | Exclusive ownership marker (`.qa-*.owner.json`, `wx`, mode `0600`, random 16-byte token, bound to `copyDir`); cleanup verifies marker file type/size/token/copyDir before deletion; marker removed after copy; `prepareCopy` cleans up on marker failure. | `prepareCopy creates an ownership marker and safeCleanup removes both copy and marker`; `safeCleanup requires a matching ownership marker and leaves unowned prefix directories untouched`; `runIsolated returns structured BLOCKED when ownership-marker cleanup refusal occurs` (`test/qa-isolation.test.js`). |
-| **SF-D18** | QA timeout/signals | Timeout/signal killed only the direct child; background descendants could keep running after QA returned. | POSIX: detached process group and `process.kill(-pid, sig)` with 2 s SIGKILL escalation; Windows: `taskkill /pid <pid> /T /F` path; finalize reaps lingering group members before cleanup. | `timeout terminates the QA child process tree, including a background grandchild` (POSIX, skips on win32) plus existing timeout/interruption tests. Windows path **`NOT RUN` locally**. |
+| **SF-D18** | QA timeout/signals | Timeout/signal killed only the direct child; background descendants could keep running after QA returned. | POSIX: detached process group and `process.kill(-pid, sig)` with 2 s SIGKILL escalation; Windows: `taskkill /pid <pid> /T /F` before direct `child.kill` (`f5ae049`); finalize reaps lingering group members before cleanup. | `timeout terminates the QA child process tree, including a background grandchild` runs on all platforms (Windows timeout 1200 ms, elsewhere 400 ms) plus existing timeout/interruption tests. Windows path **`VERIFIED` on Windows CI #45** (Node 22 log: test passed; 133/133 pass, 0 skipped), not executed locally on the macOS host. |
 | **SF-D19** | QA finalization | Errors during artifact snapshot, fingerprinting, cleanup, spawn, or log write could escape/reject without a structured record or leave finalization inconsistent. | Finalize wraps snapshot/fingerprint/cleanup/log write; any failure yields structured `BLOCKED` with diagnostic fields (`artifactSnapshotError`, `fingerprintError`, `cleanupError`, `logWriteError`); spawn errors reject with `cleanedUp`/`cleanupError`; marker-write failure cleans up. | `runIsolated returns structured BLOCKED when ownership-marker cleanup refusal occurs`; `... when the post-run workspace fingerprint fails`; `... when the QA command cannot be spawned`; `... when writing the QA log fails` (`test/qa-isolation.test.js`). |
 | **SF-D20** | QA logs | `qa-run-${Date.now()}.log` collided for concurrent runs in the same millisecond. | Exclusive unique log allocation `qa-run-<ms>-<12 hex>.log` with `wx`, mode `0600`, up to 5 attempts. Adds 13 bytes to JSON `logFile`. | `concurrent QA runs allocate distinct log files even with a fixed clock` (`test/qa-isolation.test.js`). |
 | **SF-D21** | QA CLI | `fingerprint`/`prepare` defaulted to `process.cwd()`; `verify` threw stack traces on missing fingerprint files; `cleanup` lacked an argument guard. | Explicit workspace argument required; `verify` checks both files exist with clear error; `cleanup` requires `<copyDir>`; all exit 1. | `qa-isolate.js CLI fails closed on missing or invalid fingerprint, verify, prepare, and cleanup arguments` (`test/qa-isolation.test.js`). |
 
-All fixes preserve fail-closed behavior and add no dependency, agent, mode, or framework. Current source edits are limited to `skills/ship-feature/scripts/context-pack.js`, `workflow-check.js`, `qa-isolate.js`, and their test files.
+All fixes preserve fail-closed behavior and add no dependency, agent, mode, or framework. Committed hardening edits (`44bb97f`/`f5ae049`) are limited to `skills/ship-feature/scripts/context-pack.js`, `workflow-check.js`, `qa-isolate.js`, and their test files (plus benchmark/docs updates).
 
 ---
 
-## 6. Current hardening verification
+## 6. Hardening verification
 
 | Check | Result | Evidence |
 |---|---|---|
-| `npm test` (current uncommitted tree, macOS Node 24.22.1) | **PASS — 133 tests: 132 pass, 0 fail, 1 skip** (Windows-only platform test on macOS); duration 2328.403792 ms | `/private/tmp/sf-current-npm-test.log` |
-| `node scripts/build-agents.js --check` | **PASS** — "agent files are up to date" | `/private/tmp/sf-current-agent-check.log` |
-| `agy plugin validate --strict .` | **PASS** — generic plugin icon note only; 1 skill, 9 agents | `/private/tmp/sf-current-agy-validate.log` |
-| `claude plugin validate .` | **PASS** — marketplace manifest and plugin structure valid; icon warning only | `/private/tmp/sf-current-claude-validate.log` |
-| `node benchmark/reviewer-ground-truth/check-dataset.js` | **PASS (`VERIFIED`)** — 2 cases, 12 expected findings, 5 known non-findings; deterministic integrity only | `/private/tmp/sf-reviewer-ground-truth-check.log` |
+| `npm test` (hardening tree `f5ae049`, macOS Node 24.22.1) | **PASS — 133 tests: 132 pass, 0 fail, 1 skip** (Windows-only platform test on macOS); duration 2329.48925 ms | `/private/tmp/sf-postci-npm-test.log` |
+| `node scripts/build-agents.js --check` | **PASS** — "agent files are up to date" | `/private/tmp/sf-postci-agent-check.log` |
+| `agy plugin validate --strict .` | **PASS** — Antigravity CLI 1.5.31; generic plugin icon note only; 1 skill, 9 agents | `/private/tmp/sf-postci-agy-validate.log` |
+| `claude plugin validate .` | **PASS** — Claude Code 2.1.331; marketplace manifest and plugin structure valid; icon warning only | `/private/tmp/sf-postci-claude-validate.log` |
+| `node benchmark/reviewer-ground-truth/check-dataset.js` | **PASS (`VERIFIED`)** — 2 cases, 12 expected findings, 5 known non-findings; deterministic integrity only | `/private/tmp/sf-postci-reviewer-ground-truth-check.log` |
 | QA remeasurement records | **VERIFIED** — 5 runs each variant | `/private/tmp/sf-current-qa-measurements.json` |
-| Current-tree CI | **`NOT RUN`** (uncommitted) | — |
-| Committed `77d7989` CI | **PASS** — run #43 (`49578083414`), 9/9 jobs, `2026-12-15T15:36:20Z`–`15:37:06Z` | GitHub Actions |
-| Windows execution of new QA process-tree/`taskkill` path | **`NOT RUN` locally** — POSIX path verified; Windows-only npm shim test skipped on macOS | `test/qa-isolation.test.js` |
-| Native runtime E2E on current uncommitted tree | **`NOT RUN` / `BLOCKED`** by provider quota; historical E2E runs predate these edits | — |
+| Hardening CI runs #44/#45 | **PASS** — `44bb97f` run `49587526720` (`16:18:47Z`–`16:19:32Z`), `f5ae049` run `49587908435` (`16:20:31Z`–`16:21:10Z`); 9/9 jobs each (Ubuntu/Windows/macOS 15 Intel × Node 18/22/24) | `/private/tmp/sf-ci-44.json`, `/private/tmp/sf-ci-45.json` |
+| Historical committed `77d7989` CI | **PASS** — run #43 (`49578083414`), 9/9 jobs, `2026-12-15T15:36:20Z`–`15:37:06Z` | GitHub Actions |
+| Windows execution of QA process-tree/`taskkill` path | **VERIFIED on Windows CI #45 (Node 22)** — process-tree test passed; Windows suite ran 133 tests, 133 pass, 0 fail, 0 skipped; not executed locally on the macOS host | `/private/tmp/sf-ci-45-windows-node22.log` |
+| Native runtime E2E on hardening commits | **`NOT RUN` / `BLOCKED`** by provider quota; historical E2E runs predate `44bb97f`/`f5ae049` | — |
 
 Relevant detailed reports:
 
@@ -326,8 +326,8 @@ Detailed in [`docs/runtime-reliability-report.md`](../../docs/runtime-reliabilit
 
 - Lifecycle vocabulary remains unchanged (`NOT_STARTED`, `IN_PROGRESS`, `COMPLETED`, `BLOCKED`, `NOT_APPLICABLE`, `FAILED`, `INTERRUPTED`) and is mapped to report statuses without renaming.
 - CLI validation fails closed for missing/invalid inputs (SF-D16, SF-D21); context-pack profile extraction covers all nine agents (SF-D15).
-- QA cleanup requires ownership proof (SF-D17); timeout/signals terminate the child process tree on POSIX (SF-D18; Windows path not locally verified); finalize errors become structured `BLOCKED` results (SF-D19); concurrent runs get unique exclusive log files (SF-D20).
-- QA isolation is filesystem copy isolation with fingerprint verification — **not** a kernel/network sandbox. Windows process-tree behavior and current-tree native runtime E2E are `NOT RUN` locally / `BLOCKED`.
+- QA cleanup requires ownership proof (SF-D17); timeout/signals terminate the child process tree on POSIX and Windows (SF-D18; Windows path `VERIFIED` on Windows CI #45, not executed locally on the macOS host); finalize errors become structured `BLOCKED` results (SF-D19); concurrent runs get unique exclusive log files (SF-D20).
+- QA isolation is filesystem copy isolation with fingerprint verification — **not** a kernel/network sandbox. Windows process-tree behavior is `VERIFIED` on Windows CI #45 (not local macOS); native runtime E2E on hardening commits is `NOT RUN` / `BLOCKED` by quotas.
 
 ---
 
@@ -336,8 +336,8 @@ Detailed in [`docs/runtime-reliability-report.md`](../../docs/runtime-reliabilit
 Detailed in [`docs/security-hardening-report.md`](../../docs/security-hardening-report.md). Key points:
 
 - Preserved controls: read-only agent tool lists, orchestrator-only contract writes, approval bound to contract revision, two independent reviewers, mandatory isolated QA, backend/frontend ownership checks, fail-closed validators, zero dependencies, no commit/push/deploy.
-- QA isolation: disposable copy outside the repo omitting `.git` and credential files, symlink-escape blocking, allowlisted environment, secret redaction, logs outside copy, before/after fingerprints. Current hardening adds ownership markers, process-tree termination, unique `0600` log files, and structured failure paths.
-- **Explicit non-claims:** ownership markers are deletion-safety/provenance checks, not a hostile same-user security boundary; QA is not a kernel/network sandbox; no penetration test or external audit was performed; Windows process-tree execution is not locally verified; Antigravity `commandExecutionPolicy: sandbox` runtime effect is not verified.
+- QA isolation: disposable copy outside the repo omitting `.git` and credential files, symlink-escape blocking, allowlisted environment, secret redaction, logs outside copy, before/after fingerprints. Hardening commits add ownership markers, process-tree termination, unique `0600` log files, and structured failure paths.
+- **Explicit non-claims:** ownership markers are deletion-safety/provenance checks, not a hostile same-user security boundary; QA is not a kernel/network sandbox; no penetration test or external audit was performed; Windows process-tree execution is `VERIFIED` on Windows CI #45 but not executed locally on the macOS host; Antigravity `commandExecutionPolicy: sandbox` runtime effect is not verified.
 
 ---
 
@@ -345,7 +345,7 @@ Detailed in [`docs/security-hardening-report.md`](../../docs/security-hardening-
 
 Detailed in [`docs/reviewer-evaluation.md`](../../docs/reviewer-evaluation.md).
 
-- **Dataset integrity:** `VERIFIED` — `benchmark/reviewer-ground-truth/` contains 2 inert snapshot cases (`case-01-security-boundaries`, `case-02-correctness-and-regressions`), 12 expected findings (`RGT-01`–`RGT-12`) with categories/severities/files/evidence markers, and 5 known non-findings (`NF-01`–`NF-05`). Checker exited 0; log `/private/tmp/sf-reviewer-ground-truth-check.log`.
+- **Dataset integrity:** `VERIFIED` — `benchmark/reviewer-ground-truth/` contains 2 inert snapshot cases (`case-01-security-boundaries`, `case-02-correctness-and-regressions`), 12 expected findings (`RGT-01`–`RGT-12`) with categories/severities/files/evidence markers, and 5 known non-findings (`NF-01`–`NF-05`). Checker exited 0; log `/private/tmp/sf-postci-reviewer-ground-truth-check.log`.
 - **Native reviewer evaluation:** **`NOT RUN`** due to provider quotas. `evaluation-status.json` records `precision`, `recall`, `false_positive_rate`, `severity_accuracy`, `within_one_level_severity`, `missed_findings`, `reviewer_overlap`, and `spec_vs_quality_attribution` all as `NOT RUN` with `null` values.
 - **Historical blind quality scoring** (legacy 0–10) is implementation-artifact quality scoring by one evaluator, not reviewer finding precision/recall; see §3.5.
 
@@ -357,14 +357,14 @@ Detailed in [`docs/reviewer-evaluation.md`](../../docs/reviewer-evaluation.md).
 |---|---|---|---|
 | `b141525` `node --test` (git archive) | Historical baseline | PASS — 118 tests (117 pass, 1 skip) | `/private/tmp/sf-base-118-test.log` |
 | `77d7989` `npm test` + CI | Committed target | CI **PASS** run #43 (`49578083414`), 9/9 jobs (Ubuntu/Windows/macOS 15 Intel × Node 18/22/24); committed test count 122 | GitHub Actions |
-| Current tree `npm test` | `main` + uncommitted | PASS — 133 tests (132 pass, 0 fail, 1 Windows-only skip) | `/private/tmp/sf-current-npm-test.log` |
-| Agent generation check | Current tree | PASS | `/private/tmp/sf-current-agent-check.log` |
-| Antigravity validator | Current tree | PASS (icon note) | `/private/tmp/sf-current-agy-validate.log` |
-| Claude Code validator | Current tree | PASS (icon warning) | `/private/tmp/sf-current-claude-validate.log` |
-| Reviewer dataset integrity | Current tree | PASS (`VERIFIED`) | `/private/tmp/sf-reviewer-ground-truth-check.log` |
-| Current-tree CI matrix | Uncommitted tree | **`NOT RUN`** | No commit/push |
-| Windows local execution | Current tree | **`NOT RUN`** (only macOS Node 24.22.1 locally) | — |
-| Native E2E current tree | Current tree | **`NOT RUN` / `BLOCKED`** (quota) | — |
+| Hardening `npm test` (local) | `f5ae049` | PASS — 133 tests (132 pass, 0 fail, 1 Windows-only skip) | `/private/tmp/sf-postci-npm-test.log` |
+| Agent generation check | `f5ae049` | PASS | `/private/tmp/sf-postci-agent-check.log` |
+| Antigravity validator | `f5ae049` | PASS (1.5.31; icon note) | `/private/tmp/sf-postci-agy-validate.log` |
+| Claude Code validator | `f5ae049` | PASS (2.1.331; icon warning) | `/private/tmp/sf-postci-claude-validate.log` |
+| Reviewer dataset integrity | `f5ae049` | PASS (`VERIFIED`) | `/private/tmp/sf-postci-reviewer-ground-truth-check.log` |
+| Hardening CI matrix | `44bb97f`, `f5ae049` | **PASS** — runs #44/#45, 9/9 jobs each (Ubuntu/Windows/macOS 15 Intel × Node 18/22/24); Windows #45: 133/133 pass, 0 skipped including QA process-tree test | `/private/tmp/sf-ci-44.json`, `/private/tmp/sf-ci-45.json`, `/private/tmp/sf-ci-45-windows-node22.log` |
+| Windows CI execution | `f5ae049` | **PASS** on Windows CI #45 (Node 22 log: 133 tests, 133 pass, 0 skipped); not executed locally on macOS host | `/private/tmp/sf-ci-45-windows-node22.log` |
+| Native E2E | Hardening commits `44bb97f`/`f5ae049` | **`NOT RUN` / `BLOCKED`** (quota) | — |
 | Native protocol campaign | 2 runtimes × 12 cells | **`NOT RUN`** — 0 pilot cells, 0/36 valid runs per campaign | [`protocol-status.json`](protocol-status.json) |
 
 ---
@@ -375,8 +375,7 @@ Detailed in [`docs/reviewer-evaluation.md`](../../docs/reviewer-evaluation.md).
 |---|---|
 | Completing C0–C3 pilot cells and 36-run target | Provider quotas (`RESOURCE_EXHAUSTED` 429; Claude Code weekly quota). No result is fabricated. |
 | Native reviewer precision/recall/severity evaluation | Same quota blockers; dataset integrity only. |
-| CI matrix for current uncommitted tree | Changes are uncommitted/unpushed; no CI trigger. |
-| Native E2E of current uncommitted hardening | Quota blocked; historical E2E runs predate current edits. |
+| Native E2E of hardening commits `44bb97f`/`f5ae049` | Quota blocked; historical E2E runs predate these commits. |
 | OS/kernel/network sandbox verification | Out of repository control; isolation limitations documented, not weakened or overclaimed. |
 | Broader non-HTTP protocol grammar | Minimal deterministic classification covers confirmed cases; avoid speculative parser rewrite. |
 | Reviewer duplicate-finding automation | Insufficient samples; single run is not a basis for calibration. |
@@ -389,14 +388,14 @@ Detailed in [`docs/reviewer-evaluation.md`](../../docs/reviewer-evaluation.md).
 
 1. **No completed protocol treatment run.** 24 protocol cells are `NOT RUN`; no same-runtime C0-vs-C1/C2/C3 pair exists.
 2. **No live quality score for improved configurations.** Scoring a preflight/truncated run would fabricate quality.
-3. **Historical runs are exploratory only.** They predate current hardening, are single samples, and are excluded from the 12-cell/36-run protocol target.
+3. **Historical runs are exploratory only.** They predate hardening commits `44bb97f`/`f5ae049`, are single samples, and are excluded from the 12-cell/36-run protocol target.
 4. **Token schemas differ by runtime.** Claude Code cache fields differ from Antigravity `total_tokens`; totals are not combined.
 5. **Byte measurements are not tokens.** They measure deterministic CLI/context overhead only.
 6. **Single evaluator, small sample.** Blind implementation scores and the 2-case/12-finding reviewer dataset have no inter-rater variance estimate.
 7. **Some raw evidence lives in `/private/tmp`.** Values are embedded in the repository JSON, but temp logs are not durable repository artifacts.
-8. **Current tree is uncommitted.** Local macOS Node 24.22.1 verification passes (133 tests); current-tree CI is `NOT RUN`; committed `77d7989` passed run #43 9/9.
-9. **Native E2E and reviewer evaluation are blocked.** Quota prevented exercising current uncommitted changes in native runtimes.
-10. **Isolation is not a kernel/network sandbox.** Ownership markers are deletion-safety provenance, not a hostile same-user security boundary; Windows process-tree path is not locally verified.
+8. **Hardening source commits are complete and CI-verified; native E2E is not.** CI runs #44/#45 passed 9/9 jobs each; local macOS Node 24.22.1 verification passed 133 tests (132 pass, 1 Windows-only skip; 2329.48925 ms) and Windows CI #45 passed 133/133 with 0 skipped. Documentation/evidence sync is committed separately. Native E2E on `44bb97f`/`f5ae049` and the protocol campaign remain blocked by provider quotas.
+9. **Native E2E and reviewer evaluation are blocked.** Quota prevented exercising hardening commits `44bb97f`/`f5ae049` in native runtimes; native E2E and reviewer evaluation are `NOT RUN` / `BLOCKED`.
+10. **Isolation is not a kernel/network sandbox.** Ownership markers are deletion-safety provenance, not a hostile same-user security boundary; Windows process-tree path is `VERIFIED` on Windows CI #45 (not executed locally on the macOS host).
 11. **One-shot small fixtures.** Scenarios do not establish performance on large repositories or long conversations.
 12. **Full mode untested live.** Its safeguards are preserved in code/docs, but no C3 run completed.
 
@@ -411,13 +410,13 @@ Detailed in [`docs/reviewer-evaluation.md`](../../docs/reviewer-evaluation.md).
 3. Repeat a separate 12-cell/36-run campaign for the second runtime; never pool runtime token totals.
 4. Record null/`NOT AVAILABLE` for missing telemetry; grade completed artifacts only on the 0–5 rubric while preserving legacy 0–10 scores separately.
 5. Run the independent reviewer evaluation on the ground-truth snapshots for both reviewers and compute the predefined metrics only from real runs.
-6. After authorized commit/push, run the 9-job CI matrix for the current hardening.
+6. After quotas reset, re-run native smoke/E2E on hardening commits `44bb97f`/`f5ae049` before claiming runtime behavior for those commits.
 
 ### Engineering follow-up
 
 7. Keep `check . --compact` as the routine gate path; retain full output for debugging and failure diagnostics.
 8. Monitor Lean contract sizes and QA output in live runs; `--no-compact` remains the escape hatch.
-9. Verify the Windows QA process-tree path and rerun the Windows-only shim test on Windows/CI.
+9. Keep the all-platform QA process-tree test and Windows-only shim test active in CI; Windows path was `VERIFIED` in CI run #45 (Node 22: 133/133 pass, 0 skipped).
 10. Extend non-HTTP contract tests only with concrete protocol requirements.
 11. Revisit reviewer de-duplication only with multiple samples showing repeated root causes.
 12. Keep isolation and non-claims explicit; never trade security/safeguards for benchmark speed.
@@ -429,7 +428,7 @@ Detailed in [`docs/reviewer-evaluation.md`](../../docs/reviewer-evaluation.md).
 | Evidence | Location |
 |---|---|
 | Baseline raw historical runs, fixture metrics, legacy blind scores | [`benchmark/results/baseline-results.json`](baseline-results.json) |
-| Deterministic measurements, current hardening verification, historical exploratory live attempts | [`benchmark/results/post-improvement-results.json`](post-improvement-results.json) |
+| Deterministic measurements, hardening verification, historical exploratory live attempts | [`benchmark/results/post-improvement-results.json`](post-improvement-results.json) |
 | Normalized per-run records (13 historical exploratory runs) | [`benchmark/results/runs/`](runs/README.md) |
 | Per-run required-field schema | [`benchmark/results/run-schema.json`](run-schema.json) |
 | Machine-readable rows (one per attempted run) | [`benchmark/results/comparison.csv`](comparison.csv) |
@@ -448,11 +447,14 @@ Detailed in [`docs/reviewer-evaluation.md`](../../docs/reviewer-evaluation.md).
 | QA isolation regression tests | [`test/qa-isolation.test.js`](../../test/qa-isolation.test.js) |
 | Historical baseline commit | `b141525970a90764548beefc05498b8a316011f6` |
 | Historical committed target | `77d798972cefd6ca2ea2eb67d06cd9fecbd627d2` |
-| Committed target CI | GitHub Actions run #43, id `49578083414`, 9/9 jobs |
-| Current test log | `/private/tmp/sf-current-npm-test.log` |
-| Current validator logs | `/private/tmp/sf-current-agent-check.log`, `/private/tmp/sf-current-agy-validate.log`, `/private/tmp/sf-current-claude-validate.log` |
-| Reviewer dataset integrity log | `/private/tmp/sf-reviewer-ground-truth-check.log` |
-| Current QA remeasurement | `/private/tmp/sf-current-qa-measurements.json` |
+| Historical committed target CI | GitHub Actions run #43, id `49578083414`, 9/9 jobs |
+| Hardening commits | `44bb97f8f22a55b9f704417700ee501a467bf714`, `f5ae049046c7cd2e037832545ac0b8def2e9c31b` |
+| Hardening CI runs | GitHub Actions #44, id `49587526720` (`44bb97f`), 9/9 jobs, `2026-12-15T16:18:47Z`–`16:19:32Z`; #45, id `49587908435` (`f5ae049`), 9/9 jobs, `2026-12-15T16:20:31Z`–`16:21:10Z` |
+| Hardening CI evidence logs | `/private/tmp/sf-ci-44.json`, `/private/tmp/sf-ci-45.json`, `/private/tmp/sf-ci-44-windows-node22.log`, `/private/tmp/sf-ci-45-windows-node22.log` |
+| Hardening test log | `/private/tmp/sf-postci-npm-test.log` |
+| Hardening validator logs | `/private/tmp/sf-postci-agent-check.log`, `/private/tmp/sf-postci-agy-validate.log`, `/private/tmp/sf-postci-claude-validate.log` |
+| Reviewer dataset integrity log | `/private/tmp/sf-postci-reviewer-ground-truth-check.log` |
+| Hardening QA remeasurement | `/private/tmp/sf-current-qa-measurements.json` |
 | Historical deterministic source | `/private/tmp/sf-deterministic-results.json` |
 | Historical baseline test log | `/private/tmp/sf-base-118-test.log` |
 | Blind anonymization map | `/private/tmp/sf-blind-map.json` |

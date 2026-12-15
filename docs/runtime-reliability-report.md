@@ -1,11 +1,11 @@
 # Ship-Feature Runtime Reliability Report
 
 **Repository:** `mluthfiich/ship-feature`
-**Baseline:** `main` at `77d798972cefd6ca2ea2eb67d06cd9fecbd627d2` + uncommitted SF-D15–D21 hardening
+**Baseline:** `main` at `f5ae049046c7cd2e037832545ac0b8def2e9c31b` (hardening commits `44bb97f` and `f5ae049`, pushed to `origin/main`; documentation/evidence sync committed separately)
 **Historical phase baseline:** `b141525970a90764548beefc05498b8a316011f6`
 **Date:** 2026-12-15
 **Scope:** deterministic workflow state, CLI behavior, context-pack generation, QA isolation lifecycle, and recovery/error handling.
-**Overall status:** deterministic behavior **VERIFIED locally on macOS Node 24.22.1 (133 tests)**; committed `77d7989` **CI run #43 passed 9/9 jobs**; current uncommitted tree CI **`NOT RUN`**; native runtime E2E on the current tree **`NOT RUN` / `BLOCKED`** by provider quota; Windows process-tree execution **`NOT RUN` locally**.
+**Overall status:** deterministic behavior **VERIFIED locally on macOS Node 24.22.1 (133 tests)** and in **CI runs #44/#45 (9/9 jobs each; Windows #45 ran 133/133 tests, 0 skipped)**; native runtime E2E on the hardening tree **`NOT RUN` / `BLOCKED`** by provider quota; Windows process-tree execution **`VERIFIED` on Windows CI run #45** (not executed locally on the macOS host).
 
 ---
 
@@ -48,7 +48,7 @@ Ship-Feature keeps its existing seven lifecycle statuses. They are **not renamed
 
 ---
 
-## 3. Confirmed reliability findings fixed in the current tree (SF-D15–SF-D21)
+## 3. Confirmed reliability findings fixed in committed hardening (SF-D15–SF-D21; `44bb97f`, `f5ae049`)
 
 Detailed before/after evidence and test names are also in [`benchmark/results/benchmark-report.md`](../benchmark/results/benchmark-report.md) §5.2 and [`docs/improvement-audit.md`](improvement-audit.md).
 
@@ -71,14 +71,14 @@ Detailed before/after evidence and test names are also in [`benchmark/results/be
 - **Failure:** `safeCleanup` verified only that the target was inside the temp base and its basename started with the QA copy prefix. A pre-existing, unrelated directory matching that prefix could be deleted without proof that this QA process created it.
 - **Fix:** `prepareCopy` creates an exclusive ownership marker at `<tmp>/.<copyBasename>.owner.json` (`flag: 'wx'`, mode `0600`) containing version, random 16-byte token, `copyDir`, pid, and creation time. `safeCleanup` calls `verifyOwnershipMarker` and refuses cleanup unless the marker is a small regular file (not symlink), valid JSON, version 1, token length >= 16, and `copyDir` matches the target exactly. Marker is removed after successful copy removal; if marker exists for an already-removed copy it is cleaned only when valid. `prepareCopy` removes the copy if marker creation fails.
 - **Verification:** tests cover marker creation/removal, refusal on missing/mismatched marker leaving unowned prefix directory untouched, and structured `BLOCKED` on cleanup refusal during `runIsolated`.
-- **Status:** `VERIFIED` by local tests. This is deletion-safety/provenance, **not** a hostile same-user security boundary (see §6).
+- **Status:** `VERIFIED` locally and in CI (#44/#45). This is deletion-safety/provenance, **not** a hostile same-user security boundary (see §6).
 
 ### SF-D18 — QA timeout/signal did not terminate descendants (High)
 
 - **Failure:** timeout or `SIGINT`/`SIGTERM` killed only the direct child process. A background grandchild could continue after QA returned and cleanup ran.
-- **Fix:** On POSIX, the child is spawned with `detached: true` to create a process group; `killTree` sends the signal to `-child.pid` with fallback to direct child, escalating to `SIGKILL` after 2 seconds via `killTimer`. During finalize, lingering group members are reaped with `SIGKILL`. On Windows, `killTree` calls `child.kill` and `taskkill /pid <pid> /T /F`.
-- **Verification:** `timeout terminates the QA child process tree, including a background grandchild` runs on POSIX (skipped on `win32`); existing timeout and signal interruption tests pass. The Windows `taskkill` path is code-reviewed only and **`NOT RUN` locally**.
-- **Status:** POSIX path `VERIFIED`; Windows path `NOT RUN` locally.
+- **Fix:** On POSIX, the child is spawned with `detached: true` to create a process group; `killTree` sends the signal to `-child.pid` with fallback to direct child, escalating to `SIGKILL` after 2 seconds via `killTimer`. During finalize, lingering group members are reaped with `SIGKILL`. On Windows, `killTree` invokes `taskkill /pid <pid> /T /F` before direct `child.kill` so descendants are killed before the parent disappears.
+- **Verification:** `timeout terminates the QA child process tree, including a background grandchild` runs on all platforms (timeout 1200 ms on Windows, 400 ms elsewhere); existing timeout and signal interruption tests pass. On Windows CI run #45 (Node 22), the process-tree test passed and the suite reported 133 tests, 133 pass, 0 fail, 0 skipped.
+- **Status:** POSIX path `VERIFIED` locally and in CI; Windows path `VERIFIED` on Windows CI run #45 (not executed locally on the macOS host).
 
 ### SF-D19 — QA finalization and failure paths could escape unstructured (High)
 
@@ -113,12 +113,12 @@ The committed target already included fail-closed task-graph parsing, API-protoc
 
 | Check | Result | Log |
 |---|---|---|
-| `npm test` (current tree, macOS Node 24.22.1) | **PASS** — 133 tests, 132 pass, 0 fail, 1 skip (Windows-only platform test on macOS), duration 2328.403792 ms | `/private/tmp/sf-current-npm-test.log` |
+| `npm test` (current tree, macOS Node 24.22.1) | **PASS** — 133 tests, 132 pass, 0 fail, 1 skip (Windows-only platform test on macOS), duration 2329.48925 ms | `/private/tmp/sf-postci-npm-test.log` |
 | `test/qa-isolation.test.js` | 25 tests: 24 pass, 1 skip | included in above |
-| `node scripts/build-agents.js --check` | **PASS** — agent files up to date | `/private/tmp/sf-current-agent-check.log` |
-| `agy plugin validate --strict .` | **PASS** — icon notice only | `/private/tmp/sf-current-agy-validate.log` |
-| `claude plugin validate .` | **PASS** — icon warning only | `/private/tmp/sf-current-claude-validate.log` |
-| `node benchmark/reviewer-ground-truth/check-dataset.js` | **PASS (`VERIFIED`)** — deterministic dataset integrity only | `/private/tmp/sf-reviewer-ground-truth-check.log` |
+| `node scripts/build-agents.js --check` | **PASS** — agent files up to date | `/private/tmp/sf-postci-agent-check.log` |
+| `agy plugin validate --strict .` | **PASS** — icon notice only | `/private/tmp/sf-postci-agy-validate.log` |
+| `claude plugin validate .` | **PASS** — icon warning only | `/private/tmp/sf-postci-claude-validate.log` |
+| `node benchmark/reviewer-ground-truth/check-dataset.js` | **PASS (`VERIFIED`)** — deterministic dataset integrity only | `/private/tmp/sf-postci-reviewer-ground-truth-check.log` |
 
 Test delta since `77d7989` (`122` committed tests): **+11 tests** — 1 context-pack all-nine-profile test, 1 workflow CLI fail-closed test, and 9 QA tests (ownership marker creation/removal/refusal, process-tree timeout, cleanup refusal `BLOCKED`, fingerprint failure `BLOCKED`, spawn failure `BLOCKED`, log-write failure `BLOCKED`, concurrent unique logs, CLI missing/invalid args). The existing `--env` test now also asserts stderr redaction.
 
@@ -142,10 +142,10 @@ Historical `77d7989` values remain 1,183 / 238 / 1,187 bytes; the +13 bytes is t
 ### 4.4 CI and platform scope
 
 - **Committed `77d7989`:** GitHub Actions run #43, id `49578083414`, success, 9/9 jobs (Ubuntu, Windows, macOS 15 Intel × Node 18, 22, 24), created `2026-12-15T15:36:20Z`, updated `2026-12-15T15:37:06Z`.
-- **Current uncommitted tree:** CI `NOT RUN`; local verification only on macOS Darwin 27.2.0 arm64, Node v24.22.1.
-- **Windows path:** QA `taskkill` tree termination and process-group logic differ; Windows-only npm shim test skipped on macOS. **`NOT RUN` locally**.
-- **Linux path:** not run locally (`NOT RUN`); POSIX group logic is shared with macOS.
-- **Native runtime E2E current tree:** **`NOT RUN` / `BLOCKED`** by quota (Antigravity 429; Claude Code weekly quota). Historical native E2E runs predate the current uncommitted edits.
+- **Hardening commits `44bb97f` and `f5ae049`:** CI runs #44 (`49587526720` on `44bb97f`) and #45 (`49587908435` on `f5ae049`) each succeeded 9/9 jobs (Ubuntu, Windows, macOS 15 Intel × Node 18, 22, 24), created `2026-12-15T16:18:47Z` and `2026-12-15T16:20:31Z`. On `f5ae049`, Windows CI ran 133/133 tests with 0 skipped including the QA process-tree test (Node 22 log `/private/tmp/sf-ci-45-windows-node22.log`); macOS/Linux retain the Windows-only shim skip. Local macOS Darwin 27.2.0 arm64, Node v24.22.1: 133 tests (132 pass, 1 Windows-only skip).
+- **Windows process-tree path:** QA process-tree test and Windows-only npm shim test both pass on Windows CI run #45 (Node 22: 133 tests, 133 pass, 0 fail, 0 skipped); `taskkill /pid <pid> /T /F` runs before direct `child.kill`. **Not executed locally on the macOS host.**
+- **Linux path:** CI #44/#45 Ubuntu jobs passed (133 tests, 1 Windows-only shim skip); not executed locally.
+- **Native runtime E2E on hardening tree:** **`NOT RUN` / `BLOCKED`** by quota (Antigravity 429; Claude Code weekly quota). Historical native E2E runs predate hardening commits `44bb97f`/`f5ae049`.
 
 ---
 
@@ -207,10 +207,10 @@ Historical `77d7989` values remain 1,183 / 238 / 1,187 bytes; the +13 bytes is t
 
 ## 9. Evidence index
 
-- Current test log: `/private/tmp/sf-current-npm-test.log`
-- Current agent check: `/private/tmp/sf-current-agent-check.log`
-- Current validators: `/private/tmp/sf-current-agy-validate.log`, `/private/tmp/sf-current-claude-validate.log`
-- Reviewer dataset check: `/private/tmp/sf-reviewer-ground-truth-check.log`
+- Current test log: `/private/tmp/sf-postci-npm-test.log`
+- Current agent check: `/private/tmp/sf-postci-agent-check.log`
+- Current validators: `/private/tmp/sf-postci-agy-validate.log`, `/private/tmp/sf-postci-claude-validate.log`
+- Reviewer dataset check: `/private/tmp/sf-postci-reviewer-ground-truth-check.log`
 - Current QA remeasurement: `/private/tmp/sf-current-qa-measurements.json`
 - Repository records: [`benchmark/results/post-improvement-results.json`](../benchmark/results/post-improvement-results.json), [`benchmark/results/benchmark-report.md`](../benchmark/results/benchmark-report.md), [`docs/improvement-audit.md`](improvement-audit.md)
 - Tests: [`test/workflow.test.js`](../test/workflow.test.js), [`test/context-pack.test.js`](../test/context-pack.test.js), [`test/qa-isolation.test.js`](../test/qa-isolation.test.js)

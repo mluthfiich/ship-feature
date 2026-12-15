@@ -9,7 +9,7 @@
     "node": "v24.22.1",
     "claude_code_cli": "2.1.331 (model `claude-sonnet-5-5`)",
     "antigravity_cli": "1.5.17 (model `gemini-4-carbon-medium`)",
-    "note": "Historical runs were executed before the current hardening, with pinned Claude Code 2.1.331 (claude-sonnet-5-5) and Antigravity CLI 1.5.17 (gemini-4-carbon-medium). Current local verification uses macOS Node 24.22.1; 77d7989 CI run #43 passed 9/9 jobs. No live protocol campaign was run."
+    "note": "Historical runs were executed before the current hardening, with pinned Claude Code 2.1.331 (claude-sonnet-5-5) and Antigravity CLI 1.5.17 (gemini-4-carbon-medium). Current local verification uses macOS Node 24.22.1 on hardening commits 44bb97f/f5ae049; CI runs #44/#45 passed 9/9 jobs each (Windows #45: 133/133 tests, 0 skipped). No live protocol campaign was run."
   },
   "methodology_ref": "benchmark/methodology.md",
   "scenarios_ref": "benchmark/scenarios/",
@@ -30,18 +30,18 @@
       "pass": 132,
       "fail": 0,
       "skipped": 1,
-      "log": "/private/tmp/sf-current-npm-test.log",
-      "note": "Current uncommitted tree on top of 77d7989, local macOS Node 24.22.1; 1 skip is the Windows-only platform test. Current uncommitted tree has not run CI."
+      "log": "/private/tmp/sf-postci-npm-test.log",
+      "note": "Hardening commits 44bb97f/f5ae049 on top of 77d7989, local macOS Node 24.22.1; 1 skip is the Windows-only platform test. CI runs #44/#45 passed 9/9 jobs each; Windows CI #45 ran 133/133 with 0 skipped."
     },
     "initial_fixture_baseline_tests": {
       "greenfield": "1/1 pass",
       "brownfield": "1/1 pass",
       "bugfix": "1/1 pass"
     },
-    "agent_sync": "node scripts/build-agents.js --check PASS on the current working tree (local macOS)",
+    "agent_sync": "node scripts/build-agents.js --check PASS on hardening source tree f5ae049 (local macOS)",
     "historical_committed_target_tests_77d7989": {
       "tests": 122,
-      "note": "Committed 77d7989 test count before the uncommitted SF-D15-D21 regression additions; CI run #43 on 77d7989 passed 9/9 jobs."
+      "note": "Committed 77d7989 test count before the SF-D15-D21 hardening additions in 44bb97f/f5ae049; CI run #43 on 77d7989 passed 9/9 jobs."
     }
   },
   "configurations": {
@@ -1645,8 +1645,8 @@
     "Partial/timeout context (Antigravity A greenfield summary timeout; Antigravity B-baseline bugfix incomplete review/QA) was disclosed after scoring."
   ],
   "documented_at": "2026-12-15",
-  "current_repository_head": "77d798972cefd6ca2ea2eb67d06cd9fecbd627d2",
-  "working_tree_state": "77d7989 plus uncommitted current hardening and benchmark documentation; no commit, push, merge, publish, or deploy performed.",
+  "current_repository_head": "f5ae049046c7cd2e037832545ac0b8def2e9c31b",
+  "working_tree_state": "Hardening source commits 44bb97f and f5ae049 are pushed to origin/main; CI runs #44/#45 passed 9/9 jobs each (Windows #45 ran 133/133 tests with 0 skipped including the QA process-tree test). Documentation/evidence sync is committed separately. No merge, release, publish, or deploy performed.",
   "protocol_version": "C0-C3-pilot-12x3-v1",
   "protocol_mapping": {
     "protocol_version": "C0-C3-pilot-12x3-v1",
@@ -1679,9 +1679,44 @@
   "comparison_csv": "benchmark/results/comparison.csv",
   "protocol_status_ref": "benchmark/results/protocol-status.json",
   "current_container_context": {
-    "base_commit": "77d798972cefd6ca2ea2eb67d06cd9fecbd627d2",
+    "base_commit": "f5ae049046c7cd2e037832545ac0b8def2e9c31b",
     "branch": "main",
-    "ci_run": {
+    "hardening_commits": [
+      "44bb97f8f22a55b9f704417700ee501a467bf714",
+      "f5ae049046c7cd2e037832545ac0b8def2e9c31b"
+    ],
+    "ci_runs": [
+      {
+        "provider": "GitHub Actions",
+        "run_id": 49587526720,
+        "run_number": 44,
+        "head_sha": "44bb97f8f22a55b9f704417700ee501a467bf714",
+        "status": "completed",
+        "conclusion": "success",
+        "jobs_passed": 9,
+        "jobs_total": 9,
+        "created_at": "2026-12-15T16:18:47Z",
+        "updated_at": "2026-12-15T16:19:32Z",
+        "url": "https://github.com/mluthfiich/ship-feature/actions/runs/49587526720"
+      },
+      {
+        "provider": "GitHub Actions",
+        "run_id": 49587908435,
+        "run_number": 45,
+        "head_sha": "f5ae049046c7cd2e037832545ac0b8def2e9c31b",
+        "status": "completed",
+        "conclusion": "success",
+        "jobs_passed": 9,
+        "jobs_total": 9,
+        "created_at": "2026-12-15T16:20:31Z",
+        "updated_at": "2026-12-15T16:21:10Z",
+        "url": "https://github.com/mluthfiich/ship-feature/actions/runs/49587908435",
+        "windows_node22_result": "133 tests, 133 pass, 0 fail, 0 skipped; process-tree test passed"
+      }
+    ],
+    "windows_process_tree_verification": "VERIFIED on Windows CI run #45 (Node 22 log); not executed locally on the macOS host.",
+    "current_source_ci": "PASS (hardening commits 44bb97f and f5ae049; documentation/evidence sync committed separately)",
+    "historical_target_ci": {
       "provider": "GitHub Actions",
       "run_id": 49578083414,
       "run_number": 43,
@@ -1693,7 +1728,6 @@
       "created_at": "2026-12-15T15:36:20Z",
       "updated_at": "2026-12-15T15:37:06Z",
       "url": "https://github.com/mluthfiich/ship-feature/actions/runs/49578083414"
-    },
-    "current_working_tree_ci": "NOT RUN (uncommitted changes)"
+    }
   }
 }

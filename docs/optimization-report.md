@@ -1,11 +1,11 @@
 # Ship-Feature Optimization Report
 
-**Current baseline:** `main` at `77d798972cefd6ca2ea2eb67d06cd9fecbd627d2` + uncommitted current hardening (SF-D15–D21, benchmark records, docs)
+**Current baseline:** `main` at `f5ae049046c7cd2e037832545ac0b8def2e9c31b` (hardening commits `44bb97f` and `f5ae049`, pushed to `origin/main`; documentation/evidence sync committed separately)
 **Historical phase baseline:** `b141525970a90764548beefc05498b8a316011f6`
 **Date:** 2026-12-15
 **Scope:** deterministic orchestration/context overhead and diagnostics; no weakening of approval, review, QA, ownership, or security safeguards.
 
-This report explains what was optimized, how it was measured, what the measurements do and do not prove, and what remains blocked. Historical deterministic measurements were captured on committed `77d7989`; the current uncommitted tree retains those optimizations and adds QA hardening (including a 13-byte log-suffix cost). The full benchmark status is in [`benchmark/results/benchmark-report.md`](../benchmark/results/benchmark-report.md); raw values are in [`benchmark/results/post-improvement-results.json`](../benchmark/results/post-improvement-results.json).
+This report explains what was optimized, how it was measured, what the measurements do and do not prove, and what remains blocked. Historical deterministic measurements were captured on committed `77d7989`; the hardening tree (`44bb97f`/`f5ae049`) retains those optimizations and adds QA hardening (including a 13-byte log-suffix cost). The full benchmark status is in [`benchmark/results/benchmark-report.md`](../benchmark/results/benchmark-report.md); raw values are in [`benchmark/results/post-improvement-results.json`](../benchmark/results/post-improvement-results.json).
 
 ---
 
@@ -49,13 +49,13 @@ The historical Antigravity B-baseline Bug Fixing run produced an **18,286-byte**
 
 ### 2.7 Stale documentation counts
 
-Earlier README working-tree statements cited outdated test counts (83/118) and older CLI behavior. Current docs now separate historical baselines (`b141525` 118 tests; `77d7989` 122 tests, CI #43) from the current uncommitted tree (133 tests locally, current CI `NOT RUN`).
+Earlier README working-tree statements cited outdated test counts (83/118) and older CLI behavior. Current docs now separate historical baselines (`b141525` 118 tests; `77d7989` 122 tests, CI #43) from the committed hardening tree (`44bb97f`/`f5ae049`: 133 tests locally on macOS with 1 Windows-only skip, CI runs #44/#45 9/9 jobs each, Windows CI #45 133/133 with 0 skipped).
 
 ### 2.8 Compact error output could hide diagnostics
 
 Compact `resume` and `timing` omitted fields needed to understand failures. Optimizing output must not make debugging harder.
 
-### 2.9 Runtime reliability gaps discovered in the current hardening
+### 2.9 Runtime reliability gaps discovered in the hardening commits
 
 After the historical optimization phase, further inspection found context-pack profile heading mismatch, workflow-check CLI stack-trace/argument gaps, QA cleanup lacking ownership proof, surviving QA descendant processes on timeout, unstructured finalize failures, same-millisecond QA log collisions, and QA CLI missing guards (SF-D15–D21). These were fixed without adding overhead beyond a 13-byte unique log suffix.
 
@@ -85,8 +85,8 @@ After the historical optimization phase, further inspection found context-pack p
 
 - **Workflow gate:** 9 runs per variant on the same workspace/contract state at `77d7989`. Compared four separate calls (`validate --compact`, `revision`, `resume --compact`, `schedule --compact`) with one `check . --compact`. Recorded stdout bytes and wall-clock milliseconds. Also measured four full (non-compact) calls as a secondary baseline.
 - **Context pack:** Same contract and role at `77d7989`. Compared baseline inherited-Lean with no flag against improved inherited-Lean with no flag; also explicit `--compact` before/after and improved `--no-compact`. Recorded UTF-8 JSON stdout bytes, `uncompactedBytes`, `bytesSaved`, and sha256.
-- **QA isolation:** Historical `77d7989`: 5 runs each, baseline full JSON vs improved full and improved `--compact`, plus failure path (`console.error("BOOM_DIAG"); process.exit(2)`). Current tree remeasurement after SF-D17–D21: fresh fixture, 5 runs each for full/compact plus failure path; recorded in `/private/tmp/sf-current-qa-measurements.json`.
-- **Preload:** Direct byte count of `skills/ship-feature/SKILL.md` (15,685 B at `77d7989` and current tree).
+- **QA isolation:** Historical `77d7989`: 5 runs each, baseline full JSON vs improved full and improved `--compact`, plus failure path (`console.error("BOOM_DIAG"); process.exit(2)`). Hardening-tree remeasurement after SF-D17–D21 (same code later committed as `44bb97f`/`f5ae049`): fresh fixture, 5 runs each for full/compact plus failure path; recorded in `/private/tmp/sf-current-qa-measurements.json`.
+- **Preload:** Direct byte count of `skills/ship-feature/SKILL.md` (15,685 B at `77d7989` and unchanged on the hardening tree).
 - All measurements are local, deterministic, and command-based. They do not include model latency or model tokens.
 
 ### 4.2 Workflow gate (historical measurements at `77d7989`)
@@ -115,7 +115,7 @@ The improved sample carries the same gate decision: `ok:true`, matching computed
 | Explicit `--compact` | 14,362 B | 14,362 B | 0 / identical sha256 |
 | Explicit `--no-compact` | 15,028 B | 15,028 B | 0 / restored |
 
-The inheritance change removes the need for a flag; the compaction algorithm itself is unchanged for explicit `--compact` on this contract. The tested contract is a single sample; savings vary by contract content. Current-tree smoke on the historical contract emitted the same 15,008 stdout bytes (no new token measurement).
+The inheritance change removes the need for a flag; the compaction algorithm itself is unchanged for explicit `--compact` on this contract. The tested contract is a single sample; savings vary by contract content. Hardening-tree smoke on the historical contract emitted the same 15,008 stdout bytes (no new token measurement).
 
 ### 4.4 QA isolation
 
@@ -129,9 +129,9 @@ The inheritance change removes the need for a flag; the compaction algorithm its
 
 Derived: **−945 B / −79.88%** on routine PASS output. Failure with `--compact` emitted full JSON diagnostics: **1,187 bytes**, `status: FAIL`, `exitCode: 2`, stderr `BOOM_DIAG\n`, log path, isolation details, fingerprint match, and cleanup status.
 
-#### Current uncommitted tree remeasurement (after SF-D17–D21)
+#### Hardening-tree remeasurement (after SF-D17–D21; committed as `44bb97f`/`f5ae049`)
 
-Measured `2026-12-15T15:55:14.693Z` on a fresh fixture, 5 runs per variant (`/private/tmp/sf-current-qa-measurements.json`):
+Measured `2026-12-15T15:55:14.693Z` on a fresh fixture, 5 runs per variant (`/private/tmp/sf-current-qa-measurements.json`), during hardening verification on the code later committed:
 
 | Variant | Exit | Stdout bytes | Median | Min / Max |
 |---|---:|---:|---:|---:|
@@ -151,7 +151,7 @@ Derived:
 |---|---:|---:|---:|
 | `skills/ship-feature/SKILL.md` | 15,490 B | 15,685 B | 15,685 B (**+195 B / +1.26%** vs baseline) |
 
-This is a disclosed cost: the extra text documents the single-call check, Lean auto-compaction, and compact QA behavior. Current uncommitted changes did not modify `SKILL.md`.
+This is a disclosed cost: the extra text documents the single-call check, Lean auto-compaction, and compact QA behavior. Hardening commits `44bb97f`/`f5ae049` did not modify `SKILL.md`.
 
 ### 4.6 Test/validation result
 
@@ -160,12 +160,12 @@ This is a disclosed cost: the extra text documents the single-call check, Lean a
 | Baseline `b141525` tests | 118 tests: 117 pass, 0 fail, 1 skip |
 | Committed target `77d7989` tests | 122 tests: 121 pass, 0 fail, 1 skip |
 | Committed `77d7989` CI | **PASS** — run #43 (`49578083414`), 9/9 jobs (Ubuntu/Windows/macOS 15 Intel × Node 18/22/24) |
-| Current uncommitted tree tests | **133 tests: 132 pass, 0 fail, 1 skip** locally macOS Node 24.22.1; duration 2328.403792 ms; log `/private/tmp/sf-current-npm-test.log` |
-| Agent generation sync | PASS (current tree) `/private/tmp/sf-current-agent-check.log` |
-| Antigravity plugin validator | PASS (current tree; icon note) `/private/tmp/sf-current-agy-validate.log` |
-| Claude Code plugin validator | PASS (current tree; icon warning) `/private/tmp/sf-current-claude-validate.log` |
-| Reviewer ground-truth dataset check | PASS (`VERIFIED`; 2 cases, 12 findings, 5 non-findings) `/private/tmp/sf-reviewer-ground-truth-check.log` |
-| Current-tree CI | **`NOT RUN`** (uncommitted) |
+| Hardening commits `44bb97f`/`f5ae049` tests | Local macOS Node 24.22.1: **133 tests: 132 pass, 0 fail, 1 skip** (Windows-only shim); duration 2329.48925 ms; log `/private/tmp/sf-postci-npm-test.log`. Windows CI #45: **133/133 pass, 0 fail, 0 skipped** including process-tree test |
+| Hardening CI | **PASS** — runs #44 (`44bb97f`, `49587526720`) and #45 (`f5ae049`, `49587908435`), 9/9 jobs each (Ubuntu/Windows/macOS 15 Intel × Node 18/22/24) |
+| Agent generation sync | PASS (hardening source tree `f5ae049`) `/private/tmp/sf-postci-agent-check.log` |
+| Antigravity plugin validator | PASS (hardening source tree; 1.5.31; icon note) `/private/tmp/sf-postci-agy-validate.log` |
+| Claude Code plugin validator | PASS (hardening source tree; 2.1.331; icon warning) `/private/tmp/sf-postci-claude-validate.log` |
+| Reviewer ground-truth dataset check | PASS (`VERIFIED`; 2 cases, 12 findings, 5 non-findings) `/private/tmp/sf-postci-reviewer-ground-truth-check.log` |
 
 ---
 
@@ -276,10 +276,10 @@ Evidence:
 - [`docs/runtime-reliability-report.md`](runtime-reliability-report.md) — reliability analysis and platform boundaries.
 - [`docs/security-hardening-report.md`](security-hardening-report.md) — security controls, hardening, non-claims.
 - [`docs/reviewer-evaluation.md`](reviewer-evaluation.md) — reviewer evaluation design, dataset check, status.
-- `/private/tmp/sf-current-npm-test.log` — current 133-test log.
-- `/private/tmp/sf-current-agent-check.log`, `/private/tmp/sf-current-agy-validate.log`, `/private/tmp/sf-current-claude-validate.log` — current validator logs.
+- `/private/tmp/sf-postci-npm-test.log` — current 133-test log.
+- `/private/tmp/sf-postci-agent-check.log`, `/private/tmp/sf-postci-agy-validate.log`, `/private/tmp/sf-postci-claude-validate.log` — current validator logs.
 - `/private/tmp/sf-current-qa-measurements.json` — current QA remeasurement source.
-- `/private/tmp/sf-reviewer-ground-truth-check.log` — dataset integrity output.
+- `/private/tmp/sf-postci-reviewer-ground-truth-check.log` — dataset integrity output.
 - `/private/tmp/sf-deterministic-results.json` — historical deterministic source.
 - `/private/tmp/sf-agy-B-opt-bugfix-p1.json`, `/private/tmp/sf-agy-B-opt-brownfield-p1.json` — historical quota-blocked C1 attempts.
 

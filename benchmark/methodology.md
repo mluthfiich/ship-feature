@@ -72,7 +72,7 @@ The three scenarios are defined in [`scenarios/greenfield.md`](scenarios/greenfi
   - **Claude Code 2.1.331**: `--model sonnet` (`claude-sonnet-5-5`), `--permission-mode bypassPermissions --output-format json`.
   - **Antigravity CLI 1.5.17**: `--model=gemini-4-carbon-medium --dangerously-skip-permissions --output-format=json`.
 
-Historical runs predate the current uncommitted hardening (SF-D15–D21) and do not constitute a protocol campaign.
+Historical runs predate the committed hardening (SF-D15–D21; `44bb97f`/`f5ae049`) and do not constitute a protocol campaign.
 
 ---
 
@@ -198,5 +198,5 @@ Historical exploratory records live in [`results/runs/`](results/runs/README.md)
 - Historical attempts are exploratory single samples; the blind quality evaluation used one evaluator on one sample per cell.
 - Runtime token schemas differ and are never pooled across runtimes.
 - Byte measurements are not tokens and do not measure model latency.
-- Current uncommitted tree changes have local macOS Node 24.22.1 verification only; committed `77d7989` passed CI run #43 (9/9 jobs); current-tree CI is `NOT RUN`.
+- Hardening commits `44bb97f` and `f5ae049` have local macOS Node 24.22.1 verification (133 tests: 132 pass, 1 Windows-only skip) and passed CI runs #44 and #45 (9/9 jobs each); Windows CI #45 ran 133/133 tests with 0 skipped. Native E2E and live protocol campaigns remain `NOT RUN`/`BLOCKED` by quotas.
 - QA isolation is disposable-copy integrity and verification, not a kernel/network sandbox.
