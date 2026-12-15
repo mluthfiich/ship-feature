@@ -35,11 +35,11 @@ Use a compact **PM Discovery Brief** in Phase 1A (before a 15-section contract e
 4. Check real platform sub-agent/concurrency support. If parallelism is unavailable or unstable, fall back to serial execution automatically (`Parallel: NO` + reason) with no extra approval prompt.
 5. Read test/build/type-check/lint commands from config; run one plain command per call (no chaining).
 
-If `docs/task-contract.md` exists, read it and run `scripts/workflow-check.js resume .` (see "Resume").
+If `docs/task-contract.md` exists, read it and run `scripts/workflow-check.js resume . --compact` (see "Resume"; drop `--compact` only when full state debugging is needed).
 
 ## How to delegate
 
-One agent = one task. Use the nine installed native agents (`pm-architect`, `researcher`, `ui-ux-designer`, `seo-specialist`, `backend-engineer`, `frontend-engineer`, `spec-compliance-reviewer`, `quality-unslop-reviewer`, `qa-engineer`; plugin-namespaced as `ship-feature:<name>` where applicable). Native agents use their own canonical profiles; pass a PM Discovery Brief (1A) or context pack, only required `references/*.md`, and the compact report format—never the whole repo, full `agent-roles.md`, or repeated full PRDs. On fallback, record it in Workflow State and prepend only `## Shared bar (all roles)` plus that agent's section from `references/agent-roles.md`; never pretend the native agent ran. Judge every agent by evidence, not role name.
+One agent = one task. Use the nine installed native agents (`pm-architect`, `researcher`, `ui-ux-designer`, `seo-specialist`, `backend-engineer`, `frontend-engineer`, `spec-compliance-reviewer`, `quality-unslop-reviewer`, `qa-engineer`; plugin-namespaced as `ship-feature:<name>` where applicable). Native agents use their own canonical profiles; pass a PM Discovery Brief (1A) or context pack, only required `references/*.md`, and the compact report format—never the whole repo, full `agent-roles.md`, or repeated full PRDs. On fallback, record it in Workflow State and extract only `## Shared bar (all roles)` plus that agent's section via `node scripts/context-pack.js profile --agent <name>` (from `references/agent-roles.md`) instead of reading the whole file; never pretend the native agent ran. Judge every agent by evidence, not role name.
 
 ### Boundaries and enforcement
 
@@ -58,7 +58,7 @@ Spawn independent agents in a wave before waiting; wait collectively via native 
 
 ## Phase 1: Specification, then the approval gate
 
-Read-only analysis using earliest-safe-start waves (`scripts/workflow-check.js schedule . [--explain]`). Declare explicit specialist/task dependencies in section 12 (`Specialist dependencies:` / `Task graph:`) so they bind to the contract revision. Launch Wave 1 (`1B` + `1C`) in parallel when applicable; launch Wave 2 (`1D`) as soon as its declared dependencies are ready (never waits on unrelated research or `NOT_APPLICABLE`). Record every `NOT_APPLICABLE` step with its reason; never write a report yourself to satisfy a step.
+Read-only analysis using earliest-safe-start waves (`scripts/workflow-check.js schedule . --compact` or `--explain`). Declare explicit specialist/task dependencies in section 12 (`Specialist dependencies:` / `Task graph:`) so they bind to the contract revision. Launch Wave 1 (`1B` + `1C`) in parallel when applicable; launch Wave 2 (`1D`) as soon as its declared dependencies are ready (never waits on unrelated research or `NOT_APPLICABLE`). Record every `NOT_APPLICABLE` step with its reason; never write a report yourself to satisfy a step.
 
 | Step | Agent | Runs when | Output (orchestrator writes) |
 |---|---|---|---|

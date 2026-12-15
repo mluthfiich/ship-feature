@@ -3351,9 +3351,9 @@ function main(argv) {
       '  hash <file>                      Print sha256:<short> for artifact staleness tracking',
       '  revision <task-contract.md>      Print deterministic revision id of sections 1-14',
       '  validate <kind> <file.md>        Validate research-report | ui-ux-spec | seo-spec | task-contract',
-      '  resume <workspaceDir>            Inspect docs/task-contract.md and print next resume action JSON',
-      '  schedule <workspaceDir>          Print dependency-aware wave schedule JSON for current phase',
-      '  timing <task-contract.md>        Compute actual agent durations and parallel overlap JSON',
+      '  resume <workspaceDir> [--compact] Inspect docs/task-contract.md and print next resume action JSON',
+      '  schedule <workspaceDir> [--compact|--explain] Print dependency-aware wave schedule JSON for current phase',
+      '  timing <task-contract.md> [--compact] Compute actual agent durations and parallel overlap JSON',
       '',
       INVOCATION_USAGE,
     ].join('\n'));
@@ -3384,13 +3384,35 @@ function main(argv) {
     return res.ok ? 0 : 1;
   }
   if (cmd === 'resume') {
-    const res = computeResumeAction(target || process.cwd());
-    console.log(JSON.stringify(res, null, 2));
+    const compact = argv.includes('--compact');
+    const posArgs = argv.slice(1).filter((a) => a !== '--compact');
+    const res = computeResumeAction(posArgs[0] || process.cwd());
+    if (compact) {
+      const st = res.state || {};
+      const summary = {
+        action: res.action,
+        reason: res.reason,
+        phase: st.phase || null,
+        mode: st.mode || null,
+        recordedRevision: st.recordedRevision || null,
+        approvalValid: Boolean(st.approvalValidForCurrentRevision),
+        agents: res.agents || [],
+        parallelEligible: Boolean(res.parallelEligible),
+        waitingFor: res.waitingFor || [],
+        blockedBy: res.blockedBy || [],
+        warnings: res.warnings || [],
+        completedSteps: res.completedSteps || [],
+      };
+      console.log(JSON.stringify(summary));
+    } else {
+      console.log(JSON.stringify(res, null, 2));
+    }
     return 0;
   }
   if (cmd === 'schedule') {
     const explain = argv.includes('--explain');
-    const posArgs = argv.slice(1).filter((a) => a !== '--explain');
+    const compact = argv.includes('--compact');
+    const posArgs = argv.slice(1).filter((a) => a !== '--explain' && a !== '--compact');
     const ws = posArgs[0] || process.cwd();
     const contractFile = path.join(ws, 'docs', 'task-contract.md');
     if (!fs.existsSync(contractFile)) {
@@ -3410,18 +3432,44 @@ function main(argv) {
         `Reason: ${result.reason}`,
       ];
       console.log(lines.join('\n'));
+    } else if (compact) {
+      console.log(JSON.stringify({
+        phase: result.phase,
+        decision: result.decision,
+        wave: result.wave,
+        agents: result.agents,
+        parallelEligible: result.parallelEligible,
+        waitingFor: result.waitingFor,
+        blockedBy: result.blockedBy,
+        warnings: result.warnings,
+        reason: result.reason,
+      }));
     } else {
       console.log(JSON.stringify(result, null, 2));
     }
     return result.decision === 'BLOCKED' ? 1 : 0;
   }
   if (cmd === 'timing') {
-    if (!target || !fs.existsSync(target)) {
-      console.error('Usage: node workflow-check.js timing <task-contract.md>');
+    const compact = argv.includes('--compact');
+    const posArgs = argv.slice(1).filter((a) => a !== '--compact');
+    const file = posArgs[0];
+    if (!file || !fs.existsSync(file)) {
+      console.error('Usage: node workflow-check.js timing <task-contract.md> [--compact]');
       return 1;
     }
-    const st = parseWorkflowState(fs.readFileSync(target, 'utf8'));
-    console.log(JSON.stringify(computeTiming(st), null, 2));
+    const st = parseWorkflowState(fs.readFileSync(file, 'utf8'));
+    const result = computeTiming(st);
+    if (compact) {
+      console.log(JSON.stringify({
+        activeUnionMs: result.activeUnionMs,
+        longestAgent: result.longestAgent,
+        allowedParallelPairs: result.allowedParallelPairs,
+        unexpectedOverlaps: result.unexpectedOverlaps,
+        errors: result.errors,
+      }));
+    } else {
+      console.log(JSON.stringify(result, null, 2));
+    }
     return 0;
   }
   console.error(`Unknown command: ${cmd}`);

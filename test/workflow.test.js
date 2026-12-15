@@ -2713,3 +2713,55 @@ test('strict multi-endpoint isolation, heading/shorthand grammar, path params, a
   assert.strictEqual(wf.evaluateApiReadiness(bareNone.replace('Response: none', 'Response: TBD')).status, 'PARTIAL');
   assert.strictEqual(wf.evaluateApiReadiness(twoHeadingEndpoints.replace('Errors: 404 NOT_FOUND', 'Errors: 404')).status, 'PARTIAL');
 });
+
+test('workflow-check.js --compact outputs concise decision JSON for resume, schedule, and timing without changing decisions', () => {
+  const body = Array.from({ length: 15 }, (_, i) => {
+    const n = i + 1;
+    if (n === 7) return '## 7. API contract\nAPI status: NOT_APPLICABLE\nReason: Internal backend utility only.\n';
+    if (n === 8) return '## 8. Backend ownership + allowed paths\nAllowed write paths:\n- src/api/\n';
+    if (n === 12) return '## 12. Atomic tasks, dependencies, completion checks\nTask graph:\n- T1 | backend-engineer | deps: none | paths: src/api/util.js | ac: AC-1 | check: npm test\n';
+    return `## ${n}. Section ${n}\nDetails for section ${n}.\n`;
+  }).join('\n');
+  const rev = wf.computeContractRevision(body);
+  const ws = writeWs({
+    'docs/task-contract.md': makeContract(body, [
+      'Phase: PHASE_2', 'Mode: lean', `Contract revision: ${rev}`, `Approval: approved (${rev}, turn 2)`,
+      'Routing:',
+      '- pm-architect | REQUIRED | owns contract',
+      '- researcher | NOT_APPLICABLE | internal utility',
+      '- ui-ux-designer | NOT_APPLICABLE | no UI',
+      '- seo-specialist | NOT_APPLICABLE | no public page',
+      '- backend-engineer | REQUIRED | implements util',
+      '- frontend-engineer | NOT_APPLICABLE | backend only',
+      '- spec-compliance-reviewer | REQUIRED | mandatory',
+      '- quality-unslop-reviewer | REQUIRED | mandatory',
+      '- qa-engineer | REQUIRED | mandatory',
+      'Agents:',
+      '- pm-architect | pm-1 | 2026-12-15T10:00:00Z | 2026-12-15T10:01:00Z | COMPLETED | native',
+      '- frontend-engineer | - | - | - | NOT_APPLICABLE | native',
+    ].join('\n')),
+  });
+  const contractFile = path.join(ws, 'docs', 'task-contract.md');
+
+  const resFull = spawnSync(process.execPath, [WF_SCRIPT, 'resume', ws], { encoding: 'utf8' });
+  const resCmp = spawnSync(process.execPath, [WF_SCRIPT, 'resume', ws, '--compact'], { encoding: 'utf8' });
+  assert.strictEqual(resCmp.status, 0);
+  const rFullObj = JSON.parse(resFull.stdout);
+  const rCmpObj = JSON.parse(resCmp.stdout);
+  assert.strictEqual(rCmpObj.action, rFullObj.action);
+  assert.strictEqual(rCmpObj.phase, 'PHASE_2');
+  assert.strictEqual(rCmpObj.mode, 'lean');
+  assert.ok(Buffer.byteLength(resCmp.stdout) < Buffer.byteLength(resFull.stdout) * 0.35, 'compact resume saves >65% bytes');
+
+  const schFull = spawnSync(process.execPath, [WF_SCRIPT, 'schedule', ws], { encoding: 'utf8' });
+  const schCmp = spawnSync(process.execPath, [WF_SCRIPT, 'schedule', ws, '--compact'], { encoding: 'utf8' });
+  assert.strictEqual(schCmp.status, 0);
+  assert.strictEqual(JSON.parse(schCmp.stdout).decision, JSON.parse(schFull.stdout).decision);
+  assert.ok(Buffer.byteLength(schCmp.stdout) < Buffer.byteLength(schFull.stdout));
+
+  const timFull = spawnSync(process.execPath, [WF_SCRIPT, 'timing', contractFile], { encoding: 'utf8' });
+  const timCmp = spawnSync(process.execPath, [WF_SCRIPT, 'timing', contractFile, '--compact'], { encoding: 'utf8' });
+  assert.strictEqual(timCmp.status, 0);
+  assert.strictEqual(JSON.parse(timCmp.stdout).activeUnionMs, JSON.parse(timFull.stdout).activeUnionMs);
+  assert.ok(Buffer.byteLength(timCmp.stdout) < Buffer.byteLength(timFull.stdout));
+});

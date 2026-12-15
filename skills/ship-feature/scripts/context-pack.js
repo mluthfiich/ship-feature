@@ -17,16 +17,33 @@ const ROLE_SECTIONS = {
   specialist: [1, 2, 3, 4, 5],
 };
 const ROLES = Object.keys(ROLE_SECTIONS);
+const AGENT_HEADINGS = {
+  'pm-architect': 'PM & Architect',
+  researcher: 'Researcher',
+  'ui-ux-designer': 'UI/UX designer',
+  'seo-specialist': 'SEO specialist',
+  'backend-engineer': 'Backend engineer',
+  'frontend-engineer': 'Frontend engineer',
+  'spec-compliance-reviewer': 'Spec compliance reviewer',
+  'quality-unslop-reviewer': 'Quality, unslop, security, and audit reviewer',
+  'qa-engineer': 'QA engineer',
+};
 const USAGE = [
-  'Usage: node context-pack.js build --role <backend|frontend|reviewer|qa|specialist> [options]',
+  'Usage:',
+  '  node context-pack.js build --role <backend|frontend|reviewer|qa|specialist> [options]',
+  '  node context-pack.js profile --agent <agent-name> [--roles-file <path>] [--json]',
+  '',
+  'Build options:',
   '  --contract <path>     Task contract to read (default: docs/task-contract.md)',
   '  --objective <text>    One-line feature objective (default: contract section 1)',
   '  --paths <a,b>         Allowed paths for this task (repeatable)',
   '  --refs <a,b>          Reference documents to name, not copy (repeatable)',
   '  --ac <AC-1,AC-2>      Focus acceptance criteria; must exist in the contract',
-  '  --json                Emit structured JSON with markdown, UTF-8 bytes, and sha256',
+  '  --compact             Elide NOT_APPLICABLE/None sections and filter Task graph to role tasks',
+  '  --max-bytes <N>       Soft byte budget; reports budgetExceeded in --json output',
+  '  --json                Emit structured JSON with markdown, UTF-8 bytes, bytesSaved, and sha256',
   'Prints a markdown context pack to stdout by default. Workers, reviewers, and QA',
-  'sections 10 and 13 for AC traceability; specialist packs include sections 1-5.',
+  'keep sections 10 and 13 for AC traceability; specialist packs include sections 1-5.',
   'Section 15 and sections outside the role map are excluded.',
 ].join('\n');
 
@@ -85,6 +102,109 @@ function listOption(values) {
     .filter(Boolean);
 }
 
+function isPurelyNotApplicable(body) {
+  const clean = lf(body || '').trim();
+  if (!clean) return true;
+  if (/\bAC-(?:(?:UX|SEO)-)?\d+\b/.test(clean)) return false;
+  if (/^API status:\s*(?:AGREED|PARTIAL|UNRESOLVED)\b/im.test(clean)) return false;
+  const lines = clean.split('\n').map((l) => l.trim()).filter(Boolean);
+  if (lines.length === 0) return true;
+  if (lines.length === 1 && /^(?:[-*]\s+)?(?:\*\*)?(?:none|n\/a|not[_\s-]?applicable)(?:\*\*)?\.?$/i.test(lines[0])) {
+    return true;
+  }
+  const first = lines[0].replace(/^[-*]\s+/, '').replace(/\*\*/g, '').replace(/`/g, '').trim();
+  if (/^(?:(?:UI\/UX|SEO|Owner|DB|Database|Shared|Frontend|Backend)\s*:\s*)?(?:NOT[_\s-]?APPLICABLE|None\b)/i.test(first)) {
+    const hasSubstantiveOther = lines.slice(1).some((l) => {
+      const t = l.replace(/^[-*]\s+/, '').replace(/\*\*/g, '').replace(/`/g, '').trim();
+      return !/^(?:(?:UI\/UX|SEO|Rollback|Allowed write paths|Owner|Reason)\s*:\s*)?(?:NOT[_\s-]?APPLICABLE|None\b|Revert\b)/i.test(t);
+    });
+    return !hasSubstantiveOther;
+  }
+  return false;
+}
+
+function filterTaskGraphForRole(sectionBody, role) {
+  const owner = role === 'backend' ? 'backend-engineer' : (role === 'frontend' ? 'frontend-engineer' : null);
+  if (!owner) return sectionBody;
+  const lines = lf(sectionBody || '').split('\n');
+  const taskRows = [];
+  for (const line of lines) {
+    const trimmed = line.trim();
+    if (/^[-*]\s+/.test(trimmed) && trimmed.includes('|')) {
+      const clean = trimmed.replace(/^[-*]\s+/, '').replace(/^`+|`+$/g, '').trim();
+      const parts = clean.split('|').map((s) => s.trim());
+      if (parts.length >= 3) {
+        const id = parts[0].toUpperCase();
+        const rowOwner = parts[1].replace(/^`|`$/g, '').replace(/^ship-feature:/i, '').trim();
+        const depSeg = parts.slice(2).find((p) => /^deps?\s*:/i.test(p)) || '';
+        const deps = depSeg.replace(/^deps?\s*:/i, '').split(/[;,]/).map((s) => s.trim().toUpperCase()).filter((s) => s && s !== 'NONE');
+        taskRows.push({ line, id, owner: rowOwner, deps });
+      }
+    }
+  }
+  if (taskRows.length <= 1) return sectionBody;
+  const keepIds = new Set();
+  for (const row of taskRows) {
+    if (row.owner === owner) {
+      keepIds.add(row.id);
+      for (const d of row.deps) keepIds.add(d);
+    }
+  }
+  if (keepIds.size === 0 || keepIds.size === taskRows.length) return sectionBody;
+  const keptLines = [];
+  let omitted = 0;
+  for (const line of lines) {
+    const row = taskRows.find((r) => r.line === line);
+    if (!row) keptLines.push(line);
+    else if (keepIds.has(row.id)) keptLines.push(line);
+    else omitted += 1;
+  }
+  if (omitted > 0) keptLines.push(`- (${omitted} unrelated task(s) omitted; see contract section 12)`);
+  return keptLines.join('\n').trim();
+}
+
+function extractAgentProfile({ agent, rolesFile = path.join(__dirname, '..', 'references', 'agent-roles.md') }) {
+  const key = String(agent || '').replace(/^ship-feature:/i, '').trim().toLowerCase();
+  const heading = AGENT_HEADINGS[key];
+  if (!heading) {
+    return { ok: false, error: `Unknown agent "${agent || ''}". Use: ${Object.keys(AGENT_HEADINGS).join(', ')}.` };
+  }
+  if (!fs.existsSync(rolesFile)) {
+    return { ok: false, error: `Agent roles file not found: ${rolesFile}` };
+  }
+  const fullText = lf(fs.readFileSync(rolesFile, 'utf8'));
+  const lines = fullText.split('\n');
+  const secStarts = [];
+  lines.forEach((line, idx) => {
+    const m = /^##\s+(.+?)\s*$/.exec(line);
+    if (m) secStarts.push({ title: m[1].trim(), line: idx });
+  });
+  const byTitle = new Map();
+  secStarts.forEach((entry, idx) => {
+    const end = idx + 1 < secStarts.length ? secStarts[idx + 1].line : lines.length;
+    byTitle.set(entry.title, lines.slice(entry.line, end).join('\n').trim());
+  });
+  const shared = byTitle.get('Shared bar (all roles)');
+  const profile = byTitle.get(heading);
+  if (!shared || !profile) {
+    return { ok: false, error: `Could not locate profile section "${heading}" in ${rolesFile}.` };
+  }
+  const markdown = `${shared}\n\n${profile}\n`;
+  const bytes = Buffer.byteLength(markdown, 'utf8');
+  const fullBytes = Buffer.byteLength(fullText, 'utf8');
+  const sha256 = crypto.createHash('sha256').update(markdown, 'utf8').digest('hex').slice(0, 12);
+  return {
+    ok: true,
+    agent: key,
+    heading,
+    markdown,
+    bytes,
+    fullRolesBytes: fullBytes,
+    bytesSaved: Math.max(0, fullBytes - bytes),
+    sha256,
+  };
+}
+
 function buildContextPack({
   role,
   contractText,
@@ -93,6 +213,8 @@ function buildContextPack({
   paths = [],
   refs = [],
   focus = [],
+  compact = false,
+  maxBytes = 0,
 }) {
   if (!ROLES.includes(role)) {
     return { ok: false, error: `Unknown role "${role || ''}". Use ${ROLES.join(', ')}.` };
@@ -139,11 +261,27 @@ function buildContextPack({
     ? refs.map((entry) => `- ${entry}`).join('\n')
     : '- (none)');
   output.push('');
+  const elidedSections = [];
+  const rawOutput = [];
   output.push('## Contract context');
   for (const number of wanted) {
     const section = sections.get(number);
+    const fullBody = section.body || '(empty)';
+    rawOutput.push(`### ${number}. ${section.title}`, fullBody, '');
     output.push(`### ${number}. ${section.title}`);
-    output.push(section.body || '(empty)');
+    if (compact && number !== 1 && number !== 13 && isPurelyNotApplicable(fullBody)) {
+      const elidedLine = `NOT_APPLICABLE (see ${contractPath} §${number})`;
+      if (Buffer.byteLength(elidedLine, 'utf8') < Buffer.byteLength(fullBody, 'utf8')) {
+        elidedSections.push(number);
+        output.push(elidedLine);
+      } else {
+        output.push(fullBody);
+      }
+    } else if (compact && number === 12 && (role === 'backend' || role === 'frontend')) {
+      output.push(filterTaskGraphForRole(fullBody, role));
+    } else {
+      output.push(fullBody);
+    }
     output.push('');
   }
   output.push('## Acceptance criteria traceability');
@@ -157,22 +295,58 @@ function buildContextPack({
   output.push('');
   const markdown = output.join('\n');
   const bytes = Buffer.byteLength(markdown, 'utf8');
+  const rawBodyBytes = Buffer.byteLength(rawOutput.join('\n'), 'utf8');
+  const compactBodyStart = output.indexOf('## Contract context') + 1;
+  const compactBodyEnd = output.indexOf('## Acceptance criteria traceability');
+  const compactBodyBytes = Buffer.byteLength(output.slice(compactBodyStart, compactBodyEnd).join('\n'), 'utf8');
+  const bytesSaved = Math.max(0, rawBodyBytes - compactBodyBytes);
   const sha256 = crypto.createHash('sha256').update(markdown, 'utf8').digest('hex').slice(0, 12);
-  return { ok: true, markdown, bytes, sha256, role, sections: wanted, focus: focusIds };
+  const budgetExceeded = maxBytes > 0 ? bytes > maxBytes : false;
+  return {
+    ok: true,
+    markdown,
+    bytes,
+    uncompactedBytes: bytes + bytesSaved,
+    bytesSaved,
+    compact: Boolean(compact),
+    elidedSections,
+    budgetExceeded,
+    sha256,
+    role,
+    sections: wanted,
+    focus: focusIds,
+  };
 }
 
 function parseArgs(argv) {
   const [command, ...rest] = argv;
-  const options = { command, role: null, contract: 'docs/task-contract.md', objective: '', paths: [], refs: [], focus: [], json: false };
+  const options = {
+    command,
+    role: null,
+    agent: null,
+    rolesFile: null,
+    contract: 'docs/task-contract.md',
+    objective: '',
+    paths: [],
+    refs: [],
+    focus: [],
+    compact: false,
+    maxBytes: 0,
+    json: false,
+  };
   for (let index = 0; index < rest.length; index += 1) {
     const token = rest[index];
     const value = rest[index + 1];
     if (token === '--role' && value) { options.role = value; index += 1; }
+    else if (token === '--agent' && value) { options.agent = value; index += 1; }
+    else if (token === '--roles-file' && value) { options.rolesFile = value; index += 1; }
     else if (token === '--contract' && value) { options.contract = value; index += 1; }
     else if (token === '--objective' && value) { options.objective = value; index += 1; }
     else if (token === '--paths' && value) { options.paths.push(value); index += 1; }
     else if (token === '--refs' && value) { options.refs.push(value); index += 1; }
     else if (token === '--ac' && value) { options.focus.push(value); index += 1; }
+    else if (token === '--compact') { options.compact = true; }
+    else if (token === '--max-bytes' && value) { options.maxBytes = Number(value); index += 1; }
     else if (token === '--json') { options.json = true; }
     else if (token === '-h' || token === '--help') { options.help = true; }
     else { options.unknown = token; break; }
@@ -186,16 +360,37 @@ function main(argv) {
     console.log(USAGE);
     return 0;
   }
-  if (options.command !== 'build') {
-    console.error(`Unknown command: ${options.command}\n\n${USAGE}`);
-    return 1;
-  }
   if (options.unknown) {
     console.error(`Unknown option: ${options.unknown}\n\n${USAGE}`);
     return 1;
   }
+  if (options.command === 'profile') {
+    if (!options.agent) {
+      console.error(`Missing --agent.\n\n${USAGE}`);
+      return 1;
+    }
+    const res = extractAgentProfile({
+      agent: options.agent,
+      rolesFile: options.rolesFile ? path.resolve(options.rolesFile) : path.join(__dirname, '..', 'references', 'agent-roles.md'),
+    });
+    if (!res.ok) {
+      console.error(res.error);
+      return 1;
+    }
+    if (options.json) console.log(JSON.stringify(res, null, 2));
+    else process.stdout.write(res.markdown);
+    return 0;
+  }
+  if (options.command !== 'build') {
+    console.error(`Unknown command: ${options.command}\n\n${USAGE}`);
+    return 1;
+  }
   if (!options.role) {
     console.error(`Missing --role.\n\n${USAGE}`);
+    return 1;
+  }
+  if (!Number.isFinite(options.maxBytes) || options.maxBytes < 0) {
+    console.error('Invalid --max-bytes value.');
     return 1;
   }
   const contractFull = path.resolve(options.contract);
@@ -211,6 +406,8 @@ function main(argv) {
     paths: listOption(options.paths),
     refs: listOption(options.refs),
     focus: options.focus,
+    compact: options.compact,
+    maxBytes: options.maxBytes,
   });
   if (!result.ok) {
     console.error(result.error);
@@ -224,6 +421,6 @@ function main(argv) {
   return 0;
 }
 
-module.exports = { ROLE_SECTIONS, splitContract, buildContextPack };
+module.exports = { ROLE_SECTIONS, ROLES, AGENT_HEADINGS, splitContract, buildContextPack, extractAgentProfile };
 
 if (require.main === module) process.exit(main(process.argv.slice(2)));
