@@ -120,6 +120,20 @@ test('context-pack.js CLI builds markdown to stdout and exits non-zero on invali
   assert.match(ok.stdout, /Focus: AC-1, AC-2/);
   assert.doesNotMatch(ok.stdout, /MUST_NOT_COPY_SECTION_15/);
 
+  // --json returns deterministic UTF-8 byte size, sha256, and identical markdown
+  const jsonRes = spawnSync(
+    process.execPath,
+    [SCRIPT, 'build', '--role', 'reviewer', '--contract', contractFile, '--paths', 'src/server.js', '--ac', 'AC-1,AC-2', '--objective', 'Verifikasi UTF-8 — café ✓', '--json'],
+    { encoding: 'utf8' },
+  );
+  assert.strictEqual(jsonRes.status, 0);
+  const payload = JSON.parse(jsonRes.stdout);
+  assert.strictEqual(payload.ok, true);
+  assert.strictEqual(payload.role, 'reviewer');
+  assert.strictEqual(payload.bytes, Buffer.byteLength(payload.markdown, 'utf8'));
+  assert.ok(payload.bytes > payload.markdown.length, 'UTF-8 byte length counts multi-byte Unicode characters accurately');
+  assert.match(payload.sha256, /^[a-f0-9]{12}$/);
+
   const badCmd = spawnSync(process.execPath, [SCRIPT, 'unknown'], { encoding: 'utf8' });
   assert.strictEqual(badCmd.status, 1);
 

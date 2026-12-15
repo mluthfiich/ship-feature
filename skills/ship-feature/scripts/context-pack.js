@@ -24,7 +24,8 @@ const USAGE = [
   '  --paths <a,b>         Allowed paths for this task (repeatable)',
   '  --refs <a,b>          Reference documents to name, not copy (repeatable)',
   '  --ac <AC-1,AC-2>      Focus acceptance criteria; must exist in the contract',
-  'Prints a markdown context pack to stdout. Workers, reviewers, and QA include',
+  '  --json                Emit structured JSON with markdown, UTF-8 bytes, and sha256',
+  'Prints a markdown context pack to stdout by default. Workers, reviewers, and QA',
   'sections 10 and 13 for AC traceability; specialist packs include sections 1-5.',
   'Section 15 and sections outside the role map are excluded.',
 ].join('\n');
@@ -162,7 +163,7 @@ function buildContextPack({
 
 function parseArgs(argv) {
   const [command, ...rest] = argv;
-  const options = { command, role: null, contract: 'docs/task-contract.md', objective: '', paths: [], refs: [], focus: [] };
+  const options = { command, role: null, contract: 'docs/task-contract.md', objective: '', paths: [], refs: [], focus: [], json: false };
   for (let index = 0; index < rest.length; index += 1) {
     const token = rest[index];
     const value = rest[index + 1];
@@ -172,6 +173,7 @@ function parseArgs(argv) {
     else if (token === '--paths' && value) { options.paths.push(value); index += 1; }
     else if (token === '--refs' && value) { options.refs.push(value); index += 1; }
     else if (token === '--ac' && value) { options.focus.push(value); index += 1; }
+    else if (token === '--json') { options.json = true; }
     else if (token === '-h' || token === '--help') { options.help = true; }
     else { options.unknown = token; break; }
   }
@@ -214,7 +216,11 @@ function main(argv) {
     console.error(result.error);
     return 1;
   }
-  process.stdout.write(result.markdown);
+  if (options.json) {
+    console.log(JSON.stringify(result, null, 2));
+  } else {
+    process.stdout.write(result.markdown);
+  }
   return 0;
 }
 

@@ -37,6 +37,7 @@ node scripts/context-pack.js build --role <role> --contract docs/task-contract.m
 - `--refs`: documents the agent may read, named only; never paste them into the pack.
 - `--ac`: focus acceptance criteria. The pack fails if an ID is absent from contract sections 10 and 13.
 - `--objective`: optional one-line objective; defaults to contract section 1.
+- `--json`: optional structured JSON output (`ok`, `role`, `sections`, `focus`, UTF-8 `bytes`, deterministic `sha256`, `markdown`). Default remains Markdown-only stdout for backward compatibility. Never convert `bytes` into fabricated token counts.
 
 `backend`, `frontend`, `reviewer`, and `qa` packs include contract section 13 (and section 10) so every acceptance criterion stays directly traceable; `specialist` packs intentionally include only sections 1–5 (scope, architecture, assumptions, edge cases) to avoid bloating Phase 1B–1D discovery while specialists author their own `AC-UX-n`/`AC-SEO-n` criteria. The script prints markdown to stdout and never writes a file. Pass its output in the delegation brief instead of the full contract.
 

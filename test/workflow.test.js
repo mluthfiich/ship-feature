@@ -1604,3 +1604,143 @@ test('explicit Section 12 dependencies govern SEO start, Phase 2 parallelism, cy
   });
   assert.strictEqual(wf.computeResumeAction(unknownDepDir).action, 'BLOCKED_DEPENDENCY_ERROR');
 });
+
+test('P0 active-worker conflicts, ancestor/descendant path overlap, API readiness, multi-edge deps, specialist deps, and failure isolation', () => {
+  // 1. Path overlap helper: ancestor/descendant, Windows/Unix, and false-positive protection
+  assert.strictEqual(wf.pathsOverlap('src/', 'src/pages/home.jsx'), true);
+  assert.strictEqual(wf.pathsOverlap('src/shared.ts', 'src/'), true);
+  assert.strictEqual(wf.pathsOverlap('src\\api\\orders.js', 'src/api/'), true);
+  assert.strictEqual(wf.pathsOverlap('./src//api/orders.js', 'src/api/orders.js'), true);
+  assert.strictEqual(wf.pathsOverlap('src/app', 'src/application'), false, 'prefix-only match must not be a false positive');
+  assert.strictEqual(wf.normalizeRelPath('../escape.js'), null, 'traversal rejected');
+
+  // 2. Explicit API readiness evaluation
+  assert.strictEqual(wf.evaluateApiReadiness('API status: AGREED\nPOST /api/orders').status, 'AGREED');
+  assert.strictEqual(wf.evaluateApiReadiness('API status: PARTIAL\nPOST /api/orders (missing DTO)').status, 'PARTIAL');
+  assert.strictEqual(wf.evaluateApiReadiness('API status: UNRESOLVED\nTBD').status, 'UNRESOLVED');
+  assert.strictEqual(wf.evaluateApiReadiness('NOT_APPLICABLE (CLI worker only)').status, 'NOT_APPLICABLE');
+
+  const makeBody = (sec7, sec12) => Array.from({ length: 15 }, (_, i) => {
+    const n = i + 1;
+    if (n === 7) return `## 7. API contract\n${sec7}\n`;
+    if (n === 12) return `## 12. Atomic tasks, dependencies, completion checks\n${sec12}\n`;
+    return `## ${n}. Section ${n}\nDetails for section ${n}.\n`;
+  }).join('\n');
+
+  // 3. P0: Backend IN_PROGRESS + Frontend NOT_STARTED with overlapping directory -> BLOCKED (never launches Frontend)
+  const conflictBody = makeBody(
+    'API status: AGREED\nPOST /api/orders -> 201',
+    [
+      'Task graph:',
+      '- T1 | backend-engineer | deps: none | paths: src/api/ | ac: AC-1 | check: npm test',
+      '- T2 | frontend-engineer | deps: none | paths: src/api/client.ts, src/pages/Orders.jsx | ac: AC-2 | check: npm run build',
+    ].join('\n'),
+  );
+  const revConflict = wf.computeContractRevision(conflictBody);
+  const activeConflictDir = writeWs({
+    'docs/task-contract.md': makeContract(conflictBody, [
+      'Phase: PHASE_2', 'Mode: standard', `Contract revision: ${revConflict}`, `Approval: approved (${revConflict}, turn 2)`,
+      'Agents:',
+      '- pm-architect | pm-1 | 2026-12-15T10:00:00Z | 2026-12-15T10:01:00Z | COMPLETED | native',
+      '- backend-engineer | be-1 | 2026-12-15T10:02:00Z | - | IN_PROGRESS | native',
+    ].join('\n')),
+  });
+  const activeConflictState = wf.parseWorkflowState(fs.readFileSync(path.join(activeConflictDir, 'docs/task-contract.md'), 'utf8'));
+  const sActiveConflict = wf.computeSchedule(activeConflictState, activeConflictDir);
+  assert.strictEqual(sActiveConflict.decision, 'BLOCKED');
+  assert.match(sActiveConflict.blockedBy.join(' '), /Active path conflict/i);
+  assert.strictEqual(wf.computeResumeAction(activeConflictDir).action, 'BLOCKED_DEPENDENCY_ERROR');
+
+  // 4. P0: Backend IN_PROGRESS + Frontend independent & API AGREED -> BOTH schedule and resume allow Frontend
+  const indepBody = makeBody(
+    'API status: AGREED\nPOST /api/orders -> 201',
+    [
+      'Task graph:',
+      '- T1 | backend-engineer | deps: none | paths: src/api/orders.js | ac: AC-1 | check: npm test',
+      '- T2 | frontend-engineer | deps: none | paths: src/pages/Orders.jsx | ac: AC-2 | check: npm run build',
+    ].join('\n'),
+  );
+  const revIndep = wf.computeContractRevision(indepBody);
+  const indepRunningDir = writeWs({
+    'docs/task-contract.md': makeContract(indepBody, [
+      'Phase: PHASE_2', 'Mode: standard', `Contract revision: ${revIndep}`, `Approval: approved (${revIndep}, turn 2)`,
+      'Agents:',
+      '- pm-architect | pm-1 | 2026-12-15T10:00:00Z | 2026-12-15T10:01:00Z | COMPLETED | native',
+      '- backend-engineer | be-1 | 2026-12-15T10:02:00Z | - | IN_PROGRESS | native',
+    ].join('\n')),
+  });
+  const indepState = wf.parseWorkflowState(fs.readFileSync(path.join(indepRunningDir, 'docs/task-contract.md'), 'utf8'));
+  const sIndep = wf.computeSchedule(indepState, indepRunningDir);
+  const rIndep = wf.computeResumeAction(indepRunningDir);
+  assert.strictEqual(sIndep.decision, 'RUN');
+  assert.deepStrictEqual(sIndep.agents, ['frontend-engineer']);
+  assert.deepStrictEqual(sIndep.waitingFor, ['backend-engineer']);
+  assert.strictEqual(rIndep.action, 'RUN_PHASE_2_WORKERS');
+  assert.deepStrictEqual(rIndep.agents, ['frontend-engineer']);
+
+  // 5. P0: Backend IN_PROGRESS + API PARTIAL -> Frontend does NOT start (WAIT)
+  const partialApiBody = makeBody(
+    'API status: PARTIAL\nPOST /api/orders (response DTO pending)',
+    [
+      'Task graph:',
+      '- T1 | backend-engineer | deps: none | paths: src/api/orders.js | ac: AC-1 | check: npm test',
+      '- T2 | frontend-engineer | deps: none | paths: src/pages/Orders.jsx | ac: AC-2 | check: npm run build',
+    ].join('\n'),
+  );
+  const revPartial = wf.computeContractRevision(partialApiBody);
+  const partialState = wf.parseWorkflowState(makeContract(partialApiBody, [
+    'Phase: PHASE_2', 'Mode: standard', `Contract revision: ${revPartial}`, `Approval: approved (${revPartial}, turn 2)`,
+    'Agents:',
+    '- pm-architect | pm-1 | 2026-12-15T10:00:00Z | 2026-12-15T10:01:00Z | COMPLETED | native',
+    '- backend-engineer | be-1 | 2026-12-15T10:02:00Z | - | IN_PROGRESS | native',
+  ].join('\n')));
+  const sPartialApi = wf.computeSchedule(partialState);
+  assert.strictEqual(sPartialApi.decision, 'WAIT');
+  assert.deepStrictEqual(sPartialApi.agents, []);
+  assert.deepStrictEqual(sPartialApi.waitingFor, ['backend-engineer']);
+
+  // 6. Multiple cross-worker dependency edges are ALL preserved (never overwritten)
+  const multiEdgeBody = makeBody(
+    'API status: AGREED\nPOST /api/orders',
+    [
+      'Task graph:',
+      '- T1 | backend-engineer | deps: none | paths: src/api/a.js | ac: AC-1 | check: npm test',
+      '- T2 | backend-engineer | deps: none | paths: src/api/b.js | ac: AC-2 | check: npm test',
+      '- T3 | frontend-engineer | deps: T1, T2 | paths: src/ui/page.jsx | ac: AC-3 | check: npm run build',
+    ].join('\n'),
+  );
+  const parsedMulti = wf.parseContractDependencies(multiEdgeBody);
+  assert.strictEqual(parsedMulti.crossWorkerDependencies.length, 2);
+
+  // 7. Specialist dependencies enforced for UI/UX too, and invalid phase-boundary / cycle declarations rejected
+  const uiDepBody = makeBody('API status: NOT_APPLICABLE', 'Specialist dependencies:\n- ui-ux-designer | deps: researcher\n- seo-specialist | deps: ui-ux-designer');
+  const revUiDep = wf.computeContractRevision(uiDepBody);
+  const uiDepState = wf.parseWorkflowState(makeContract(uiDepBody, [
+    'Phase: PHASE_1', 'Mode: standard', `Contract revision: ${revUiDep}`, 'Approval: pending',
+    'Agents: pm-architect | pm-1 | 2026-12-15T10:00:00Z | 2026-12-15T10:01:00Z | COMPLETED | native',
+  ].join('\n')));
+  const sUiDep = wf.computeSchedule(uiDepState);
+  assert.strictEqual(sUiDep.decision, 'RUN');
+  assert.deepStrictEqual(sUiDep.agents, ['researcher'], 'ui-ux-designer waits for declared researcher dependency');
+
+  const futurePhaseSpec = wf.parseContractDependencies(makeBody('API status: NOT_APPLICABLE', 'Specialist dependencies:\n- seo-specialist | deps: backend-engineer'));
+  assert.ok(futurePhaseSpec.problems.some((p) => /non-Phase-1 agent/i.test(p)));
+
+  const cyclicSpec = wf.parseContractDependencies(makeBody('API status: NOT_APPLICABLE', 'Specialist dependencies:\n- researcher | deps: ui-ux-designer\n- ui-ux-designer | deps: researcher'));
+  assert.ok(cyclicSpec.problems.some((p) => /circular specialist dependency/i.test(p)));
+
+  // 8. Failure isolation: FAILED researcher lets independent ui-ux-designer run while blocking dependent seo-specialist
+  const isoBody = makeBody('API status: NOT_APPLICABLE', 'Specialist dependencies:\n- seo-specialist | deps: researcher');
+  const revIso = wf.computeContractRevision(isoBody);
+  const isoState = wf.parseWorkflowState(makeContract(isoBody, [
+    'Phase: PHASE_1', 'Mode: standard', `Contract revision: ${revIso}`, 'Approval: pending',
+    'Agents:',
+    '- pm-architect | pm-1 | 2026-12-15T10:00:00Z | 2026-12-15T10:01:00Z | COMPLETED | native',
+    '- researcher | r-1 | 2026-12-15T10:01:05Z | 2026-12-15T10:02:00Z | FAILED | native',
+  ].join('\n')));
+  const sIso = wf.computeSchedule(isoState);
+  assert.strictEqual(sIso.decision, 'RUN');
+  assert.deepStrictEqual(sIso.agents, ['ui-ux-designer']);
+  assert.ok(sIso.blockedBy.some((b) => /researcher is FAILED/.test(b)));
+  assert.ok(sIso.blockedBy.some((b) => /seo-specialist blocked by researcher/.test(b)));
+});
