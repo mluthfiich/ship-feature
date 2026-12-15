@@ -405,3 +405,46 @@ test('PM Discovery Brief receives normalized arguments across invocation forms w
   assert.match(specPack.stdout, /docs\/my prd\/feature spec\.md/);
   assert.doesNotMatch(specPack.stdout, /UNIQUE_FULL_PRD_BODY_DO_NOT_COPY_TO_EVERY_SPECIALIST/);
 });
+
+test('Brownfield project without PRD, with nested AGENTS.md and dirty user file, resumes cleanly without touching user changes', () => {
+  const dir = makeFixture('brownfield');
+  fs.writeFileSync(path.join(dir, 'AGENTS.md'), '# Root rules\nKeep existing Express architecture.\n', 'utf8');
+  fs.mkdirSync(path.join(dir, 'src', 'billing'), { recursive: true });
+  fs.writeFileSync(path.join(dir, 'src', 'billing', 'AGENTS.md'), '# Billing module rules\nNever mutate ledger rows.\n', 'utf8');
+  const dirtyUserFile = path.join(dir, 'src', 'user-wip.js');
+  fs.writeFileSync(dirtyUserFile, '// User uncommitted WIP\nexports.wip = 1;\n', 'utf8');
+
+  // Invoke without PRD (brownfield bug fix)
+  const modeRes = runNode(WF_SCRIPT, ['mode', '--', '--mode', 'lean', 'Fix rounding bug in src/billing'], dir);
+  assert.strictEqual(modeRes.status, 0);
+  const parsed = JSON.parse(modeRes.stdout);
+  assert.strictEqual(parsed.mode, 'lean');
+  assert.strictEqual(parsed.prdPath, null);
+  assert.strictEqual(parsed.featurePrompt, 'Fix rounding bug in src/billing');
+
+  // Seed existing contract at AWAITING_APPROVAL and verify resume + schedule agree
+  const body = contractSections({
+    summary: parsed.featurePrompt,
+    bePaths: 'src/billing/rounding.js',
+  });
+  const contractFile = writeContract(dir, body, ['Phase: AWAITING_APPROVAL', 'Mode: lean']);
+  const rev = runNode(WF_SCRIPT, ['revision', contractFile], dir).stdout.trim();
+  writeContract(dir, body, [
+    'Phase: AWAITING_APPROVAL',
+    'Mode: lean',
+    `Contract revision: ${rev}`,
+    'Approval: pending',
+    'Agents:',
+    '- pm-architect | pm-1 | 2026-12-15T10:00:00Z | 2026-12-15T10:01:00Z | COMPLETED | native',
+    '- researcher | - | - | - | NOT_APPLICABLE | native',
+    '- ui-ux-designer | - | - | - | NOT_APPLICABLE | native',
+    '- seo-specialist | - | - | - | NOT_APPLICABLE | native',
+  ]);
+  const res = JSON.parse(runNode(WF_SCRIPT, ['resume', dir], dir).stdout);
+  const sched = JSON.parse(runNode(WF_SCRIPT, ['schedule', dir], dir).stdout);
+  assert.strictEqual(res.action, 'WAIT_FOR_HUMAN_APPROVAL');
+  assert.strictEqual(sched.decision, 'WAIT_FOR_HUMAN_APPROVAL');
+
+  // User's uncommitted file remains completely untouched
+  assert.strictEqual(fs.readFileSync(dirtyUserFile, 'utf8'), '// User uncommitted WIP\nexports.wip = 1;\n');
+});

@@ -492,6 +492,198 @@ function validateArtifact(kind, markdown) {
   };
 }
 
+function extractSectionBody(contractMarkdown, sectionNumber) {
+  const lines = lf(contractMarkdown).split('\n');
+  const headings = [];
+  lines.forEach((line, idx) => {
+    let m = /^##\s+(\d{1,2})[.)]?\s+(.+?)\s*$/.exec(line);
+    if (!m) m = /^\s{0,3}(?:\*\*|__)(\d{1,2})[.)]\s+(.+?)(?:\*\*|__)\s*$/.exec(line);
+    if (m) headings.push({ number: Number(m[1]), line: idx });
+  });
+  const pos = headings.findIndex((h) => h.number === sectionNumber);
+  if (pos === -1) return '';
+  const start = headings[pos].line + 1;
+  const end = pos + 1 < headings.length ? headings[pos + 1].line : lines.length;
+  return lines.slice(start, end).join('\n').trim();
+}
+
+function parseListField(raw) {
+  if (!raw) return [];
+  const cleaned = raw.trim();
+  if (!cleaned || /^(?:none|n\/a|-)$/i.test(cleaned)) return [];
+  return cleaned.split(/[,;]/).map((s) => s.trim()).filter((s) => s && !/^(?:none|n\/a|-)$/i.test(s));
+}
+
+// Deterministic parser for explicit, revision-bound dependencies inside Section 12.
+// Supports optional `Specialist dependencies:` and `Task graph:` blocks while
+// keeping legacy contracts without those blocks backward-compatible.
+function parseContractDependencies(contractMarkdown) {
+  const sec12 = extractSectionBody(contractMarkdown, 12);
+  const sec7 = extractSectionBody(contractMarkdown, 7);
+  const apiAgreed = Boolean(sec7 && !/^(?:tbd|todo|pending|unresolved|none yet)\b/i.test(sec7));
+
+  const specialistDeps = {};
+  const tasks = [];
+  const problems = [];
+  const seenTaskIds = new Set();
+  let mode = null;
+  let hasExplicitSpecialistDeps = false;
+  let hasExplicitTasks = false;
+
+  for (const rawLine of lf(sec12).split('\n')) {
+    const line = rawLine.trim();
+    if (!line) { mode = null; continue; }
+    if (/^Specialist dependencies:\s*$/i.test(line)) {
+      mode = 'specialist';
+      hasExplicitSpecialistDeps = true;
+      continue;
+    }
+    if (/^Task graph:\s*$/i.test(line)) {
+      mode = 'task';
+      hasExplicitTasks = true;
+      continue;
+    }
+    if (!/^[-*]/.test(line)) {
+      if (/^[A-Z][A-Za-z /]+:\s*/.test(line)) mode = null;
+      continue;
+    }
+    const content = line.replace(/^[-*]\s+/, '').trim();
+    if (mode === 'specialist' && content.includes('|')) {
+      const parts = content.split('|').map((s) => s.trim());
+      const agent = parts[0].replace(/^`|`$/g, '').replace(/^ship-feature:/i, '').trim();
+      if (!ROUTING_AGENTS.has(agent)) {
+        problems.push(`specialist dependency names unknown agent "${agent}"`);
+        continue;
+      }
+      const depPart = parts.slice(1).find((p) => /^deps?\s*:/i.test(p));
+      const deps = parseListField(depPart ? depPart.replace(/^deps?\s*:/i, '') : '');
+      for (const d of deps) {
+        if (!ROUTING_AGENTS.has(d)) problems.push(`specialist dependency for ${agent} references unknown agent "${d}"`);
+        if (d === agent) problems.push(`specialist ${agent} cannot depend on itself`);
+      }
+      specialistDeps[agent] = deps;
+    } else if (mode === 'task' && content.includes('|')) {
+      const parts = content.split('|').map((s) => s.trim());
+      if (parts.length < 3) {
+        problems.push(`malformed task graph row "${content}"`);
+        continue;
+      }
+      const id = parts[0].replace(/^`|`$/g, '').trim();
+      const owner = parts[1].replace(/^`|`$/g, '').replace(/^ship-feature:/i, '').trim();
+      if (!id) { problems.push(`task graph row missing task ID "${content}"`); continue; }
+      if (seenTaskIds.has(id)) { problems.push(`duplicate task ID "${id}"`); continue; }
+      seenTaskIds.add(id);
+      if (!ROUTING_AGENTS.has(owner)) {
+        problems.push(`task ${id} names unknown owner agent "${owner}"`);
+      }
+      const fields = {};
+      for (const seg of parts.slice(2)) {
+        const kv = /^([a-zA-Z_-]+)\s*:\s*(.*)$/.exec(seg);
+        if (kv) fields[kv[1].toLowerCase()] = kv[2].trim();
+      }
+      const deps = parseListField(fields.deps || fields.dep || '');
+      const paths = parseListField(fields.paths || fields.path || '');
+      const acs = parseListField(fields.ac || fields.acs || '');
+      const check = (fields.check || fields.completion || '').trim();
+      if (!check) problems.push(`task ${id} is missing a completion check (check:)`);
+      for (const p of paths) {
+        if (/(?:^|[\\/])\.\.(?:[\\/]|$)/.test(p) || path.isAbsolute(p)) {
+          problems.push(`task ${id} has invalid path "${p}"`);
+        }
+      }
+      tasks.push({ id, owner, deps, paths, acs, check });
+    }
+  }
+
+  const taskMap = new Map(tasks.map((t) => [t.id, t]));
+  for (const t of tasks) {
+    for (const dep of t.deps) {
+      if (dep === t.id) problems.push(`task ${t.id} cannot depend on itself`);
+      else if (!taskMap.has(dep)) problems.push(`task ${t.id} depends on unknown task "${dep}"`);
+    }
+  }
+  const visitState = new Map();
+  function dfsCycle(id) {
+    const st = visitState.get(id) || 0;
+    if (st === 1) return true;
+    if (st === 2) return false;
+    visitState.set(id, 1);
+    const node = taskMap.get(id);
+    if (node) {
+      for (const dep of node.deps) {
+        if (taskMap.has(dep) && dfsCycle(dep)) return true;
+      }
+    }
+    visitState.set(id, 2);
+    return false;
+  }
+  for (const t of tasks) {
+    if (dfsCycle(t.id)) {
+      problems.push(`circular dependency detected involving task ${t.id}`);
+      break;
+    }
+  }
+
+  let crossWorkerDependency = null;
+  let sharedFileConflict = null;
+  const workerTasks = tasks.filter((t) => WORKER_AGENTS.includes(t.owner));
+  for (const t of workerTasks) {
+    for (const depId of t.deps) {
+      const depTask = taskMap.get(depId);
+      if (depTask && WORKER_AGENTS.includes(depTask.owner) && depTask.owner !== t.owner) {
+        crossWorkerDependency = { from: t.owner, taskId: t.id, dependsOn: depTask.owner, depTaskId: depTask.id };
+      }
+    }
+  }
+  const pathOwners = new Map();
+  for (const t of workerTasks) {
+    for (const p of t.paths) {
+      const norm = p.replace(/\\/g, '/').replace(/^\.\//, '');
+      if (pathOwners.has(norm) && pathOwners.get(norm) !== t.owner) {
+        sharedFileConflict = { path: norm, owners: [pathOwners.get(norm), t.owner] };
+      } else {
+        pathOwners.set(norm, t.owner);
+      }
+    }
+  }
+
+  return {
+    hasExplicitSpecialistDeps,
+    hasExplicitTasks,
+    specialistDeps,
+    tasks,
+    problems,
+    apiAgreed,
+    crossWorkerDependency,
+    sharedFileConflict,
+  };
+}
+
+function validateDependencyState(deps, state) {
+  const problems = [...(deps.problems || [])];
+  if (!state || !state.routing || !state.routing.present) return problems;
+  const routingMap = new Map(state.routing.rows.map((r) => [r.name, r.decision]));
+  for (const [agent, depList] of Object.entries(deps.specialistDeps || {})) {
+    if (routingMap.get(agent) === 'NOT_APPLICABLE') continue;
+    for (const dep of depList) {
+      if (routingMap.get(dep) === 'NOT_APPLICABLE') {
+        problems.push(`${agent} depends on ${dep}, which is marked NOT_APPLICABLE in routing`);
+      }
+    }
+  }
+  const taskMap = new Map((deps.tasks || []).map((t) => [t.id, t]));
+  for (const t of deps.tasks || []) {
+    if (routingMap.get(t.owner) === 'NOT_APPLICABLE') continue;
+    for (const depId of t.deps) {
+      const depTask = taskMap.get(depId);
+      if (depTask && routingMap.get(depTask.owner) === 'NOT_APPLICABLE') {
+        problems.push(`task ${t.id} (${t.owner}) depends on task ${depId} whose owner ${depTask.owner} is NOT_APPLICABLE`);
+      }
+    }
+  }
+  return problems;
+}
+
 function parseWorkflowState(contractMarkdown) {
   const src = lf(contractMarkdown);
   const idx = src.search(/^###\s+Workflow State\b/m);
@@ -688,6 +880,8 @@ function parseWorkflowState(contractMarkdown) {
     )
   );
 
+  const dependencies = parseContractDependencies(src);
+
   return {
     phase,
     phaseValid: VALID_PHASES.has(phase),
@@ -710,6 +904,7 @@ function parseWorkflowState(contractMarkdown) {
     artifactsPresent,
     artifactProblems,
     routing,
+    dependencies,
     findings,
   };
 }
@@ -1030,15 +1225,43 @@ function staleArtifactProblems(state, workspaceDir) {
   return inspectSpecialistArtifacts(state, workspaceDir).map((issue) => issue.message);
 }
 
-const PERMITTED_PARALLEL_GROUPS = [
-  new Set(['researcher', 'ui-ux-designer', 'seo-specialist']),
-  new Set(['backend-engineer', 'frontend-engineer']),
-  new Set(['spec-compliance-reviewer', 'quality-unslop-reviewer']),
-];
+function seoDeclaredDeps(state, options = {}) {
+  const depsObj = state && state.dependencies;
+  if (depsObj && depsObj.hasExplicitSpecialistDeps && Object.prototype.hasOwnProperty.call(depsObj.specialistDeps, 'seo-specialist')) {
+    return { mode: 'explicit', deps: depsObj.specialistDeps['seo-specialist'] };
+  }
+  const deps = [];
+  if (options.seoDependsOnUiUx !== false) deps.push('ui-ux-designer');
+  if (seoExplicitlyDependsOnResearch(state, options)) deps.push('researcher');
+  return { mode: 'conservative-legacy', deps };
+}
 
-function isPermittedParallelPair(aName, bName) {
+function isPermittedParallelPair(aName, bName, state) {
   if (aName === bName) return false;
-  return PERMITTED_PARALLEL_GROUPS.some((group) => group.has(aName) && group.has(bName));
+  const pair = new Set([aName, bName]);
+
+  // Phase 3 reviewers are always an independent parallel pair.
+  if (pair.has('spec-compliance-reviewer') && pair.has('quality-unslop-reviewer')) return true;
+
+  // Phase 2 workers are permitted in parallel only when no cross-worker dependency,
+  // no shared-file conflict, and API/DTO is agreed.
+  if (pair.has('backend-engineer') && pair.has('frontend-engineer')) {
+    const deps = state && state.dependencies;
+    if (deps && (deps.crossWorkerDependency || deps.sharedFileConflict || !deps.apiAgreed)) return false;
+    return true;
+  }
+
+  // Phase 1 specialists: researcher + ui-ux-designer are independent by default.
+  if (pair.has('researcher') && pair.has('ui-ux-designer')) return true;
+
+  // SEO overlapping with researcher or ui-ux-designer is permitted ONLY if SEO does NOT depend on that agent.
+  if (pair.has('seo-specialist') && (pair.has('researcher') || pair.has('ui-ux-designer'))) {
+    const other = aName === 'seo-specialist' ? bName : aName;
+    const seoDeps = seoDeclaredDeps(state).deps;
+    return !seoDeps.includes(other);
+  }
+
+  return false;
 }
 
 function parseTimestampMs(raw) {
@@ -1144,7 +1367,7 @@ function computeTiming(state) {
       if (a.startMs < b.endMs && b.startMs < a.endMs) {
         const pair = [a.name, b.name];
         overlappingPairs.push(pair);
-        if (isPermittedParallelPair(a.name, b.name)) allowedParallelPairs.push(pair);
+        if (isPermittedParallelPair(a.name, b.name, state)) allowedParallelPairs.push(pair);
         else unexpectedOverlaps.push(pair);
       }
     }
@@ -1207,16 +1430,25 @@ function seoExplicitlyDependsOnResearch(state, options = {}) {
 // and starts SEO as soon as its real dependencies are satisfied without waiting on
 // unrelated Research work.
 function computeSchedule(state, workspaceDir = null, options = {}) {
-  const mk = ({ phase = state.phase || 'UNKNOWN', decision, wave = null, agents = [], parallelEligible = false, waitingFor = [], blockedBy = [], reason = '' }) => ({
-    phase,
-    decision,
-    wave,
-    agents,
-    parallelEligible,
-    waitingFor,
-    blockedBy,
-    reason,
-  });
+  const mk = ({ phase = state.phase || 'UNKNOWN', decision, wave = null, agents = [], parallelEligible = false, waitingFor = [], blockedBy = [], reason = '', parallelReason = '' }) => {
+    const deps = state.dependencies || {};
+    const dependencyMode = (deps.hasExplicitSpecialistDeps || deps.hasExplicitTasks) ? 'explicit' : 'conservative-legacy';
+    return {
+      phase,
+      decision,
+      wave,
+      agents,
+      parallelEligible,
+      waitingFor,
+      blockedBy,
+      reason,
+      explanation: {
+        dependencyMode,
+        parallelReason: parallelReason || (parallelEligible ? 'Independent agents with satisfied dependencies' : 'Single ready agent or serialized by dependency/gate'),
+        approvalRequired: decision === 'WAIT_FOR_HUMAN_APPROVAL',
+      },
+    };
+  };
 
   if (!state.phaseValid) {
     return mk({ decision: 'BLOCKED', blockedBy: [`unknown phase "${state.phase || ''}"`], reason: 'Workflow phase is unknown' });
@@ -1250,6 +1482,10 @@ function computeSchedule(state, workspaceDir = null, options = {}) {
   }
   if (state.artifactProblems && state.artifactProblems.length > 0) {
     return mk({ decision: 'BLOCKED', blockedBy: state.artifactProblems.slice(0, 4), reason: 'Invalid Artifacts block' });
+  }
+  const depProblems = state.dependencies ? validateDependencyState(state.dependencies, state) : [];
+  if (depProblems.length > 0) {
+    return mk({ decision: 'BLOCKED', blockedBy: depProblems.slice(0, 4), reason: 'Invalid contract dependency graph' });
   }
 
   const statusOf = (name) => {
@@ -1347,14 +1583,12 @@ function computeSchedule(state, workspaceDir = null, options = {}) {
       if (isRunning('seo-specialist')) {
         running.push('seo-specialist');
       } else {
-        const uiReady = options.seoDependsOnUiUx === false || isNotApplicable('ui-ux-designer') || isCompleted('ui-ux-designer');
-        const needsResearch = seoExplicitlyDependsOnResearch(state, options);
-        const researchReady = !needsResearch || isNotApplicable('researcher') || isCompleted('researcher');
-        if (uiReady && researchReady) {
+        const seoSpec = seoDeclaredDeps(state, options);
+        const unmet = seoSpec.deps.filter((dep) => !isNotApplicable(dep) && !isCompleted(dep));
+        if (unmet.length === 0) {
           ready.push('seo-specialist');
         } else {
-          if (!uiReady) waitingDeps.push('ui-ux-designer');
-          if (!researchReady) waitingDeps.push('researcher');
+          waitingDeps.push(...unmet);
         }
       }
     }
@@ -1423,8 +1657,30 @@ function computeSchedule(state, workspaceDir = null, options = {}) {
         });
       }
     }
-    const ready = WORKER_AGENTS.filter((name) => !isNotApplicable(name) && !isCompleted(name) && !isRunning(name));
+    const readyAll = WORKER_AGENTS.filter((name) => !isNotApplicable(name) && !isCompleted(name) && !isRunning(name));
     const running = WORKER_AGENTS.filter((name) => !isNotApplicable(name) && isRunning(name));
+    const deps = state.dependencies || {};
+    let ready = [...readyAll];
+    let parallelReason = '';
+
+    // Enforce task-level cross-worker dependency: hold back dependent worker until prerequisite completes.
+    if (deps.crossWorkerDependency && ready.includes(deps.crossWorkerDependency.from)) {
+      const prereq = deps.crossWorkerDependency.dependsOn;
+      if (!isCompleted(prereq) && !isNotApplicable(prereq)) {
+        ready = ready.filter((w) => w !== deps.crossWorkerDependency.from);
+        parallelReason = `Serialized: ${deps.crossWorkerDependency.from} (${deps.crossWorkerDependency.taskId}) depends on ${prereq} (${deps.crossWorkerDependency.depTaskId})`;
+      }
+    }
+
+    // Enforce API/DTO agreement and disjoint file ownership before permitting parallel Phase 2 execution.
+    if (ready.length > 1 && deps.sharedFileConflict) {
+      ready = [ready[0]];
+      parallelReason = `Serialized: shared file conflict on ${deps.sharedFileConflict.path} (${deps.sharedFileConflict.owners.join(', ')})`;
+    } else if (ready.length > 1 && deps.apiAgreed === false) {
+      ready = ['backend-engineer'];
+      parallelReason = 'Serialized: API/DTO contract in section 7 is not yet agreed';
+    }
+
     if (ready.length > 0) {
       return mk({
         decision: 'RUN',
@@ -1433,10 +1689,17 @@ function computeSchedule(state, workspaceDir = null, options = {}) {
         parallelEligible: ready.length > 1,
         waitingFor: running,
         reason: ready.length > 1 ? 'Launch Backend and Frontend in contract-first parallel batch' : `Launch worker: ${ready[0]}`,
+        parallelReason,
       });
     }
     if (running.length > 0) {
-      return mk({ decision: 'WAIT', wave: '2_WORKERS', waitingFor: running, reason: `Waiting for running worker(s): ${running.join(', ')}` });
+      return mk({
+        decision: 'WAIT',
+        wave: '2_WORKERS',
+        waitingFor: running,
+        reason: `Waiting for running worker(s): ${running.join(', ')}`,
+        parallelReason,
+      });
     }
     return mk({ decision: 'NO_WORK', wave: '2_WORKERS', reason: 'Phase 2 workers completed; ready for Phase 3 review' });
   }
@@ -1868,6 +2131,17 @@ function computeResumeAction(workspaceDir) {
     };
   }
 
+  const depProblems = state.dependencies ? validateDependencyState(state.dependencies, state) : [];
+  if (depProblems.length > 0) {
+    return {
+      action: 'BLOCKED_DEPENDENCY_ERROR',
+      reason: `Contract dependency graph is invalid: ${depProblems.slice(0, 4).join('; ')}`,
+      problems: depProblems,
+      completedSteps,
+      state,
+    };
+  }
+
   // Two-way agent <-> artifact consistency check in every active phase.
   // In PHASE_1, stale hashes are handled below as RERUN_STALE_ARTIFACT; every
   // other status/missing mismatch fails closed immediately.
@@ -1915,8 +2189,12 @@ function computeResumeAction(workspaceDir) {
 
   if (state.phase === 'PHASE_1') {
     const pm1 = findAgent(state, 'pm-architect');
+    if (pm1 && pm1.status === 'IN_PROGRESS') {
+      const sched = computeSchedule(state, workspaceDir);
+      return { action: 'WAIT_FOR_AGENT', agent: 'pm-architect', waitingFor: sched.waitingFor, reason: sched.reason, schedule: sched, completedSteps, state };
+    }
     if (!pm1 || pm1.status === 'NOT_STARTED' || pm1.status === 'INTERRUPTED') {
-      return { action: 'RUN_PM_PASS_1', reason: 'PM pass 1 not completed', completedSteps, state };
+      return { action: 'RUN_PM_PASS_1', reason: 'PM pass 1 not completed', schedule: computeSchedule(state, workspaceDir), completedSteps, state };
     }
     let anySpecialistProduced = false;
     for (const spec of SPECIALIST_ARTIFACTS) {
@@ -1974,17 +2252,43 @@ function computeResumeAction(workspaceDir) {
         anySpecialistProduced = true;
         continue;
       }
+      const sched = computeSchedule(state, workspaceDir);
+      if (sched.decision === 'WAIT') {
+        return {
+          action: 'WAIT_FOR_AGENT',
+          waitingFor: sched.waitingFor,
+          reason: sched.reason,
+          schedule: sched,
+          completedSteps,
+          state,
+        };
+      }
+      if (sched.decision === 'BLOCKED') {
+        return {
+          action: 'BLOCKED_AGENT_STATUS',
+          reason: sched.blockedBy.join('; ') || sched.reason,
+          schedule: sched,
+          completedSteps,
+          state,
+        };
+      }
+      const nextAgent = sched.agents[0];
+      const nextSpec = SPECIALIST_ARTIFACTS.find((s) => s.agent === nextAgent) || spec;
       return {
-        action: spec.action,
-        reason: `${spec.agent} is ${row ? row.status : 'NOT_STARTED'}`,
-        schedule: computeSchedule(state, workspaceDir),
+        action: nextSpec.action,
+        reason: `${nextSpec.agent} is ready to run`,
+        schedule: sched,
         completedSteps,
         state,
       };
     }
     const pm2 = findAgent(state, 'pm-architect-pass-2') || state.agents.filter((a) => a.name === 'pm-architect')[1];
+    if (anySpecialistProduced && pm2 && pm2.status === 'IN_PROGRESS') {
+      const sched = computeSchedule(state, workspaceDir);
+      return { action: 'WAIT_FOR_AGENT', agent: 'pm-architect-pass-2', waitingFor: sched.waitingFor, reason: sched.reason, schedule: sched, completedSteps, state };
+    }
     if (anySpecialistProduced && (!pm2 || pm2.status !== 'COMPLETED')) {
-      return { action: 'RUN_PM_PASS_2', reason: 'Consolidate specialist reports into final contract', completedSteps, state };
+      return { action: 'RUN_PM_PASS_2', reason: 'Consolidate specialist reports into final contract', schedule: computeSchedule(state, workspaceDir), completedSteps, state };
     }
     const gate = validatePhaseOneGate(state, workspaceDir);
     if (!gate.ok) {
@@ -2043,6 +2347,9 @@ function computeResumeAction(workspaceDir) {
   }
 
   if (state.phase === 'PHASE_3') {
+    if (!state.approvalValidForCurrentRevision) {
+      return { action: 'BLOCKED_UNAPPROVED', reason: 'Phase 3 cannot proceed without valid approval for current contract revision', completedSteps, state };
+    }
     const openBlocking = openBlockingFindings(state.findings);
     if (openBlocking.length > 0) {
       return {
@@ -2063,10 +2370,27 @@ function computeResumeAction(workspaceDir) {
     if (r1 && r1.status === 'COMPLETED' && r2 && r2.status === 'COMPLETED') {
       return { action: 'ENTER_PHASE_4_QA', reason: 'Both reviews completed with no open Critical/High findings', completedSteps, state };
     }
-    return { action: 'RUN_PHASE_3_REVIEWERS', reason: 'Complete independent reviewers on review snapshot', schedule: computeSchedule(state, workspaceDir), completedSteps, state };
+    const sched = computeSchedule(state, workspaceDir);
+    if (sched.decision === 'WAIT') {
+      return { action: 'WAIT_FOR_AGENT', waitingFor: sched.waitingFor, reason: sched.reason, schedule: sched, completedSteps, state };
+    }
+    return { action: 'RUN_PHASE_3_REVIEWERS', reason: 'Complete independent reviewers on review snapshot', schedule: sched, completedSteps, state };
   }
 
   if (state.phase === 'PHASE_4') {
+    if (!state.approvalValidForCurrentRevision) {
+      return { action: 'BLOCKED_UNAPPROVED', reason: 'Phase 4 cannot proceed without valid approval for current contract revision', completedSteps, state };
+    }
+    const openBlocking = openBlockingFindings(state.findings);
+    if (openBlocking.length > 0) {
+      return {
+        action: 'BLOCKED_REMEDIATION_REQUIRED',
+        reason: `${openBlocking.length} unresolved Critical/High review finding(s) block QA`,
+        findings: openBlocking,
+        completedSteps,
+        state,
+      };
+    }
     const qa = findAgent(state, 'qa-engineer');
     if (qa && qa.status === 'NOT_APPLICABLE') {
       return { action: 'BLOCKED_AGENT_STATUS', reason: 'qa-engineer is NOT_APPLICABLE; QA cannot be skipped', agent: 'qa-engineer', completedSteps, state };
@@ -2077,7 +2401,7 @@ function computeResumeAction(workspaceDir) {
     if (qa && qa.status === 'COMPLETED') {
       return { action: 'ENTER_PHASE_5_REPORT', reason: 'QA completed', completedSteps, state };
     }
-    return { action: 'RUN_PHASE_4_QA', reason: 'Run QA in isolated disposable copy', completedSteps, state };
+    return { action: 'RUN_PHASE_4_QA', reason: 'Run QA in isolated disposable copy', schedule: computeSchedule(state, workspaceDir), completedSteps, state };
   }
 
   return { action: 'BLOCKED_ASK_USER', reason: `Workflow is ${state.phase || 'UNKNOWN'}`, completedSteps, state };
@@ -2130,7 +2454,9 @@ function main(argv) {
     return 0;
   }
   if (cmd === 'schedule') {
-    const ws = target || process.cwd();
+    const explain = argv.includes('--explain');
+    const posArgs = argv.slice(1).filter((a) => a !== '--explain');
+    const ws = posArgs[0] || process.cwd();
     const contractFile = path.join(ws, 'docs', 'task-contract.md');
     if (!fs.existsSync(contractFile)) {
       console.error(`Contract not found: ${contractFile}`);
@@ -2138,7 +2464,20 @@ function main(argv) {
     }
     const st = parseWorkflowState(fs.readFileSync(contractFile, 'utf8'));
     const result = computeSchedule(st, ws);
-    console.log(JSON.stringify(result, null, 2));
+    if (explain) {
+      const lines = [
+        `Phase: ${result.phase} | Decision: ${result.decision} | Wave: ${result.wave || 'none'}`,
+        `Ready agents: ${result.agents.length ? result.agents.join(', ') : '(none)'}`,
+        `Waiting for: ${result.waitingFor.length ? result.waitingFor.join(', ') : '(none)'}`,
+        `Blocked by: ${result.blockedBy.length ? result.blockedBy.join('; ') : '(none)'}`,
+        `Parallel eligible: ${result.parallelEligible ? 'YES' : 'NO'} (${result.explanation.parallelReason})`,
+        `Dependency mode: ${result.explanation.dependencyMode} | Approval required: ${result.explanation.approvalRequired ? 'YES' : 'NO'}`,
+        `Reason: ${result.reason}`,
+      ];
+      console.log(lines.join('\n'));
+    } else {
+      console.log(JSON.stringify(result, null, 2));
+    }
     return result.decision === 'BLOCKED' ? 1 : 0;
   }
   if (cmd === 'timing') {
@@ -2166,6 +2505,8 @@ module.exports = {
   computeContractRevision,
   extractNumberedHeadings,
   validateArtifact,
+  parseContractDependencies,
+  validateDependencyState,
   parseWorkflowState,
   routingProblems,
   inspectSpecialistArtifacts,

@@ -30,7 +30,7 @@ Use a compact **PM Discovery Brief** in Phase 1A (before a 15-section contract e
 ## Preflight
 
 1. Confirm workspace root and load references **just-in-time** (never preload all seven files): `references/execution-modes.md` (mode depth/changes), `references/context-pack.md` (delegation briefs), `references/ponytail-rules.md` (architecture/constraints/simplification), `references/security-checklist.md` (security work & review), `references/unslop-checklist.md` (implementation review), `references/audit-checklist.md` (Phase 3 review scope), and `references/agent-roles.md` (**never** read whole by default; extract only `## Shared bar (all roles)` + the single matching `## <Role>` section when fallback is required).
-2. Targeted project discovery: identify stack, read `AGENTS.md`, `CLAUDE.md`, README, and relevant config/instructions when present, identify affected modules and direct dependencies, and inspect only relevant files. Expand only on evidence or explicit user request; never run repeated full-repo scans.
+2. Targeted brownfield discovery: identify stack, read root and relevant nested `AGENTS.md`/`CLAUDE.md` under affected paths, README, and config; inspect only affected modules and direct dependencies. Expand only on evidence or explicit user request; never run repeated full-repo scans.
 3. Record working-tree **baseline** (`git status --porcelain`, or file listing without Git); never touch user changes.
 4. Check real platform sub-agent/concurrency support. If parallelism is unavailable or unstable, fall back to serial execution automatically (`Parallel: NO` + reason) with no extra approval prompt.
 5. Read test/build/type-check/lint commands from config; run one plain command per call (no chaining).
@@ -54,11 +54,11 @@ If a platform ignores a tool list (check run log), record it and treat that boun
 
 ### Spawn, track, wait, verify
 
-Spawn independent agents in a wave before waiting; wait collectively via native mechanisms (no polling, respect host concurrency, never relaunch `IN_PROGRESS`). Record id/ref, ISO-8601 timezone timestamps, status, and mode; never advance while `IN_PROGRESS`. Assess `FAILED` before retry (max 1 automatic retry for clearly transient failures; never blindly retry validation/contract/security errors). Verify outputs before `COMPLETED`. Claim parallelism only on verified permitted overlaps (`scripts/workflow-check.js timing`). If unable to wait, checkpoint `IN_PROGRESS` and instruct user to rerun `/ship-feature`; missing required result -> `BLOCKED`.
+Spawn independent agents in a wave before waiting; wait collectively via native mechanisms (no polling, respect host concurrency, never relaunch `IN_PROGRESS`). Record id/ref, ISO-8601 timezone timestamps, status, and mode; never advance while `IN_PROGRESS`. `FAILED`, `BLOCKED`, and `INTERRUPTED` require explicit recovery assessment—never blindly retry. Verify outputs before `COMPLETED`. Claim parallelism only on dependency-permitted overlaps (`scripts/workflow-check.js timing`). If unable to wait, checkpoint `IN_PROGRESS` and instruct user to rerun `/ship-feature`; missing required result -> `BLOCKED`.
 
 ## Phase 1: Specification, then the approval gate
 
-Read-only analysis using earliest-safe-start waves (`scripts/workflow-check.js schedule .`). Launch Wave 1 (`1B` + `1C`) in parallel when both apply; launch Wave 2 (`1D`) as soon as its real dependencies are ready (waits for `1C` when UI-dependent, waits for `1B` only when explicitly research-dependent; never waits on unrelated research or `NOT_APPLICABLE`). Record every `NOT_APPLICABLE` step with its reason; never write a report yourself to satisfy a step.
+Read-only analysis using earliest-safe-start waves (`scripts/workflow-check.js schedule . [--explain]`). Declare explicit specialist/task dependencies in section 12 (`Specialist dependencies:` / `Task graph:`) so they bind to the contract revision. Launch Wave 1 (`1B` + `1C`) in parallel when applicable; launch Wave 2 (`1D`) as soon as its declared dependencies are ready (never waits on unrelated research or `NOT_APPLICABLE`). Record every `NOT_APPLICABLE` step with its reason; never write a report yourself to satisfy a step.
 
 | Step | Agent | Runs when | Output (orchestrator writes) |
 |---|---|---|---|

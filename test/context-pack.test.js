@@ -53,6 +53,8 @@ test('buildContextPack emits role-specific sections, never copies section 15, an
     focus: ['AC-1'],
   });
   assert.strictEqual(backend.ok, true);
+  assert.ok(backend.bytes > 0 && backend.bytes === Buffer.byteLength(backend.markdown, 'utf8'));
+  assert.match(backend.sha256, /^[a-f0-9]{12}$/);
   assert.match(backend.markdown, /^# Context pack: backend/m);
   assert.match(backend.markdown, /Mode: lean/);
   assert.match(backend.markdown, /Contract revision: rev-abcdef123456/);

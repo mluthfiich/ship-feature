@@ -5,6 +5,7 @@
 // the PRD, or unrelated documents into the delegation brief.
 'use strict';
 
+const crypto = require('node:crypto');
 const fs = require('node:fs');
 const path = require('node:path');
 
@@ -153,7 +154,10 @@ function buildContextPack({
   output.push('## Output');
   output.push('Use the compact report format defined in the agent profile. Do not restate this pack; cite contract sections and acceptance-criterion IDs.');
   output.push('');
-  return { ok: true, markdown: output.join('\n'), role, sections: wanted, focus: focusIds };
+  const markdown = output.join('\n');
+  const bytes = Buffer.byteLength(markdown, 'utf8');
+  const sha256 = crypto.createHash('sha256').update(markdown, 'utf8').digest('hex').slice(0, 12);
+  return { ok: true, markdown, bytes, sha256, role, sections: wanted, focus: focusIds };
 }
 
 function parseArgs(argv) {

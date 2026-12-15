@@ -1426,3 +1426,181 @@ test('computeTiming and CLI timing enforce strict ISO-8601 timezones, permitted 
   assert.strictEqual(badTiming.status, 'NOT AVAILABLE');
   assert.strictEqual(badTiming.invalidIntervals.length, 4);
 });
+
+test('schedule and resume agree across all phases, IN_PROGRESS states, and failure conditions', () => {
+  const body = numberedDoc(15);
+  const rev = wf.computeContractRevision(body);
+
+  const cases = [
+    {
+      name: 'PM pass 1 IN_PROGRESS -> WAIT (never falls through to specialists)',
+      state: ['Phase: PHASE_1', 'Mode: standard', `Contract revision: ${rev}`, 'Approval: pending',
+        'Agents: pm-architect | pm-1 | 2026-12-15T10:00:00Z | - | IN_PROGRESS | native'],
+      schedDecision: 'WAIT',
+      resumeAction: 'WAIT_FOR_AGENT',
+    },
+    {
+      name: 'Researcher IN_PROGRESS while UI/UX NOT_STARTED -> schedule RUN ui-ux, resume RUN_UI_UX',
+      state: ['Phase: PHASE_1', 'Mode: standard', `Contract revision: ${rev}`, 'Approval: pending',
+        'Agents:', '- pm-architect | pm-1 | 2026-12-15T10:00:00Z | 2026-12-15T10:01:00Z | COMPLETED | native',
+        '- researcher | r-1 | 2026-12-15T10:01:05Z | - | IN_PROGRESS | native'],
+      schedDecision: 'RUN',
+      resumeAction: 'RUN_UI_UX',
+    },
+    {
+      name: 'Both Wave 1 specialists IN_PROGRESS -> WAIT (never relaunch)',
+      state: ['Phase: PHASE_1', 'Mode: standard', `Contract revision: ${rev}`, 'Approval: pending',
+        'Agents:', '- pm-architect | pm-1 | 2026-12-15T10:00:00Z | 2026-12-15T10:01:00Z | COMPLETED | native',
+        '- researcher | r-1 | 2026-12-15T10:01:05Z | - | IN_PROGRESS | native',
+        '- ui-ux-designer | ux-1 | 2026-12-15T10:01:05Z | - | IN_PROGRESS | native'],
+      schedDecision: 'WAIT',
+      resumeAction: 'WAIT_FOR_AGENT',
+    },
+    {
+      name: 'Phase 3 both reviewers IN_PROGRESS -> WAIT (never relaunch)',
+      state: ['Phase: PHASE_3', 'Mode: standard', `Contract revision: ${rev}`, `Approval: approved (${rev}, turn 2)`,
+        'Agents:', '- pm-architect | pm-1 | 2026-12-15T10:00:00Z | 2026-12-15T10:01:00Z | COMPLETED | native',
+        '- backend-engineer | be-1 | 2026-12-15T10:02:00Z | 2026-12-15T10:03:00Z | COMPLETED | native',
+        '- frontend-engineer | - | - | - | NOT_APPLICABLE | native',
+        '- spec-compliance-reviewer | sr-1 | 2026-12-15T10:04:00Z | - | IN_PROGRESS | native',
+        '- quality-unslop-reviewer | qr-1 | 2026-12-15T10:04:00Z | - | IN_PROGRESS | native'],
+      schedDecision: 'WAIT',
+      resumeAction: 'WAIT_FOR_AGENT',
+    },
+    {
+      name: 'Phase 4 QA IN_PROGRESS -> schedule WAIT, resume BLOCKED_ASK_USER_QA_RESUME (never relaunch)',
+      state: ['Phase: PHASE_4', 'Mode: standard', `Contract revision: ${rev}`, `Approval: approved (${rev}, turn 2)`,
+        'Agents:', '- pm-architect | pm-1 | 2026-12-15T10:00:00Z | 2026-12-15T10:01:00Z | COMPLETED | native',
+        '- spec-compliance-reviewer | sr-1 | 2026-12-15T10:04:00Z | 2026-12-15T10:05:00Z | COMPLETED | native',
+        '- quality-unslop-reviewer | qr-1 | 2026-12-15T10:04:00Z | 2026-12-15T10:05:00Z | COMPLETED | native',
+        '- qa-engineer | qa-1 | 2026-12-15T10:06:00Z | - | IN_PROGRESS | native'],
+      schedDecision: 'WAIT',
+      resumeAction: 'BLOCKED_ASK_USER_QA_RESUME',
+    },
+    {
+      name: 'Phase 2 unapproved -> both BLOCKED',
+      state: ['Phase: PHASE_2', 'Mode: standard', `Contract revision: ${rev}`, 'Approval: pending',
+        'Agents: pm-architect | pm-1 | 2026-12-15T10:00:00Z | 2026-12-15T10:01:00Z | COMPLETED | native'],
+      schedDecision: 'BLOCKED',
+      resumeAction: 'BLOCKED_UNAPPROVED',
+    },
+  ];
+
+  for (const tc of cases) {
+    const dir = writeWs({ 'docs/task-contract.md': makeContract(body, tc.state.join('\n')) });
+    const st = wf.parseWorkflowState(fs.readFileSync(path.join(dir, 'docs/task-contract.md'), 'utf8'));
+    const sched = wf.computeSchedule(st, dir);
+    const res = wf.computeResumeAction(dir);
+    assert.strictEqual(sched.decision, tc.schedDecision, `${tc.name}: schedule`);
+    assert.strictEqual(res.action, tc.resumeAction, `${tc.name}: resume`);
+  }
+});
+
+test('explicit Section 12 dependencies govern SEO start, Phase 2 parallelism, cycle/error rejection, and timing overlaps', () => {
+  const makeBody = (sec7, sec12) => Array.from({ length: 15 }, (_, i) => {
+    const n = i + 1;
+    if (n === 7) return `## 7. API contract\n${sec7}\n`;
+    if (n === 12) return `## 12. Atomic tasks, dependencies, completion checks\n${sec12}\n`;
+    return `## ${n}. Section ${n}\nDetails for section ${n}.\n`;
+  }).join('\n');
+
+  // 1. SEO with explicit deps: none starts immediately alongside Researcher & UI/UX
+  const seoNoDepBody = makeBody('GET /health -> 200', 'Specialist dependencies:\n- seo-specialist | deps: none');
+  const rev1 = wf.computeContractRevision(seoNoDepBody);
+  const seoNoDepState = wf.parseWorkflowState(makeContract(seoNoDepBody, [
+    'Phase: PHASE_1', 'Mode: standard', `Contract revision: ${rev1}`, 'Approval: pending',
+    'Agents: pm-architect | pm-1 | 2026-12-15T10:00:00Z | 2026-12-15T10:01:00Z | COMPLETED | native',
+  ].join('\n')));
+  const sSeoNone = wf.computeSchedule(seoNoDepState);
+  assert.strictEqual(sSeoNone.decision, 'RUN');
+  assert.deepStrictEqual(sSeoNone.agents, ['researcher', 'ui-ux-designer', 'seo-specialist']);
+  assert.strictEqual(sSeoNone.explanation.dependencyMode, 'explicit');
+
+  // 2. SEO with explicit deps: researcher -> overlapping Researcher & SEO is flagged as unexpectedOverlap in timing
+  const seoDepResearchBody = makeBody('GET /health -> 200', 'Specialist dependencies:\n- seo-specialist | deps: researcher');
+  const seoDepResearchState = wf.parseWorkflowState(makeContract(seoDepResearchBody, [
+    'Phase: DONE',
+    'Agents:',
+    '- researcher | r-1 | 2026-12-15T10:01:00Z | 2026-12-15T10:03:00Z | COMPLETED | native',
+    '- seo-specialist | s-1 | 2026-12-15T10:02:00Z | 2026-12-15T10:04:00Z | COMPLETED | native',
+  ].join('\n')));
+  const depViolTiming = wf.computeTiming(seoDepResearchState);
+  assert.strictEqual(depViolTiming.parallelVerified, false, 'overlap violating declared dependency must not verify as parallel');
+  assert.deepStrictEqual(depViolTiming.unexpectedOverlaps, [['researcher', 'seo-specialist']]);
+
+  // 3. Phase 2 Task graph: cross-worker dependency serializes Frontend behind Backend
+  const p2DepBody = makeBody(
+    'POST /api/orders -> 201',
+    [
+      'Task graph:',
+      '- T1 | backend-engineer | deps: none | paths: src/orders.js | ac: AC-1 | check: npm test',
+      '- T2 | frontend-engineer | deps: T1 | paths: src/Orders.jsx | ac: AC-2 | check: npm run build',
+    ].join('\n'),
+  );
+  const rev2 = wf.computeContractRevision(p2DepBody);
+  const p2DepDir = writeWs({
+    'docs/task-contract.md': makeContract(p2DepBody, [
+      'Phase: PHASE_2', 'Mode: standard', `Contract revision: ${rev2}`, `Approval: approved (${rev2}, turn 2)`,
+      'Agents: pm-architect | pm-1 | 2026-12-15T10:00:00Z | 2026-12-15T10:01:00Z | COMPLETED | native',
+    ].join('\n')),
+  });
+  const p2DepState = wf.parseWorkflowState(fs.readFileSync(path.join(p2DepDir, 'docs/task-contract.md'), 'utf8'));
+  const sP2Dep = wf.computeSchedule(p2DepState, p2DepDir);
+  assert.strictEqual(sP2Dep.decision, 'RUN');
+  assert.deepStrictEqual(sP2Dep.agents, ['backend-engineer']);
+  assert.strictEqual(sP2Dep.parallelEligible, false);
+
+  // CLI schedule --explain prints concise deterministic explanation
+  const cliExplain = spawnSync(process.execPath, [WF_SCRIPT, 'schedule', p2DepDir, '--explain'], { encoding: 'utf8' });
+  assert.strictEqual(cliExplain.status, 0);
+  assert.match(cliExplain.stdout, /Parallel eligible: NO/);
+  assert.match(cliExplain.stdout, /Dependency mode: explicit/);
+
+  // 4. Shared-file conflict prevents parallel scheduling
+  const sharedBody = makeBody(
+    'POST /api/orders -> 201',
+    [
+      'Task graph:',
+      '- T1 | backend-engineer | deps: none | paths: src/shared.ts | ac: AC-1 | check: npm test',
+      '- T2 | frontend-engineer | deps: none | paths: src/shared.ts | ac: AC-2 | check: npm test',
+    ].join('\n'),
+  );
+  const rev3 = wf.computeContractRevision(sharedBody);
+  const sharedState = wf.parseWorkflowState(makeContract(sharedBody, [
+    'Phase: PHASE_2', 'Mode: standard', `Contract revision: ${rev3}`, `Approval: approved (${rev3}, turn 2)`,
+    'Agents: pm-architect | pm-1 | 2026-12-15T10:00:00Z | 2026-12-15T10:01:00Z | COMPLETED | native',
+  ].join('\n')));
+  const sShared = wf.computeSchedule(sharedState);
+  assert.strictEqual(sShared.parallelEligible, false);
+  assert.match(sShared.explanation.parallelReason, /shared file conflict/i);
+
+  // 5. Unresolved API/DTO prevents parallel scheduling
+  const tbdApiBody = makeBody('TBD', 'Task graph:\n- T1 | backend-engineer | deps: none | paths: src/a.js | ac: AC-1 | check: npm test\n- T2 | frontend-engineer | deps: none | paths: src/b.jsx | ac: AC-2 | check: npm test');
+  const rev4 = wf.computeContractRevision(tbdApiBody);
+  const tbdState = wf.parseWorkflowState(makeContract(tbdApiBody, [
+    'Phase: PHASE_2', 'Mode: standard', `Contract revision: ${rev4}`, `Approval: approved (${rev4}, turn 2)`,
+    'Agents: pm-architect | pm-1 | 2026-12-15T10:00:00Z | 2026-12-15T10:01:00Z | COMPLETED | native',
+  ].join('\n')));
+  assert.strictEqual(wf.computeSchedule(tbdState).parallelEligible, false);
+
+  // 6. Circular dependency and unknown dependency fail closed
+  const cyclicBody = makeBody('GET /x -> 200', 'Task graph:\n- T1 | backend-engineer | deps: T2 | paths: src/a.js | ac: AC-1 | check: npm test\n- T2 | frontend-engineer | deps: T1 | paths: src/b.jsx | ac: AC-2 | check: npm test');
+  const rev5 = wf.computeContractRevision(cyclicBody);
+  const cyclicDir = writeWs({
+    'docs/task-contract.md': makeContract(cyclicBody, [
+      'Phase: PHASE_2', 'Mode: standard', `Contract revision: ${rev5}`, `Approval: approved (${rev5}, turn 2)`,
+      'Agents: pm-architect | pm-1 | 2026-12-15T10:00:00Z | 2026-12-15T10:01:00Z | COMPLETED | native',
+    ].join('\n')),
+  });
+  assert.strictEqual(wf.computeResumeAction(cyclicDir).action, 'BLOCKED_DEPENDENCY_ERROR');
+
+  const unknownDepBody = makeBody('GET /x -> 200', 'Task graph:\n- T1 | backend-engineer | deps: T99 | paths: src/a.js | ac: AC-1 | check: npm test');
+  const rev6 = wf.computeContractRevision(unknownDepBody);
+  const unknownDepDir = writeWs({
+    'docs/task-contract.md': makeContract(unknownDepBody, [
+      'Phase: PHASE_2', 'Mode: standard', `Contract revision: ${rev6}`, `Approval: approved (${rev6}, turn 2)`,
+      'Agents: pm-architect | pm-1 | 2026-12-15T10:00:00Z | 2026-12-15T10:01:00Z | COMPLETED | native',
+    ].join('\n')),
+  });
+  assert.strictEqual(wf.computeResumeAction(unknownDepDir).action, 'BLOCKED_DEPENDENCY_ERROR');
+});
