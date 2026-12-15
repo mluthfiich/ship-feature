@@ -124,9 +124,11 @@ function isPurelyNotApplicable(body) {
   return false;
 }
 
+const VALID_MODES = new Set(['lean', 'standard', 'full']);
+
 function filterTaskGraphForRole(sectionBody, role) {
   const owner = role === 'backend' ? 'backend-engineer' : (role === 'frontend' ? 'frontend-engineer' : null);
-  if (!owner) return sectionBody;
+  if (!owner) return { ok: true, text: sectionBody, unknownDependencies: [] };
   const lines = lf(sectionBody || '').split('\n');
   const taskRows = [];
   for (const line of lines) {
@@ -135,23 +137,65 @@ function filterTaskGraphForRole(sectionBody, role) {
       const clean = trimmed.replace(/^[-*]\s+/, '').replace(/^`+|`+$/g, '').trim();
       const parts = clean.split('|').map((s) => s.trim());
       if (parts.length >= 3) {
-        const id = parts[0].toUpperCase();
+        const id = parts[0].replace(/^`|`$/g, '').trim().toUpperCase();
         const rowOwner = parts[1].replace(/^`|`$/g, '').replace(/^ship-feature:/i, '').trim();
         const depSeg = parts.slice(2).find((p) => /^deps?\s*:/i.test(p)) || '';
-        const deps = depSeg.replace(/^deps?\s*:/i, '').split(/[;,]/).map((s) => s.trim().toUpperCase()).filter((s) => s && s !== 'NONE');
+        const deps = depSeg
+          .replace(/^deps?\s*:/i, '')
+          .split(/[;,]/)
+          .map((s) => s.replace(/^`|`$/g, '').trim().toUpperCase())
+          .filter((s) => s && s !== 'NONE' && s !== 'N/A' && s !== '-');
         taskRows.push({ line, id, owner: rowOwner, deps });
       }
     }
   }
-  if (taskRows.length <= 1) return sectionBody;
+  if (taskRows.length === 0) return { ok: true, text: sectionBody, unknownDependencies: [] };
+
+  const byId = new Map(taskRows.map((row) => [row.id, row]));
   const keepIds = new Set();
+  const queue = [];
   for (const row of taskRows) {
     if (row.owner === owner) {
       keepIds.add(row.id);
-      for (const d of row.deps) keepIds.add(d);
+      queue.push(row.id);
     }
   }
-  if (keepIds.size === 0 || keepIds.size === taskRows.length) return sectionBody;
+
+  // Compute full transitive dependency closure with cycle guard and detect unknown dependencies.
+  const unknownDependencies = [];
+  const seenUnknown = new Set();
+  const visited = new Set(queue);
+  while (queue.length > 0) {
+    const curId = queue.shift();
+    const cur = byId.get(curId);
+    if (!cur) continue;
+    for (const depId of cur.deps) {
+      if (!byId.has(depId)) {
+        const key = `${curId}->${depId}`;
+        if (!seenUnknown.has(key)) {
+          seenUnknown.add(key);
+          unknownDependencies.push({ taskId: curId, dependencyId: depId });
+        }
+        continue;
+      }
+      keepIds.add(depId);
+      if (!visited.has(depId)) {
+        visited.add(depId);
+        queue.push(depId);
+      }
+    }
+  }
+
+  if (unknownDependencies.length > 0) {
+    const desc = unknownDependencies.map((u) => `${u.taskId}->${u.dependencyId}`).join(', ');
+    return {
+      ok: false,
+      error: `Section 12 Task graph references unknown dependency: ${desc}`,
+      unknownDependencies,
+    };
+  }
+
+  if (keepIds.size === taskRows.length) return { ok: true, text: sectionBody, unknownDependencies: [] };
   const keptLines = [];
   let omitted = 0;
   for (const line of lines) {
@@ -161,7 +205,7 @@ function filterTaskGraphForRole(sectionBody, role) {
     else omitted += 1;
   }
   if (omitted > 0) keptLines.push(`- (${omitted} unrelated task(s) omitted; see contract section 12)`);
-  return keptLines.join('\n').trim();
+  return { ok: true, text: keptLines.join('\n').trim(), unknownDependencies: [] };
 }
 
 function extractAgentProfile({ agent, rolesFile = path.join(__dirname, '..', 'references', 'agent-roles.md') }) {
@@ -206,13 +250,40 @@ function extractAgentProfile({ agent, rolesFile = path.join(__dirname, '..', 're
   };
 }
 
+// Compact trailing whitespace and excessive blank lines outside fenced code blocks,
+// preserving exact formatting inside ``` or ~~~ code fences.
 function compactWhitespace(text) {
-  return lf(text || '')
-    .split('\n')
-    .map((line) => line.replace(/[ \t]+$/g, ''))
-    .join('\n')
-    .replace(/\n{3,}/g, '\n\n')
-    .trim();
+  const lines = lf(text || '').split('\n');
+  const out = [];
+  let fence = null;
+  let blankRun = 0;
+  for (const line of lines) {
+    const trimmedStart = line.trimStart();
+    if (!fence) {
+      const open = /^(`{3,}|~{3,})/.exec(trimmedStart);
+      if (open) {
+        fence = { ch: open[1][0], len: open[1].length };
+        blankRun = 0;
+        out.push(line.replace(/[ \t]+$/g, ''));
+        continue;
+      }
+      const cleaned = line.replace(/[ \t]+$/g, '');
+      if (cleaned === '') {
+        blankRun += 1;
+        if (blankRun <= 1) out.push('');
+      } else {
+        blankRun = 0;
+        out.push(cleaned);
+      }
+    } else {
+      out.push(line);
+      const closeRe = new RegExp(`^\\s*${fence.ch}{${fence.len},}\\s*$`);
+      if (closeRe.test(line)) fence = null;
+    }
+  }
+  while (out.length > 0 && out[0] === '') out.shift();
+  while (out.length > 0 && out[out.length - 1] === '') out.pop();
+  return out.join('\n');
 }
 
 function buildContextPack({
@@ -224,11 +295,17 @@ function buildContextPack({
   refs = [],
   focus = [],
   mode = '',
-  compact = false,
+  compact = undefined,
   maxBytes = 0,
 }) {
   if (!ROLES.includes(role)) {
     return { ok: false, error: `Unknown role "${role || ''}". Use ${ROLES.join(', ')}.` };
+  }
+  if (mode !== '' && mode !== undefined && mode !== null) {
+    const normArgMode = String(mode).trim().toLowerCase();
+    if (!VALID_MODES.has(normArgMode)) {
+      return { ok: false, error: `Invalid mode "${mode}". Use lean, standard, or full.` };
+    }
   }
   const sections = splitContract(contractText);
   if (sections.size < 15) {
@@ -272,8 +349,12 @@ function buildContextPack({
     ? refs.map((entry) => `- ${entry}`).join('\n')
     : '- (none)');
   output.push('');
-  const effectiveMode = String(mode || state.Mode || '').trim().toLowerCase();
-  const useCompact = Boolean(compact) || (Boolean(mode) && effectiveMode === 'lean');
+  const rawContractMode = state.Mode ? state.Mode.split(/[\s|]+/)[0].trim().toLowerCase() : '';
+  if (!mode && rawContractMode && !VALID_MODES.has(rawContractMode)) {
+    return { ok: false, error: `Invalid contract Mode "${state.Mode}". Use lean, standard, or full.` };
+  }
+  const effectiveMode = String(mode || rawContractMode || 'standard').trim().toLowerCase();
+  const useCompact = compact === true ? true : (compact === false ? false : effectiveMode === 'lean');
   const elidedSections = [];
   const rawOutput = [];
   output.push('## Contract context');
@@ -291,7 +372,9 @@ function buildContextPack({
         output.push(compactWhitespace(fullBody));
       }
     } else if (useCompact && number === 12 && (role === 'backend' || role === 'frontend')) {
-      output.push(compactWhitespace(filterTaskGraphForRole(fullBody, role)));
+      const filtered = filterTaskGraphForRole(fullBody, role);
+      if (!filtered.ok) return { ok: false, error: filtered.error };
+      output.push(compactWhitespace(filtered.text));
     } else {
       output.push(useCompact ? compactWhitespace(fullBody) : fullBody);
     }
@@ -344,7 +427,7 @@ function parseArgs(argv) {
     refs: [],
     focus: [],
     mode: '',
-    compact: false,
+    compact: undefined,
     maxBytes: 0,
     json: false,
   };
@@ -361,6 +444,7 @@ function parseArgs(argv) {
     else if (token === '--ac' && value) { options.focus.push(value); index += 1; }
     else if (token === '--mode' && value) { options.mode = value; index += 1; }
     else if (token === '--compact') { options.compact = true; }
+    else if (token === '--no-compact') { options.compact = false; }
     else if (token === '--max-bytes' && value) { options.maxBytes = Number(value); index += 1; }
     else if (token === '--json') { options.json = true; }
     else if (token === '-h' || token === '--help') { options.help = true; }

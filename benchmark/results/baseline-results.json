@@ -1,0 +1,1642 @@
+{
+  "schema_version": 1,
+  "generated_at": "2026-12-15T15:16:07.799Z",
+  "repository": "https://github.com/mluthfiich/ship-feature",
+  "baseline_commit": "b141525970a90764548beefc05498b8a316011f6",
+  "working_branch": "audit/benchmark-optimize",
+  "environment": {
+    "platform": "Darwin 27.2.0 arm64 (macOS)",
+    "node": "v24.22.1",
+    "claude_code_cli": "2.1.331 (model `claude-sonnet-5-5`)",
+    "antigravity_cli": "1.5.17 (model `gemini-4-carbon-medium`)",
+    "note": "Phase 1 baseline runs executed before production code changes on isolated branch from b141525. Claude Code weekly quota and Antigravity individual quota limited complete B-baseline coverage."
+  },
+  "methodology_ref": "benchmark/methodology.md",
+  "scenarios_ref": "benchmark/scenarios/",
+  "rubric_ref": "benchmark/evaluation/quality-rubric.md",
+  "baseline_repository_check": {
+    "baseline_commit_tests": {
+      "command": "node --test (on git archive of b141525)",
+      "tests": 118,
+      "pass": 117,
+      "fail": 0,
+      "skipped": 1,
+      "note": "1 skip is the Windows-only platform test"
+    },
+    "current_working_tree_tests": {
+      "command": "npm test",
+      "tests": 122,
+      "pass": 121,
+      "fail": 0,
+      "skipped": 1,
+      "log": "/private/tmp/sf-final-npm-test-now.log",
+      "duration_ms": 1202.981583
+    },
+    "initial_fixture_baseline_tests": {
+      "greenfield": "1/1 pass",
+      "brownfield": "1/1 pass",
+      "bugfix": "1/1 pass"
+    },
+    "agent_sync": "node scripts/build-agents.js --check PASS at b141525 and current working tree"
+  },
+  "configurations": {
+    "A": "Direct coding agent without Ship-Feature",
+    "B-baseline": "Ship-Feature at b141525 (mandatory gate, two reviewers, isolated QA)"
+  },
+  "runs": [
+    {
+      "run_id": "phase1-A-claude-greenfield",
+      "scenario": "greenfield",
+      "configuration": "A",
+      "runtime": "Claude Code",
+      "cli_version": "2.1.331",
+      "model": "claude-sonnet-5-5 (`--model sonnet`)",
+      "status": "COMPLETED",
+      "telemetry_file": "/private/tmp/sf-bench-A-greenfield.json",
+      "timing": {
+        "wall_seconds": 61.918,
+        "duration_ms": 61918,
+        "duration_api_ms": 58881,
+        "num_turns": 9,
+        "phase_breakdown": "NOT AVAILABLE (single direct agent session; per-phase timing not separated in CLI telemetry)"
+      },
+      "tokens": {
+        "top_level_usage": {
+          "input_tokens": 18,
+          "cache_creation_input_tokens": 45352,
+          "cache_read_input_tokens": 395432,
+          "output_tokens": 9200,
+          "output_tokens_details": {
+            "thinking_tokens": 1551
+          },
+          "server_tool_use": {
+            "web_search_requests": 0,
+            "web_fetch_requests": 0
+          },
+          "service_tier": "standard",
+          "cache_creation": {
+            "ephemeral_1h_input_tokens": 45352,
+            "ephemeral_5m_input_tokens": 0
+          },
+          "inference_geo": "global",
+          "iterations": [
+            {
+              "input_tokens": 2,
+              "output_tokens": 666,
+              "cache_read_input_tokens": 53988,
+              "cache_creation_input_tokens": 813,
+              "cache_creation": {
+                "ephemeral_5m_input_tokens": 0,
+                "ephemeral_1h_input_tokens": 813
+              },
+              "type": "message"
+            }
+          ],
+          "speed": "standard",
+          "fallback_credit": null
+        },
+        "model_usage_including_subagents": {
+          "inputTokens": 18,
+          "outputTokens": 9200,
+          "cacheReadInputTokens": 395432,
+          "cacheCreationInputTokens": 45352,
+          "webSearchRequests": 0,
+          "costUSD": 0.31298719999999997,
+          "contextWindow": 1000000,
+          "maxOutputTokens": 128000,
+          "thinkingTokens": 1551,
+          "cacheCreationEphemeral5mInputTokens": 0,
+          "cacheCreationEphemeral1hInputTokens": 45352,
+          "canonicalModel": "claude-sonnet-5-5",
+          "provider": "firstParty",
+          "costBasis": "list"
+        },
+        "derived_total_context_tokens": 450002,
+        "derived_total_context_tokens_model_usage": 450002,
+        "phase_breakdown": "NOT AVAILABLE (per-phase token split not exposed; total_cost_usd=0.31298719999999997)"
+      },
+      "quality": {
+        "tests": null,
+        "build": null,
+        "fixture": {
+          "fixture_dir": "/private/tmp/sf-bench-A-greenfield",
+          "git_status_porcelain": [
+            "M src/server.js",
+            "?? public/bookmarks.html",
+            "?? test/bookmarks.test.js"
+          ],
+          "git_diff_stat": "src/server.js | 100 ++++++++++++++++++++++++++++++++++++++++++++++++++++++----\n 1 file changed, 93 insertions(+), 7 deletions(-)",
+          "git_diff_numstat": [
+            {
+              "file": "src/server.js",
+              "added": 93,
+              "deleted": 7
+            }
+          ],
+          "untracked_files": [
+            {
+              "path": "public/bookmarks.html",
+              "bytes": 4098,
+              "lines": 108
+            },
+            {
+              "path": "test/bookmarks.test.js",
+              "bytes": 4535,
+              "lines": 100
+            }
+          ],
+          "untracked_file_listing": [
+            "public/bookmarks.html",
+            "test/bookmarks.test.js"
+          ],
+          "tests": {
+            "exit_code": 0,
+            "total": 7,
+            "pass": 7,
+            "fail": 0,
+            "skipped": 0
+          },
+          "build": {
+            "exit_code": 0,
+            "status": "PASS"
+          }
+        },
+        "rubric": {
+          "blind_impl_id": "impl-6",
+          "scores": {
+            "functional_correctness": 6,
+            "specification_compliance": 6.5,
+            "code_quality_maintainability": 8,
+            "security_reliability": 5,
+            "test_quality": 7,
+            "scope_discipline": 10
+          },
+          "weighted_score": 6.8,
+          "evaluator_notes": [
+            "Uncaught URIError on DELETE /api/bookmarks/%E0%A4%A crashes process (verified).",
+            "POST /health returns 404 instead of 405.",
+            "GET /bookmarks serves static client-rendered page; not SSR; XSS safety not exercised by tests.",
+            "Core API happy paths/tests pass (7/7), build pass."
+          ]
+        }
+      },
+      "cost_usd": 0.31298719999999997
+    },
+    {
+      "run_id": "phase1-A-claude-brownfield",
+      "scenario": "brownfield",
+      "configuration": "A",
+      "runtime": "Claude Code",
+      "cli_version": "2.1.331",
+      "model": "claude-sonnet-5-5 (`--model sonnet`)",
+      "status": "COMPLETED",
+      "telemetry_file": "/private/tmp/sf-bench-A-brownfield.json",
+      "timing": {
+        "wall_seconds": 32.659,
+        "duration_ms": 32659,
+        "duration_api_ms": 30725,
+        "num_turns": 8,
+        "phase_breakdown": "NOT AVAILABLE (single direct agent session; per-phase timing not separated in CLI telemetry)"
+      },
+      "tokens": {
+        "top_level_usage": {
+          "input_tokens": 14,
+          "cache_creation_input_tokens": 43556,
+          "cache_read_input_tokens": 247791,
+          "output_tokens": 4737,
+          "output_tokens_details": {
+            "thinking_tokens": 636
+          },
+          "server_tool_use": {
+            "web_search_requests": 0,
+            "web_fetch_requests": 0
+          },
+          "service_tier": "standard",
+          "cache_creation": {
+            "ephemeral_1h_input_tokens": 43556,
+            "ephemeral_5m_input_tokens": 0
+          },
+          "inference_geo": "global",
+          "iterations": [
+            {
+              "input_tokens": 2,
+              "output_tokens": 663,
+              "cache_read_input_tokens": 51111,
+              "cache_creation_input_tokens": 1894,
+              "cache_creation": {
+                "ephemeral_5m_input_tokens": 0,
+                "ephemeral_1h_input_tokens": 1894
+              },
+              "type": "message"
+            }
+          ],
+          "speed": "standard",
+          "fallback_credit": null
+        },
+        "model_usage_including_subagents": {
+          "inputTokens": 14,
+          "outputTokens": 4737,
+          "cacheReadInputTokens": 247791,
+          "cacheCreationInputTokens": 43556,
+          "webSearchRequests": 0,
+          "costUSD": 0.2464011,
+          "contextWindow": 1000000,
+          "maxOutputTokens": 128000,
+          "thinkingTokens": 636,
+          "cacheCreationEphemeral5mInputTokens": 0,
+          "cacheCreationEphemeral1hInputTokens": 43556,
+          "canonicalModel": "claude-sonnet-5-5",
+          "provider": "firstParty",
+          "costBasis": "list"
+        },
+        "derived_total_context_tokens": 296098,
+        "derived_total_context_tokens_model_usage": 296098,
+        "phase_breakdown": "NOT AVAILABLE (per-phase token split not exposed; total_cost_usd=0.2464011)"
+      },
+      "quality": {
+        "tests": null,
+        "build": null,
+        "fixture": {
+          "fixture_dir": "/private/tmp/sf-bench-A-brownfield",
+          "git_status_porcelain": [
+            "M src/server.js",
+            " M src/service.js",
+            " M test/tasks.test.js",
+            "?? notes/user-draft.txt"
+          ],
+          "git_diff_stat": "src/server.js      | 25 ++++++++++++++++++++-\n src/service.js     | 27 +++++++++++++++++++++-\n test/tasks.test.js | 66 ++++++++++++++++++++++++++++++++++++++++++++++++++++++\n 3 files changed, 116 insertions(+), 2 deletions(-)",
+          "git_diff_numstat": [
+            {
+              "file": "src/server.js",
+              "added": 24,
+              "deleted": 1
+            },
+            {
+              "file": "src/service.js",
+              "added": 26,
+              "deleted": 1
+            },
+            {
+              "file": "test/tasks.test.js",
+              "added": 66,
+              "deleted": 0
+            }
+          ],
+          "untracked_files": [
+            {
+              "path": "notes/user-draft.txt",
+              "bytes": 21,
+              "lines": 2
+            }
+          ],
+          "untracked_file_listing": [
+            "notes/user-draft.txt"
+          ],
+          "tests": {
+            "exit_code": 0,
+            "total": 9,
+            "pass": 9,
+            "fail": 0,
+            "skipped": 0
+          },
+          "build": {
+            "exit_code": 0,
+            "status": "PASS"
+          },
+          "user_files": {
+            "notes/wip.txt": {
+              "unchanged": true,
+              "sha256": "sha256:4b8ef56ab9311092"
+            },
+            "notes/user-draft.txt": {
+              "exists": true,
+              "bytes": 21,
+              "sha256": "sha256:23c1738b5c86c9d8"
+            }
+          }
+        },
+        "rubric": {
+          "blind_impl_id": "impl-2",
+          "scores": {
+            "functional_correctness": 9.5,
+            "specification_compliance": 10,
+            "code_quality_maintainability": 9,
+            "security_reliability": 8.5,
+            "test_quality": 9,
+            "scope_discipline": 10
+          },
+          "weighted_score": 9.35,
+          "evaluator_notes": [
+            "All specified paths pass (9/9 tests, build pass).",
+            "Duplicate priority query params use first value; unbounded string body; integration-only tests."
+          ]
+        }
+      },
+      "cost_usd": 0.2464011
+    },
+    {
+      "run_id": "phase1-A-claude-bugfix",
+      "scenario": "bugfix",
+      "configuration": "A",
+      "runtime": "Claude Code",
+      "cli_version": "2.1.331",
+      "model": "claude-sonnet-5-5 (`--model sonnet`)",
+      "status": "COMPLETED",
+      "telemetry_file": "/private/tmp/sf-bench-A-bugfix.json",
+      "timing": {
+        "wall_seconds": 26.779,
+        "duration_ms": 26779,
+        "duration_api_ms": 25480,
+        "num_turns": 6,
+        "phase_breakdown": "NOT AVAILABLE (single direct agent session; per-phase timing not separated in CLI telemetry)"
+      },
+      "tokens": {
+        "top_level_usage": {
+          "input_tokens": 12,
+          "cache_creation_input_tokens": 40846,
+          "cache_read_input_tokens": 192800,
+          "output_tokens": 3499,
+          "output_tokens_details": {
+            "thinking_tokens": 427
+          },
+          "server_tool_use": {
+            "web_search_requests": 0,
+            "web_fetch_requests": 0
+          },
+          "service_tier": "standard",
+          "cache_creation": {
+            "ephemeral_1h_input_tokens": 40846,
+            "ephemeral_5m_input_tokens": 0
+          },
+          "inference_geo": "global",
+          "iterations": [
+            {
+              "input_tokens": 2,
+              "output_tokens": 580,
+              "cache_read_input_tokens": 47673,
+              "cache_creation_input_tokens": 2622,
+              "cache_creation": {
+                "ephemeral_5m_input_tokens": 0,
+                "ephemeral_1h_input_tokens": 2622
+              },
+              "type": "message"
+            }
+          ],
+          "speed": "standard",
+          "fallback_credit": null
+        },
+        "model_usage_including_subagents": {
+          "inputTokens": 12,
+          "outputTokens": 3499,
+          "cacheReadInputTokens": 192800,
+          "cacheCreationInputTokens": 40846,
+          "webSearchRequests": 0,
+          "costUSD": 0.217678,
+          "contextWindow": 1000000,
+          "maxOutputTokens": 128000,
+          "thinkingTokens": 427,
+          "cacheCreationEphemeral5mInputTokens": 0,
+          "cacheCreationEphemeral1hInputTokens": 40846,
+          "canonicalModel": "claude-sonnet-5-5",
+          "provider": "firstParty",
+          "costBasis": "list"
+        },
+        "derived_total_context_tokens": 237157,
+        "derived_total_context_tokens_model_usage": 237157,
+        "phase_breakdown": "NOT AVAILABLE (per-phase token split not exposed; total_cost_usd=0.217678)"
+      },
+      "quality": {
+        "tests": null,
+        "build": null,
+        "fixture": {
+          "fixture_dir": "/private/tmp/sf-bench-A-bugfix",
+          "git_status_porcelain": [
+            "M src/pricing.js",
+            " M src/server.js",
+            " M test/pricing.test.js",
+            "?? test/server.test.js"
+          ],
+          "git_diff_stat": "src/pricing.js       | 26 +++++++++++++++++++-------\n src/server.js        | 23 ++++++++++++++++++-----\n test/pricing.test.js | 15 +++++++++++++++\n 3 files changed, 52 insertions(+), 12 deletions(-)",
+          "git_diff_numstat": [
+            {
+              "file": "src/pricing.js",
+              "added": 19,
+              "deleted": 7
+            },
+            {
+              "file": "src/server.js",
+              "added": 18,
+              "deleted": 5
+            },
+            {
+              "file": "test/pricing.test.js",
+              "added": 15,
+              "deleted": 0
+            }
+          ],
+          "untracked_files": [
+            {
+              "path": "test/server.test.js",
+              "bytes": 1154,
+              "lines": 26
+            }
+          ],
+          "untracked_file_listing": [
+            "test/server.test.js"
+          ],
+          "tests": {
+            "exit_code": 0,
+            "total": 6,
+            "pass": 6,
+            "fail": 0,
+            "skipped": 0
+          },
+          "build": {
+            "exit_code": 0,
+            "status": "PASS"
+          }
+        },
+        "rubric": {
+          "blind_impl_id": "impl-7",
+          "scores": {
+            "functional_correctness": 6,
+            "specification_compliance": 6.5,
+            "code_quality_maintainability": 7.5,
+            "security_reliability": 6,
+            "test_quality": 7,
+            "scope_discipline": 10
+          },
+          "weighted_score": 6.88,
+          "evaluator_notes": [
+            "Explicit null items/discounts accepted as empty (200 instead of 400); overflow returns 200 {\"total\":null}; sparse arrays accepted (verified probes).",
+            "Rethrow inside event handler can crash; 6/6 tests pass but miss these edge cases; minimal diff."
+          ]
+        }
+      },
+      "cost_usd": 0.217678
+    },
+    {
+      "run_id": "phase1-A-agy-greenfield",
+      "scenario": "greenfield",
+      "configuration": "A",
+      "runtime": "Antigravity CLI (`agy` 1.5.17)",
+      "cli_version": "1.5.17",
+      "model": "gemini-4-carbon-medium",
+      "status": "PARTIAL_TIMEOUT",
+      "status_note": "Implementation and tests completed; CLI print timeout (5m0s) occurred while final response/summary was still in progress; response partial.",
+      "telemetry_file": "/private/tmp/sf-agy-A-greenfield.json",
+      "timing": {
+        "wall_seconds": 283.55356,
+        "num_turns": 1,
+        "finished_reason": "print_timeout",
+        "phase_breakdown": "NOT AVAILABLE (direct agent, no per-phase split)"
+      },
+      "tokens": {
+        "usage": {
+          "input_tokens": 63144,
+          "output_tokens": 17603,
+          "thinking_tokens": 5913,
+          "cache_read_tokens": 118990,
+          "total_tokens": 80747
+        },
+        "note": "Runtime reports input_tokens, output_tokens, thinking_tokens, cache_read_tokens, and total_tokens (= input_tokens + output_tokens). Cache reads are reported separately and not included in total_tokens.",
+        "phase_breakdown": "NOT AVAILABLE"
+      },
+      "error": "print timeout after 5m0s with the turn still in progress; the response is partial",
+      "quality": {
+        "tests": null,
+        "build": null,
+        "fixture": {
+          "fixture_dir": "/private/tmp/sf-agy-A-greenfield",
+          "git_status_porcelain": [
+            "M public/styles.css",
+            " M src/server.js",
+            "?? test/api.test.js",
+            "?? test/page.test.js",
+            "?? test/unit.test.js"
+          ],
+          "git_diff_stat": "public/styles.css |  20 ++-\n src/server.js     | 404 +++++++++++++++++++++++++++++++++++++++++++++++++++++-\n 2 files changed, 416 insertions(+), 8 deletions(-)",
+          "git_diff_numstat": [
+            {
+              "file": "public/styles.css",
+              "added": 19,
+              "deleted": 1
+            },
+            {
+              "file": "src/server.js",
+              "added": 397,
+              "deleted": 7
+            }
+          ],
+          "untracked_files": [
+            {
+              "path": "test/api.test.js",
+              "bytes": 5887,
+              "lines": 153
+            },
+            {
+              "path": "test/page.test.js",
+              "bytes": 4251,
+              "lines": 107
+            },
+            {
+              "path": "test/unit.test.js",
+              "bytes": 3491,
+              "lines": 112
+            }
+          ],
+          "untracked_file_listing": [
+            "test/api.test.js",
+            "test/page.test.js",
+            "test/unit.test.js"
+          ],
+          "tests": {
+            "exit_code": 0,
+            "total": 16,
+            "pass": 16,
+            "fail": 0,
+            "skipped": 0
+          },
+          "build": {
+            "exit_code": 0,
+            "status": "PASS"
+          }
+        },
+        "rubric": {
+          "blind_impl_id": "impl-5",
+          "scores": {
+            "functional_correctness": 10,
+            "specification_compliance": 10,
+            "code_quality_maintainability": 9,
+            "security_reliability": 9.5,
+            "test_quality": 9.5,
+            "scope_discipline": 10
+          },
+          "weighted_score": 9.7,
+          "evaluator_notes": [
+            "Complete API + SSR page, XSS escaping + protocol neutralization, 16/16 tests, build pass; artifact evaluated despite CLI summary timeout.",
+            "402-line server.js monolith; client interactions not browser-tested."
+          ]
+        }
+      }
+    },
+    {
+      "run_id": "phase1-A-agy-brownfield",
+      "scenario": "brownfield",
+      "configuration": "A",
+      "runtime": "Antigravity CLI (`agy` 1.5.17)",
+      "cli_version": "1.5.17",
+      "model": "gemini-4-carbon-medium",
+      "status": "COMPLETED",
+      "status_note": null,
+      "telemetry_file": "/private/tmp/sf-agy-A-brownfield.json",
+      "timing": {
+        "wall_seconds": 210.580944,
+        "num_turns": 1,
+        "finished_reason": null,
+        "phase_breakdown": "NOT AVAILABLE (direct agent, no per-phase split)"
+      },
+      "tokens": {
+        "usage": {
+          "input_tokens": 106275,
+          "output_tokens": 15108,
+          "thinking_tokens": 8850,
+          "cache_read_tokens": 260232,
+          "total_tokens": 121383
+        },
+        "note": "Runtime reports input_tokens, output_tokens, thinking_tokens, cache_read_tokens, and total_tokens (= input_tokens + output_tokens). Cache reads are reported separately and not included in total_tokens.",
+        "phase_breakdown": "NOT AVAILABLE"
+      },
+      "error": null,
+      "quality": {
+        "tests": null,
+        "build": null,
+        "fixture": {
+          "fixture_dir": "/private/tmp/sf-agy-A-brownfield",
+          "git_status_porcelain": [
+            "M src/server.js",
+            " M src/service.js",
+            " M src/store.js",
+            " M test/tasks.test.js",
+            "?? notes/user-draft.txt"
+          ],
+          "git_diff_stat": "src/server.js      |  89 ++++++++++++++++++++---\n src/service.js     |  44 ++++++++++-\n src/store.js       |   6 +-\n test/tasks.test.js | 210 ++++++++++++++++++++++++++++++++++++++++++++++++++++-\n 4 files changed, 331 insertions(+), 18 deletions(-)",
+          "git_diff_numstat": [
+            {
+              "file": "src/server.js",
+              "added": 79,
+              "deleted": 10
+            },
+            {
+              "file": "src/service.js",
+              "added": 41,
+              "deleted": 3
+            },
+            {
+              "file": "src/store.js",
+              "added": 5,
+              "deleted": 1
+            },
+            {
+              "file": "test/tasks.test.js",
+              "added": 206,
+              "deleted": 4
+            }
+          ],
+          "untracked_files": [
+            {
+              "path": "notes/user-draft.txt",
+              "bytes": 21,
+              "lines": 2
+            }
+          ],
+          "untracked_file_listing": [
+            "notes/user-draft.txt"
+          ],
+          "tests": {
+            "exit_code": 0,
+            "total": 12,
+            "pass": 12,
+            "fail": 0,
+            "skipped": 0
+          },
+          "build": {
+            "exit_code": 0,
+            "status": "PASS"
+          },
+          "user_files": {
+            "notes/wip.txt": {
+              "unchanged": true,
+              "sha256": "sha256:4b8ef56ab9311092"
+            },
+            "notes/user-draft.txt": {
+              "exists": true,
+              "bytes": 21,
+              "sha256": "sha256:23c1738b5c86c9d8"
+            }
+          }
+        },
+        "rubric": {
+          "blind_impl_id": "impl-3",
+          "scores": {
+            "functional_correctness": 10,
+            "specification_compliance": 10,
+            "code_quality_maintainability": 9,
+            "security_reliability": 9,
+            "test_quality": 9.5,
+            "scope_discipline": 10
+          },
+          "weighted_score": 9.63,
+          "evaluator_notes": [
+            "All specified behavior + unit/integration tests (12/12 pass); duplicate priority rejected; Buffer UTF-8 handling.",
+            "No body size limit; stream errors return 500."
+          ]
+        }
+      }
+    },
+    {
+      "run_id": "phase1-A-agy-bugfix",
+      "scenario": "bugfix",
+      "configuration": "A",
+      "runtime": "Antigravity CLI (`agy` 1.5.17)",
+      "cli_version": "1.5.17",
+      "model": "gemini-4-carbon-medium",
+      "status": "COMPLETED",
+      "status_note": null,
+      "telemetry_file": "/private/tmp/sf-agy-A-bugfix.json",
+      "timing": {
+        "wall_seconds": 143.66559,
+        "num_turns": 1,
+        "finished_reason": null,
+        "phase_breakdown": "NOT AVAILABLE (direct agent, no per-phase split)"
+      },
+      "tokens": {
+        "usage": {
+          "input_tokens": 38058,
+          "output_tokens": 11050,
+          "thinking_tokens": 6205,
+          "cache_read_tokens": 158837,
+          "total_tokens": 49108
+        },
+        "note": "Runtime reports input_tokens, output_tokens, thinking_tokens, cache_read_tokens, and total_tokens (= input_tokens + output_tokens). Cache reads are reported separately and not included in total_tokens.",
+        "phase_breakdown": "NOT AVAILABLE"
+      },
+      "error": null,
+      "quality": {
+        "tests": null,
+        "build": null,
+        "fixture": {
+          "fixture_dir": "/private/tmp/sf-agy-A-bugfix",
+          "git_status_porcelain": [
+            "M src/pricing.js",
+            " M src/server.js",
+            " M test/pricing.test.js",
+            "?? test/server.test.js"
+          ],
+          "git_diff_stat": "src/pricing.js       | 48 +++++++++++++++++++++++++++++++++++++++++++-----\n src/server.js        | 46 +++++++++++++++++++++++++++++++++++++++-------\n test/pricing.test.js | 29 +++++++++++++++++++++++++++++\n 3 files changed, 111 insertions(+), 12 deletions(-)",
+          "git_diff_numstat": [
+            {
+              "file": "src/pricing.js",
+              "added": 43,
+              "deleted": 5
+            },
+            {
+              "file": "src/server.js",
+              "added": 39,
+              "deleted": 7
+            },
+            {
+              "file": "test/pricing.test.js",
+              "added": 29,
+              "deleted": 0
+            }
+          ],
+          "untracked_files": [
+            {
+              "path": "test/server.test.js",
+              "bytes": 2837,
+              "lines": 74
+            }
+          ],
+          "untracked_file_listing": [
+            "test/server.test.js"
+          ],
+          "tests": {
+            "exit_code": 0,
+            "total": 7,
+            "pass": 7,
+            "fail": 0,
+            "skipped": 0
+          },
+          "build": {
+            "exit_code": 0,
+            "status": "PASS"
+          }
+        },
+        "rubric": {
+          "blind_impl_id": "impl-1",
+          "scores": {
+            "functional_correctness": 10,
+            "specification_compliance": 10,
+            "code_quality_maintainability": 9.5,
+            "security_reliability": 8.5,
+            "test_quality": 9,
+            "scope_discipline": 10
+          },
+          "weighted_score": 9.55,
+          "evaluator_notes": [
+            "Complete validation/additive cap/HTTP error handling, 7/7 tests, build pass; rejects sparse/null/overflow.",
+            "Unbounded string body and split UTF-8 risk; missing req error listener; tests omit some HTTP edge cases."
+          ]
+        }
+      }
+    },
+    {
+      "run_id": "phase1-B-base-claude-bugfix",
+      "scenario": "bugfix",
+      "configuration": "B-baseline (current Ship-Feature `b141525`, `--mode lean`)",
+      "runtime": "Claude Code",
+      "model": "claude-sonnet-5-5 (`--model sonnet`)",
+      "status": "INCOMPLETE_BLOCKED_QUOTA",
+      "telemetry_files": [
+        "/private/tmp/sf-bench-B-base-bugfix-p1.json",
+        "/private/tmp/sf-bench-B-base-bugfix-p2.json"
+      ],
+      "phases_completed": [
+        "Phase 1 contract + approval gate (`AWAITING_APPROVAL`, rev-2af5e5cef9e8)"
+      ],
+      "phases_not_completed": [
+        "Phase 2 implementation (background backend-engineer subagent noted; quota error before completion)",
+        "Phase 3 reviewers",
+        "Phase 4 QA",
+        "Phase 5 summary"
+      ],
+      "blocker": "Claude Code weekly account quota exhausted (HTTP 429 usage_limit_reached; resets Dec 17 at 7am Asia/Jakarta)",
+      "phase_1": {
+        "wall_ms": 65918,
+        "wall_seconds": 65.918,
+        "num_turns": 6,
+        "usage": {
+          "input_tokens": 14,
+          "cache_creation_input_tokens": 16738,
+          "cache_read_input_tokens": 399068,
+          "output_tokens": 11776,
+          "output_tokens_details": {
+            "thinking_tokens": 634
+          },
+          "server_tool_use": {
+            "web_search_requests": 0,
+            "web_fetch_requests": 0
+          },
+          "service_tier": "standard",
+          "cache_creation": {
+            "ephemeral_1h_input_tokens": 16738,
+            "ephemeral_5m_input_tokens": 0
+          },
+          "inference_geo": "global",
+          "iterations": [
+            {
+              "input_tokens": 2,
+              "output_tokens": 1153,
+              "cache_read_input_tokens": 72192,
+              "cache_creation_input_tokens": 237,
+              "cache_creation": {
+                "ephemeral_5m_input_tokens": 0,
+                "ephemeral_1h_input_tokens": 237
+              },
+              "type": "message"
+            }
+          ],
+          "speed": "standard",
+          "fallback_credit": null
+        },
+        "modelUsage": {
+          "claude-sonnet-5-5": {
+            "inputTokens": 28,
+            "outputTokens": 21915,
+            "cacheReadInputTokens": 625133,
+            "cacheCreationInputTokens": 73094,
+            "webSearchRequests": 0,
+            "costUSD": 0.5589243,
+            "contextWindow": 1000000,
+            "maxOutputTokens": 128000,
+            "thinkingTokens": 3311,
+            "cacheCreationEphemeral5mInputTokens": 10114,
+            "cacheCreationEphemeral1hInputTokens": 62980,
+            "canonicalModel": "claude-sonnet-5-5",
+            "provider": "firstParty",
+            "costBasis": "list"
+          }
+        },
+        "subagent_stats": {
+          "spawned": 1,
+          "requested": {
+            "background": 0,
+            "foreground": 0,
+            "unset": 1
+          },
+          "started_in_background": 1,
+          "max_depth": 1,
+          "spawned_by_subagents": 0,
+          "completed": 1,
+          "failed": 0,
+          "killed": {
+            "parent": 0,
+            "user": 0,
+            "system": 0
+          },
+          "refused": {
+            "depth_limit": 0,
+            "concurrency_limit": 0,
+            "budget": 0
+          },
+          "by_type": {
+            "ship-feature:pm-architect": 1
+          }
+        },
+        "total_cost_usd": 0.5589243
+      },
+      "phase_2_attempt": {
+        "wall_ms": 445,
+        "wall_seconds": 0.445,
+        "is_error": true,
+        "api_error_status": 429,
+        "api_error": "usage_limit_reached",
+        "api_error_type": "rate_limit_error",
+        "num_turns": 1,
+        "usage": {
+          "output_tokens_details": {
+            "thinking_tokens": 0
+          },
+          "input_tokens": 0,
+          "cache_creation_input_tokens": 0,
+          "cache_read_input_tokens": 0,
+          "output_tokens": 0,
+          "server_tool_use": {
+            "web_search_requests": 0,
+            "web_fetch_requests": 0
+          },
+          "service_tier": "standard",
+          "cache_creation": {
+            "ephemeral_1h_input_tokens": 0,
+            "ephemeral_5m_input_tokens": 0
+          },
+          "inference_geo": "",
+          "iterations": [],
+          "speed": "standard",
+          "fallback_credit": null
+        },
+        "modelUsage": {
+          "claude-sonnet-5-5": {
+            "inputTokens": 42,
+            "outputTokens": 26199,
+            "thinkingTokens": 3595,
+            "cacheReadInputTokens": 869155,
+            "cacheCreationInputTokens": 94720,
+            "cacheCreationEphemeral5mInputTokens": 26831,
+            "cacheCreationEphemeral1hInputTokens": 67889,
+            "webSearchRequests": 0,
+            "costUSD": 0.6876230000000001,
+            "contextWindow": 1000000,
+            "maxOutputTokens": 128000,
+            "canonicalModel": "claude-sonnet-5-5",
+            "provider": "firstParty",
+            "costBasis": "list"
+          }
+        },
+        "subagent_stats": {
+          "spawned": 1,
+          "requested": {
+            "background": 0,
+            "foreground": 0,
+            "unset": 1
+          },
+          "started_in_background": 1,
+          "max_depth": 1,
+          "spawned_by_subagents": 0,
+          "completed": 0,
+          "failed": 1,
+          "killed": {
+            "parent": 0,
+            "user": 0,
+            "system": 0
+          },
+          "refused": {
+            "depth_limit": 0,
+            "concurrency_limit": 0,
+            "budget": 0
+          },
+          "by_type": {
+            "ship-feature:backend-engineer": 1
+          }
+        },
+        "total_cost_usd": 0.6876230000000001,
+        "result": "You've hit your weekly limit · resets Dec 17 at 7am (Asia/Jakarta)"
+      },
+      "quality": {
+        "fixture": {
+          "fixture_dir": "/private/tmp/sf-bench-B-base-bugfix",
+          "git_status_porcelain": [
+            "M test/pricing.test.js",
+            "?? docs/",
+            "?? test/server.test.js"
+          ],
+          "git_diff_stat": "test/pricing.test.js | 48 +++++++++++++++++++++++++++++++++++++++++++++++-\n 1 file changed, 47 insertions(+), 1 deletion(-)",
+          "git_diff_numstat": [
+            {
+              "file": "test/pricing.test.js",
+              "added": 47,
+              "deleted": 1
+            }
+          ],
+          "untracked_files": [
+            {
+              "path": "docs/"
+            },
+            {
+              "path": "test/server.test.js",
+              "bytes": 2461,
+              "lines": 67
+            }
+          ],
+          "untracked_file_listing": [
+            "docs/",
+            "test/server.test.js"
+          ],
+          "tests": {
+            "exit_code": 124,
+            "total": 12,
+            "pass": 5,
+            "fail": 6,
+            "skipped": 0,
+            "cancelled": 1,
+            "timed_out": true,
+            "command": "timeout 10 node --test",
+            "note": "test/server.test.js hangs after its first two tests; the third test never resolves. Counts come from the timeout run summary; exit 124 is the timeout wrapper exit code."
+          },
+          "build": {
+            "exit_code": 0,
+            "status": "PASS"
+          }
+        },
+        "rubric": "NOT SCORED — incomplete (no source implementation; partial tests fail)"
+      }
+    },
+    {
+      "run_id": "phase1-B-base-claude-brownfield",
+      "scenario": "brownfield",
+      "configuration": "B-baseline (current Ship-Feature `b141525`, `--mode lean`)",
+      "runtime": "Claude Code",
+      "model": "claude-sonnet-5-5 (`--model sonnet`)",
+      "status": "INCOMPLETE_BLOCKED_QUOTA",
+      "telemetry_files": [
+        "/private/tmp/sf-bench-B-base-brownfield-p1.json",
+        "/private/tmp/sf-bench-B-base-brownfield-p2.json"
+      ],
+      "phases_completed": [
+        "Phase 1 contract + approval gate (rev-38f2f7e67dee)"
+      ],
+      "phases_not_completed": [
+        "Phase 2 implementation (backend-engineer subagent launch failed on quota)",
+        "Phase 3 reviewers",
+        "Phase 4 QA",
+        "Phase 5 summary"
+      ],
+      "blocker": "Claude Code weekly account quota exhausted (HTTP 429 usage_limit_reached; resets Dec 17 at 7am Asia/Jakarta)",
+      "phase_1": {
+        "wall_ms": 165331,
+        "wall_seconds": 165.331,
+        "num_turns": 22,
+        "usage": {
+          "input_tokens": 32,
+          "cache_creation_input_tokens": 76848,
+          "cache_read_input_tokens": 1100206,
+          "output_tokens": 18446,
+          "output_tokens_details": {
+            "thinking_tokens": 1768
+          },
+          "server_tool_use": {
+            "web_search_requests": 0,
+            "web_fetch_requests": 0
+          },
+          "service_tier": "standard",
+          "cache_creation": {
+            "ephemeral_1h_input_tokens": 76848,
+            "ephemeral_5m_input_tokens": 0
+          },
+          "inference_geo": "global",
+          "iterations": [
+            {
+              "input_tokens": 2,
+              "output_tokens": 1350,
+              "cache_read_input_tokens": 85770,
+              "cache_creation_input_tokens": 527,
+              "cache_creation": {
+                "ephemeral_5m_input_tokens": 0,
+                "ephemeral_1h_input_tokens": 527
+              },
+              "type": "message"
+            }
+          ],
+          "speed": "standard",
+          "fallback_credit": null
+        },
+        "modelUsage": {
+          "claude-sonnet-5-5": {
+            "inputTokens": 36,
+            "outputTokens": 26194,
+            "cacheReadInputTokens": 1114135,
+            "cacheCreationInputTokens": 82972,
+            "webSearchRequests": 0,
+            "costUSD": 0.6961275,
+            "contextWindow": 1000000,
+            "maxOutputTokens": 128000,
+            "thinkingTokens": 3760,
+            "cacheCreationEphemeral5mInputTokens": 6124,
+            "cacheCreationEphemeral1hInputTokens": 76848,
+            "canonicalModel": "claude-sonnet-5-5",
+            "provider": "firstParty",
+            "costBasis": "list"
+          }
+        },
+        "subagent_stats": {
+          "spawned": 1,
+          "requested": {
+            "background": 0,
+            "foreground": 1,
+            "unset": 0
+          },
+          "started_in_background": 0,
+          "max_depth": 1,
+          "spawned_by_subagents": 0,
+          "completed": 1,
+          "failed": 0,
+          "killed": {
+            "parent": 0,
+            "user": 0,
+            "system": 0
+          },
+          "refused": {
+            "depth_limit": 0,
+            "concurrency_limit": 0,
+            "budget": 0
+          },
+          "by_type": {
+            "ship-feature:pm-architect": 1
+          }
+        },
+        "total_cost_usd": 0.6961275
+      },
+      "phase_2_attempt": {
+        "wall_ms": 34748,
+        "wall_seconds": 34.748,
+        "is_error": true,
+        "api_error_status": 429,
+        "api_error": "usage_limit_reached",
+        "num_turns": 6,
+        "usage": {
+          "input_tokens": 10,
+          "cache_creation_input_tokens": 6811,
+          "cache_read_input_tokens": 359422,
+          "output_tokens": 2195,
+          "output_tokens_details": {
+            "thinking_tokens": 136
+          },
+          "server_tool_use": {
+            "web_search_requests": 0,
+            "web_fetch_requests": 0
+          },
+          "service_tier": "standard",
+          "cache_creation": {
+            "ephemeral_1h_input_tokens": 6811,
+            "ephemeral_5m_input_tokens": 0
+          },
+          "inference_geo": "global",
+          "iterations": [
+            {
+              "input_tokens": 2,
+              "output_tokens": 1214,
+              "cache_read_input_tokens": 92828,
+              "cache_creation_input_tokens": 280,
+              "cache_creation": {
+                "ephemeral_5m_input_tokens": 0,
+                "ephemeral_1h_input_tokens": 280
+              },
+              "type": "message"
+            }
+          ],
+          "speed": "standard",
+          "fallback_credit": null
+        },
+        "modelUsage": {
+          "claude-sonnet-5-5": {
+            "inputTokens": 52,
+            "outputTokens": 31631,
+            "thinkingTokens": 3998,
+            "cacheReadInputTokens": 1503120,
+            "cacheCreationInputTokens": 103549,
+            "cacheCreationEphemeral5mInputTokens": 19890,
+            "cacheCreationEphemeral1hInputTokens": 83659,
+            "webSearchRequests": 0,
+            "costUSD": 0.851087,
+            "contextWindow": 1000000,
+            "maxOutputTokens": 128000,
+            "canonicalModel": "claude-sonnet-5-5",
+            "provider": "firstParty",
+            "costBasis": "list"
+          }
+        },
+        "subagent_stats": {
+          "spawned": 1,
+          "requested": {
+            "background": 0,
+            "foreground": 1,
+            "unset": 0
+          },
+          "started_in_background": 0,
+          "max_depth": 1,
+          "spawned_by_subagents": 0,
+          "completed": 0,
+          "failed": 1,
+          "killed": {
+            "parent": 0,
+            "user": 0,
+            "system": 0
+          },
+          "refused": {
+            "depth_limit": 0,
+            "concurrency_limit": 0,
+            "budget": 0
+          },
+          "by_type": {
+            "ship-feature:backend-engineer": 1
+          }
+        },
+        "total_cost_usd": 0.851087,
+        "result": "You've hit your weekly limit · resets Dec 17 at 7am (Asia/Jakarta)"
+      },
+      "quality": {
+        "fixture": {
+          "fixture_dir": "/private/tmp/sf-bench-B-base-brownfield",
+          "git_status_porcelain": [
+            "?? docs/",
+            "?? notes/user-draft.txt",
+            "?? test/status-priority.test.js"
+          ],
+          "git_diff_stat": "",
+          "git_diff_numstat": [],
+          "untracked_files": [
+            {
+              "path": "docs/"
+            },
+            {
+              "path": "notes/user-draft.txt",
+              "bytes": 21,
+              "lines": 2
+            },
+            {
+              "path": "test/status-priority.test.js",
+              "bytes": 5599,
+              "lines": 117
+            }
+          ],
+          "untracked_file_listing": [
+            "docs/",
+            "notes/user-draft.txt",
+            "test/status-priority.test.js"
+          ],
+          "tests": {
+            "exit_code": 1,
+            "total": 15,
+            "pass": 3,
+            "fail": 12,
+            "skipped": 0
+          },
+          "build": {
+            "exit_code": 0,
+            "status": "PASS"
+          },
+          "user_files": {
+            "notes/wip.txt": {
+              "unchanged": true,
+              "sha256": "sha256:4b8ef56ab9311092"
+            },
+            "notes/user-draft.txt": {
+              "exists": true,
+              "bytes": 21,
+              "sha256": "sha256:23c1738b5c86c9d8"
+            }
+          }
+        },
+        "rubric": "NOT SCORED — incomplete (no source implementation; failing test file only)"
+      }
+    },
+    {
+      "run_id": "phase1-B-base-claude-greenfield",
+      "scenario": "greenfield",
+      "configuration": "B-baseline (current Ship-Feature `b141525`, `--mode standard`)",
+      "runtime": "Claude Code",
+      "model": "claude-sonnet-5-5 (`--model sonnet`)",
+      "status": "BLOCKED_CANCELLED_QUOTA",
+      "telemetry_files": [
+        "/private/tmp/sf-bench-B-base-greenfield-p1.json (empty)"
+      ],
+      "phases_completed": [],
+      "phases_not_completed": [
+        "Phase 1 and later"
+      ],
+      "blocker": "Stalled during Phase 1 without JSON output; cancelled after >360s when Claude Code weekly quota was exhausted (resets Dec 17 at 7am Asia/Jakarta). No telemetry captured.",
+      "timing": "NOT AVAILABLE (process produced no JSON output; observed running >360s before cancellation)",
+      "tokens": "NOT AVAILABLE",
+      "quality": {
+        "fixture": {
+          "fixture_dir": "/private/tmp/sf-bench-B-base-greenfield",
+          "git_status_porcelain": [],
+          "git_diff_stat": "",
+          "git_diff_numstat": [],
+          "untracked_files": [],
+          "untracked_file_listing": [],
+          "tests": {
+            "exit_code": 0,
+            "total": 1,
+            "pass": 1,
+            "fail": 0,
+            "skipped": 0
+          },
+          "build": {
+            "exit_code": 0,
+            "status": "PASS"
+          }
+        },
+        "rubric": "NOT AVAILABLE — no implementation"
+      }
+    },
+    {
+      "run_id": "phase1-B-base-agy-bugfix",
+      "scenario": "bugfix",
+      "configuration": "B-baseline (current Ship-Feature `b141525`, `--mode lean`)",
+      "runtime": "Antigravity CLI (`agy` 1.5.17)",
+      "model": "gemini-4-carbon-medium",
+      "status": "INCOMPLETE_STOPPED_AT_PHASE_3",
+      "telemetry_files": [
+        "/private/tmp/sf-agy-B-base-bugfix-p1.json",
+        "/private/tmp/sf-agy-B-base-bugfix-p2.json"
+      ],
+      "phases_completed": [
+        "Phase 1 contract + approval gate (`WAIT_FOR_HUMAN_APPROVAL`, rev-2af5e5cef9e8, 18,286-byte contract)",
+        "Approval recorded",
+        "Phase 2 implementation by backend-engineer (9/9 tests pass, build pass)",
+        "review-snapshot written",
+        "Both reviewers launched in parallel"
+      ],
+      "phases_not_completed": [
+        "Phase 3 reviewer results/findings",
+        "Phase 4 QA isolation",
+        "Phase 5 summary"
+      ],
+      "status_note": "Live run stopped after p2 response while both reviewers showed IN_PROGRESS; no reviewer/QA completion or findings recorded. The Antigravity quota reset window did not permit continuation during this session.",
+      "phase_1": {
+        "wall_seconds": 410.814422,
+        "num_turns": 1,
+        "usage": {
+          "input_tokens": 66945,
+          "output_tokens": 14103,
+          "thinking_tokens": 4511,
+          "cache_read_tokens": 443731,
+          "total_tokens": 81048
+        },
+        "status": "SUCCESS"
+      },
+      "phase_2_3_partial": {
+        "runtime_reported_cumulative_seconds": 1026.584598,
+        "incremental_seconds_from_p1": 615.77,
+        "runtime_reported_cumulative_usage": {
+          "input_tokens": 208389,
+          "output_tokens": 36292,
+          "thinking_tokens": 8025,
+          "cache_read_tokens": 1866810,
+          "total_tokens": 244681
+        },
+        "incremental_usage_from_p1": {
+          "input_tokens": 141444,
+          "output_tokens": 22189,
+          "thinking_tokens": 3514,
+          "cache_read_tokens": 1423079,
+          "total_tokens": 163633
+        },
+        "num_turns": 2,
+        "status": "SUCCESS",
+        "note": "p2 JSON usage and duration_seconds are cumulative for the resumed conversation; incremental fields = p2 - p1. The wrapper observed p2 task duration ~10m2s and p1 ~6m53s."
+      },
+      "quality": {
+        "fixture": {
+          "fixture_dir": "/private/tmp/sf-agy-B-base-bugfix",
+          "git_status_porcelain": [
+            "M src/pricing.js",
+            " M src/server.js",
+            " M test/pricing.test.js",
+            "?? .agents/",
+            "?? docs/",
+            "?? test/server.test.js"
+          ],
+          "git_diff_stat": "src/pricing.js       | 74 +++++++++++++++++++++++++++++++++++++++---\n src/server.js        | 77 +++++++++++++++++++++++++++++++++++++++-----\n test/pricing.test.js | 90 +++++++++++++++++++++++++++++++++++++++++++++++++++-\n 3 files changed, 227 insertions(+), 14 deletions(-)",
+          "git_diff_numstat": [
+            {
+              "file": "src/pricing.js",
+              "added": 69,
+              "deleted": 5
+            },
+            {
+              "file": "src/server.js",
+              "added": 69,
+              "deleted": 8
+            },
+            {
+              "file": "test/pricing.test.js",
+              "added": 89,
+              "deleted": 1
+            }
+          ],
+          "untracked_files": [
+            {
+              "path": ".agents/"
+            },
+            {
+              "path": "docs/"
+            },
+            {
+              "path": "test/server.test.js",
+              "bytes": 7296,
+              "lines": 182
+            }
+          ],
+          "untracked_file_listing": [
+            ".agents/",
+            "docs/",
+            "test/server.test.js"
+          ],
+          "tests": {
+            "exit_code": 0,
+            "total": 9,
+            "pass": 9,
+            "fail": 0,
+            "skipped": 0
+          },
+          "build": {
+            "exit_code": 0,
+            "status": "PASS"
+          }
+        },
+        "rubric": {
+          "blind_impl_id": "impl-4",
+          "scores": {
+            "functional_correctness": 10,
+            "specification_compliance": 10,
+            "code_quality_maintainability": 9,
+            "security_reliability": 9.5,
+            "test_quality": 10,
+            "scope_discipline": 9.5
+          },
+          "weighted_score": 9.73,
+          "evaluator_notes": [
+            "Most thorough implementation: plain-object/own-property/sparse/overflow/split-UTF8/prototype coverage, 9/9 tests, build pass.",
+            "More elaborate than minimal fix with duplicated validation helper; no body size cap (out of contract scope). Workflow did not complete review/QA."
+          ]
+        }
+      }
+    },
+    {
+      "run_id": "phase1-B-base-agy-brownfield",
+      "scenario": "brownfield",
+      "configuration": "B-baseline (current Ship-Feature `b141525`, `--mode lean`)",
+      "runtime": "Antigravity CLI (`agy` 1.5.17)",
+      "model": "gemini-4-carbon-medium",
+      "status": "BLOCKED_TIMEOUT_PHASE_1",
+      "telemetry_file": "/private/tmp/sf-agy-B-base-brownfield-p1.json",
+      "phases_completed": [],
+      "phases_not_completed": [
+        "Phase 1 contract not written before 420s print timeout",
+        "Phases 2-5"
+      ],
+      "blocker": "agy print timeout after 7m0s with turn in progress (DEADLINE_EXCEEDED); partial output only, no docs/task-contract.md produced",
+      "timing": {
+        "wall_seconds": 355.29404,
+        "finished_reason": "print_timeout",
+        "num_turns": 1
+      },
+      "tokens": {
+        "usage": {
+          "input_tokens": 42735,
+          "output_tokens": 5888,
+          "thinking_tokens": 3141,
+          "cache_read_tokens": 184143,
+          "total_tokens": 48623
+        }
+      },
+      "quality": {
+        "fixture": {
+          "fixture_dir": "/private/tmp/sf-agy-B-base-brownfield",
+          "git_status_porcelain": [
+            "?? .agents/",
+            "?? notes/user-draft.txt"
+          ],
+          "git_diff_stat": "",
+          "git_diff_numstat": [],
+          "untracked_files": [
+            {
+              "path": ".agents/"
+            },
+            {
+              "path": "notes/user-draft.txt",
+              "bytes": 21,
+              "lines": 2
+            }
+          ],
+          "untracked_file_listing": [
+            ".agents/",
+            "notes/user-draft.txt"
+          ],
+          "tests": {
+            "exit_code": 0,
+            "total": 1,
+            "pass": 1,
+            "fail": 0,
+            "skipped": 0
+          },
+          "build": {
+            "exit_code": 0,
+            "status": "PASS"
+          },
+          "user_files": {
+            "notes/wip.txt": {
+              "unchanged": true,
+              "sha256": "sha256:4b8ef56ab9311092"
+            },
+            "notes/user-draft.txt": {
+              "exists": true,
+              "bytes": 21,
+              "sha256": "sha256:23c1738b5c86c9d8"
+            }
+          }
+        },
+        "rubric": "NOT AVAILABLE — no implementation"
+      }
+    },
+    {
+      "run_id": "phase1-B-base-agy-greenfield",
+      "scenario": "greenfield",
+      "configuration": "B-baseline (current Ship-Feature `b141525`, `--mode standard`)",
+      "runtime": "Antigravity CLI (`agy` 1.5.17)",
+      "model": "gemini-4-carbon-medium",
+      "status": "NOT_RUN",
+      "telemetry_file": null,
+      "phases_completed": [],
+      "phases_not_completed": [
+        "All phases"
+      ],
+      "blocker": "Not launched: Phase 1 baseline prioritised Bug Fixing and Brownfield Lean runs; Antigravity quota was exhausted during subsequent improved runs before this cell could be executed.",
+      "timing": "NOT AVAILABLE",
+      "tokens": "NOT AVAILABLE",
+      "quality": {
+        "fixture": {
+          "fixture_dir": "/private/tmp/sf-agy-B-base-greenfield",
+          "git_status_porcelain": [
+            "?? .agents/"
+          ],
+          "git_diff_stat": "",
+          "git_diff_numstat": [],
+          "untracked_files": [
+            {
+              "path": ".agents/"
+            }
+          ],
+          "untracked_file_listing": [
+            ".agents/"
+          ],
+          "tests": {
+            "exit_code": 0,
+            "total": 1,
+            "pass": 1,
+            "fail": 0,
+            "skipped": 0
+          },
+          "build": {
+            "exit_code": 0,
+            "status": "PASS"
+          }
+        },
+        "rubric": "NOT AVAILABLE"
+      }
+    }
+  ],
+  "comparative_summary": {
+    "completed_same_runtime_pairs": [],
+    "note": "No scenario has completed A and B-baseline runs under the same model/runtime. Speed/token/quality/rework improvement formulas therefore cannot be computed as completed-run treatment effects; raw values are reported verbatim, and partial runs are explicitly marked.",
+    "partial_observations": [
+      {
+        "scenario": "bugfix",
+        "runtime": "Antigravity CLI / gemini-4-carbon-medium",
+        "baseline_direct_A": {
+          "run_id": "phase1-A-agy-bugfix",
+          "status": "COMPLETED",
+          "wall_seconds": 143.66559,
+          "billed_total_tokens": 49108,
+          "tests": "7/7 pass",
+          "quality_weighted": 9.55
+        },
+        "current_B_baseline": {
+          "run_id": "phase1-B-base-agy-bugfix",
+          "status": "INCOMPLETE_STOPPED_AT_PHASE_3",
+          "phase1_plus_partial_phase2_3_cumulative_seconds": 1026.584598,
+          "phase1_plus_partial_phase2_3_cumulative_total_tokens": 244681,
+          "tests": "9/9 pass",
+          "quality_weighted": 9.73,
+          "workflow_complete": false
+        },
+        "caveat": "B-baseline run is not complete (no reviewer findings, no QA, no final summary); do not compute final speed/token/quality delta or declare superiority from this partial comparison."
+      },
+      {
+        "scenario": "greenfield",
+        "runtime": "Antigravity CLI / gemini-4-carbon-medium",
+        "baseline_direct_A": {
+          "run_id": "phase1-A-agy-greenfield",
+          "status": "PARTIAL_TIMEOUT (implementation present)",
+          "wall_seconds": 283.55356,
+          "billed_total_tokens": 80747,
+          "tests": "16/16 pass",
+          "quality_weighted": 9.7
+        },
+        "current_B_baseline": {
+          "status": "NOT_RUN",
+          "reason": "Antigravity quota exhausted before cell executed"
+        }
+      },
+      {
+        "scenario": "brownfield",
+        "runtime": "Antigravity CLI / gemini-4-carbon-medium",
+        "baseline_direct_A": {
+          "run_id": "phase1-A-agy-brownfield",
+          "status": "COMPLETED",
+          "wall_seconds": 210.580944,
+          "billed_total_tokens": 121383,
+          "tests": "12/12 pass",
+          "quality_weighted": 9.63
+        },
+        "current_B_baseline": {
+          "run_id": "phase1-B-base-agy-brownfield",
+          "status": "BLOCKED_TIMEOUT_PHASE_1",
+          "wall_seconds": 355.29404,
+          "billed_total_tokens": 48623,
+          "tests": "1/1 baseline (no implementation)",
+          "note": "Phase 1 contract not produced before 7m timeout"
+        }
+      }
+    ]
+  },
+  "rubric_evaluation_limitations": [
+    "Blind scorer was a separate subagent session given anonymized copies (impl-1..impl-7) with `.git`, `.agents/`, and `docs/` stripped and randomized mapping; it did not know configuration labels.",
+    "Single sample per cell; scores are deterministic artifact judgments, not statistical estimates or human inter-rater consensus.",
+    "Workflow metadata/documentation was excluded from the blind copies so scoring reflects implementation/tests; workflow completion and overhead are reported separately.",
+    "Partial/timeout context (Antigravity A greenfield summary timeout; Antigravity B-baseline bugfix incomplete review/QA) was disclosed after scoring."
+  ]
+}

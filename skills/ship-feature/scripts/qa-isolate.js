@@ -608,7 +608,7 @@ async function main(argv) {
       '  verify <before.json> <after.json>          Compare two fingerprints (exit 1 on drift)',
       '  prepare <workspaceDir>                     Create disposable copy and print JSON info',
       '  cleanup <copyDir>                          Safely remove a disposable QA copy',
-      '  run <workspaceDir> [--timeout <ms>] [--log-dir <dir>] [--env NAME]... -- <cmd> [args...]',
+      '  run <workspaceDir> [--timeout <ms>] [--log-dir <dir>] [--env NAME]... [--compact] -- <cmd> [args...]',
     ].join('\n'));
     return 0;
   }
@@ -649,6 +649,7 @@ async function main(argv) {
     let workspaceDir = null;
     let timeoutMs = 0;
     let logDir = null;
+    let compact = false;
     const extraEnvNames = [];
     for (let i = 0; i < optsArgs.length; i += 1) {
       const tok = optsArgs[i];
@@ -663,6 +664,8 @@ async function main(argv) {
       } else if (tok === '--env') {
         if (i + 1 >= optsArgs.length || optsArgs[i + 1].startsWith('--')) { console.error('Missing value for --env'); return 1; }
         extraEnvNames.push(optsArgs[++i]);
+      } else if (tok === '--compact') {
+        compact = true;
       } else if (tok.startsWith('-')) {
         console.error(`Unknown option for run: ${tok}`);
         return 1;
@@ -673,13 +676,29 @@ async function main(argv) {
         return 1;
       }
     }
-    const resolvedWorkspace = workspaceDir || process.cwd();
+    if (!workspaceDir) {
+      console.error('Missing required <workspaceDir> argument for run. Usage: run <workspaceDir> [--timeout <ms>] [--log-dir <dir>] [--env NAME]... [--compact] -- <cmd> [args...]');
+      return 1;
+    }
+    const resolvedWorkspace = workspaceDir;
     if (!fs.existsSync(resolvedWorkspace) || !fs.statSync(resolvedWorkspace).isDirectory()) {
       console.error(`Workspace directory does not exist: ${resolvedWorkspace}`);
       return 1;
     }
     const result = await runIsolated(resolvedWorkspace, runCmd, runArgs, { timeoutMs, logDir, extraEnvNames });
-    console.log(JSON.stringify(result, null, 2));
+    if (compact && result.status === 'PASS') {
+      console.log(JSON.stringify({
+        status: result.status,
+        exitCode: result.exitCode,
+        durationMs: result.durationMs,
+        logFile: result.logFile,
+        generatedArtifactsCount: result.generatedArtifacts.length,
+        fingerprintMatch: result.isolation.fingerprintMatch,
+        cleanedUp: result.isolation.cleanedUp,
+      }));
+    } else {
+      console.log(JSON.stringify(result, null, 2));
+    }
     return result.status === 'PASS' ? 0 : 1;
   }
 

@@ -350,4 +350,23 @@ test('qa-isolate.js run fails closed on unknown flags, missing flag values, inva
   const missingDir = spawnSync(process.execPath, [qaCli, 'run', path.join(ws, 'does-not-exist'), '--', process.execPath, '-e', 'process.exit(0)'], { encoding: 'utf8' });
   assert.strictEqual(missingDir.status, 1);
   assert.match(missingDir.stderr, /Workspace directory does not exist/);
+
+  // Missing <workspaceDir> argument MUST fail closed (never silently default to process.cwd()).
+  const omittedWs = spawnSync(process.execPath, [qaCli, 'run', '--', process.execPath, '-e', 'process.exit(0)'], { encoding: 'utf8', cwd: ws });
+  assert.strictEqual(omittedWs.status, 1);
+  assert.match(omittedWs.stderr, /Missing required <workspaceDir>/);
+
+  // --compact outputs concise summary on PASS and full diagnostics on FAIL.
+  const compactPass = spawnSync(process.execPath, [qaCli, 'run', ws, '--compact', '--', process.execPath, '-e', 'console.log("ok")'], { encoding: 'utf8' });
+  assert.strictEqual(compactPass.status, 0);
+  const cpJson = JSON.parse(compactPass.stdout);
+  assert.strictEqual(cpJson.status, 'PASS');
+  assert.strictEqual(cpJson.fingerprintMatch, true);
+  assert.strictEqual(cpJson.stdout, undefined, 'routine stdout elided in --compact PASS');
+
+  const compactFail = spawnSync(process.execPath, [qaCli, 'run', ws, '--compact', '--', process.execPath, '-e', 'console.error("BOOM_DIAG"); process.exit(2)'], { encoding: 'utf8' });
+  assert.strictEqual(compactFail.status, 1);
+  const cfJson = JSON.parse(compactFail.stdout);
+  assert.strictEqual(cfJson.status, 'FAIL');
+  assert.match(cfJson.stderr, /BOOM_DIAG/, 'full diagnostics preserved on error even with --compact');
 });

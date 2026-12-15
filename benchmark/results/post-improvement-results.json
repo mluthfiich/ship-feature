@@ -1,0 +1,593 @@
+{
+  "schema_version": 1,
+  "generated_at": "2026-12-15T15:28:13.391Z",
+  "repository": "https://github.com/mluthfiich/ship-feature",
+  "baseline_commit": "b141525970a90764548beefc05498b8a316011f6",
+  "working_branch": "audit/benchmark-optimize",
+  "benchmark_status": "PARTIAL — deterministic CLI/context measurements complete; live Phase 5 treatment runs blocked by provider quotas",
+  "working_tree_state": {
+    "committed": false,
+    "note": "All improvements and benchmark files are uncommitted working-tree changes on audit/benchmark-optimize. No commit, push, merge, release, or deployment was performed."
+  },
+  "environment": {
+    "platform": "Darwin 27.2.0 arm64 (macOS)",
+    "node": "v24.22.1",
+    "claude_code_cli": "2.1.331 (model claude-sonnet-5-5)",
+    "antigravity_cli": "1.5.17 (model gemini-4-carbon-medium)",
+    "note": "Same machine and pinned model settings as the Phase 1 baseline where runs exist. Claude Code weekly quota resets 2026-12-17 07:00 Asia/Jakarta; Antigravity individual quota was exhausted at 2026-12-15 ~21:43 Asia/Jakarta with a reported reset about 4h20m later."
+  },
+  "methodology_ref": "benchmark/methodology.md",
+  "scenarios_ref": "benchmark/scenarios/",
+  "rubric_ref": "benchmark/evaluation/quality-rubric.md",
+  "baseline_results_ref": "benchmark/results/baseline-results.json",
+  "improvements_under_test": {
+    "source_commit": "b141525970a90764548beefc05498b8a316011f6 (baseline), plus uncommitted working-tree changes",
+    "summary": "Fail-closed task-graph/API/artifact validation, Lean context-pack inheritance with transitive task dependencies, single-call workflow gate check, compact routine diagnostics with full failure output, restored explicit workspace requirement for QA, and terse Lean contract guidance.",
+    "files": [
+      "skills/ship-feature/scripts/workflow-check.js",
+      "skills/ship-feature/scripts/context-pack.js",
+      "skills/ship-feature/scripts/qa-isolate.js",
+      "skills/ship-feature/SKILL.md",
+      "skills/ship-feature/references/agent-roles.md",
+      "skills/ship-feature/references/context-pack.md",
+      "agents/pm-architect.md",
+      "agents-claude/pm-architect.md",
+      "test/workflow.test.js",
+      "test/context-pack.test.js",
+      "test/qa-isolation.test.js"
+    ]
+  },
+  "working_tree_verification": {
+    "command": "npm test",
+    "result": "PASS",
+    "tests": 122,
+    "pass": 121,
+    "fail": 0,
+    "skipped": 1,
+    "duration_ms": 1202.981583,
+    "skip_note": "The skip is the Windows-only platform test on macOS.",
+    "log": "/private/tmp/sf-final-npm-test-now.log",
+    "agent_generation_check": {
+      "command": "node scripts/build-agents.js --check",
+      "result": "PASS"
+    },
+    "antigravity_plugin_validation": {
+      "command": "agy plugin validate --strict .",
+      "result": "PASS",
+      "notes": "Generic plugin icon notice only; no validation errors."
+    },
+    "claude_plugin_validation": {
+      "command": "claude plugin validate .",
+      "result": "PASS"
+    },
+    "baseline_commit_tests": {
+      "command": "node --test on a git archive of b141525",
+      "tests": 118,
+      "pass": 117,
+      "fail": 0,
+      "skipped": 1,
+      "result": "PASS"
+    }
+  },
+  "deterministic_measurements": {
+    "purpose": "These are exact stdout-byte and wall-clock measurements of the shipped CLIs. They measure deterministic orchestration/context overhead, not LLM tokens. No byte-to-token conversion is claimed.",
+    "workflow_gate": {
+      "baseline_four_separate_calls_compact": {
+        "label": "baseline: 4 separate calls (validate --compact, revision, resume --compact, schedule --compact)",
+        "status": 0,
+        "runs": 9,
+        "stdout_bytes": 788,
+        "stderr_bytes": 0,
+        "per_call_bytes": [
+          84,
+          17,
+          400,
+          287
+        ],
+        "median_ms": 115.84,
+        "min_ms": 114.03,
+        "max_ms": 118.46
+      },
+      "baseline_four_separate_calls_full": {
+        "label": "baseline: 4 separate full (non-compact) calls",
+        "status": 0,
+        "runs": 9,
+        "stdout_bytes": 9461,
+        "stderr_bytes": 0,
+        "per_call_bytes": [
+          310,
+          17,
+          8632,
+          502
+        ],
+        "median_ms": 116.06,
+        "min_ms": 114.2,
+        "max_ms": 132.15
+      },
+      "improved_single_check_compact": {
+        "label": "improved: single check . --compact",
+        "status": 0,
+        "runs": 9,
+        "stdout_bytes": 405,
+        "stderr_bytes": 0,
+        "median_ms": 33.23,
+        "min_ms": 32.44,
+        "max_ms": 35.239,
+        "sample": "{\"ok\":true,\"computedRevision\":\"rev-2af5e5cef9e8\",\"recordedRevision\":\"rev-2af5e5cef9e8\",\"phase\":\"PHASE_3\",\"mode\":\"lean\",\"approvalValid\":true,\"action\":\"WAIT_FOR_AGENT\",\"decision\":\"WAIT\",\"wave\":\"3_REVIEWERS\",\"agents\":[],\"parallelEligible\":false,\"waitingFor\":[\"spec-compliance-reviewer\",\"quality-unslop-reviewer\"],\"reason\":\"Waiting for running reviewer(s): spec-compliance-reviewer, quality-unslop-reviewer\"}"
+      },
+      "derived": {
+        "bytes_saved_vs_compact_4_calls": 383,
+        "bytes_reduction_vs_compact_4_calls_pct": 48.6,
+        "bytes_saved_vs_full_4_calls": 9056,
+        "bytes_reduction_vs_full_4_calls_pct": 95.72,
+        "median_time_reduction_vs_compact_4_calls_pct": 71.31,
+        "median_time_reduction_vs_full_4_calls_pct": 71.37,
+        "call_count_reduction": "4 -> 1"
+      }
+    },
+    "context_pack": {
+      "inherited_lean_without_flag": {
+        "baseline": {
+          "label": "baseline inherited Mode: lean no --compact",
+          "status": 0,
+          "stdoutBytes": 15657,
+          "stderrBytes": 0,
+          "jsonOk": true,
+          "jsonBytes": 15028,
+          "uncompactedBytes": 15028,
+          "bytesSaved": 0,
+          "compact": false,
+          "sha256": "768ec27284f6"
+        },
+        "improved": {
+          "label": "improved inherited Mode: lean auto-compact",
+          "status": 0,
+          "stdoutBytes": 15008,
+          "stderrBytes": 0,
+          "jsonOk": true,
+          "jsonBytes": 14362,
+          "uncompactedBytes": 15028,
+          "bytesSaved": 666,
+          "compact": true,
+          "sha256": "fedcf62c64bf"
+        },
+        "derived": {
+          "json_bytes_saved": 666,
+          "json_bytes_reduction_pct": 4.43,
+          "stdout_bytes_reduction_pct": 4.15,
+          "note": "The improved no-flag path now auto-compacts because Workflow State says Mode: lean. The baseline needed an explicit --compact flag for the same 14,362-byte output."
+        }
+      },
+      "explicit_compact": {
+        "baseline": {
+          "label": "baseline explicit --compact",
+          "status": 0,
+          "stdoutBytes": 15008,
+          "stderrBytes": 0,
+          "jsonOk": true,
+          "jsonBytes": 14362,
+          "uncompactedBytes": 15028,
+          "bytesSaved": 666,
+          "compact": true,
+          "sha256": "fedcf62c64bf"
+        },
+        "improved": {
+          "label": "improved explicit --compact",
+          "status": 0,
+          "stdoutBytes": 15008,
+          "stderrBytes": 0,
+          "jsonOk": true,
+          "jsonBytes": 14362,
+          "uncompactedBytes": 15028,
+          "bytesSaved": 666,
+          "compact": true,
+          "sha256": "fedcf62c64bf"
+        },
+        "derived": {
+          "note": "Identical bytes and sha256; compaction output itself did not change for this contract."
+        }
+      },
+      "explicit_no_compact": {
+        "improved": {
+          "label": "improved explicit --no-compact",
+          "status": 0,
+          "stdoutBytes": 15657,
+          "stderrBytes": 0,
+          "jsonOk": true,
+          "jsonBytes": 15028,
+          "uncompactedBytes": 15028,
+          "bytesSaved": 0,
+          "compact": false,
+          "sha256": "768ec27284f6"
+        },
+        "derived": {
+          "note": "Restores the baseline 15,028-byte JSON exactly, proving compaction is an output option rather than destructive truncation."
+        }
+      },
+      "skill_md_preload": {
+        "baseline_bytes": 15490,
+        "improved_bytes": 15685,
+        "delta_bytes": 195,
+        "delta_pct": 1.26,
+        "note": "Cost, not a saving: the Lean terse-contract guidance and new check command add 195 bytes to SKILL.md preload."
+      }
+    },
+    "qa_isolate": {
+      "baseline_full": {
+        "label": "baseline qa-isolate run (full JSON)",
+        "status": 0,
+        "runs": 5,
+        "stdoutBytes": 1183,
+        "stderrBytes": 0,
+        "medianMs": 95.34,
+        "minMs": 93.759,
+        "maxMs": 97.295
+      },
+      "improved_full": {
+        "label": "improved qa-isolate run (full JSON)",
+        "status": 0,
+        "runs": 5,
+        "stdoutBytes": 1183,
+        "stderrBytes": 0,
+        "medianMs": 94.23,
+        "minMs": 93.471,
+        "maxMs": 94.986
+      },
+      "improved_compact": {
+        "label": "improved qa-isolate run --compact",
+        "status": 0,
+        "runs": 5,
+        "stdoutBytes": 238,
+        "stderrBytes": 0,
+        "medianMs": 95.31,
+        "minMs": 94.601,
+        "maxMs": 96.399
+      },
+      "baseline_compact_unsupported": {
+        "status": 1,
+        "stderr": "Unknown option for run: --compact"
+      },
+      "failure_diagnostics": {
+        "status": "FAIL",
+        "exit_code": 2,
+        "compact_flag": true,
+        "stdout_bytes": 1187,
+        "stderr_preserved": "BOOM_DIAG",
+        "output_mode": "full JSON diagnostics retained on failure despite --compact",
+        "evidence_file": "/private/tmp/sf-qa-fail-compact.out"
+      },
+      "derived": {
+        "pass_output_bytes_saved": 945,
+        "pass_output_reduction_pct": 79.88,
+        "full_output_unchanged": true,
+        "note": "Compact mode applies only to PASS. FAIL keeps the complete JSON object (stdout/stderr/isolation/log path) so diagnostics are not lost."
+      },
+      "samples": {
+        "full": "{\n  \"status\": \"PASS\",\n  \"exitCode\": 0,\n  \"signal\": null,\n  \"timedOut\": false,\n  \"interrupted\": false,\n  \"durationMs\": 49,\n  \"stdout\": \"QA_OK\\n\",\n  \"stderr\": \"\",\n  \"logFile\": \"/private/var/folders/_c/_tpqng3j6g7bw6sx8kbqn99h0000gn/T/ship-feature-qa-logs-4yxiFN/qa-run-1797346934290.log\",\n  \"generatedArtifacts\": [],\n  \"isolation\": {\n    \"copyDir\": \"/private/var/folders/_c/_tpqng3j6g7bw6sx8kbqn99h0000gn/T/ship-feature-qa-Td4hmT\",\n    \"cleanedUp\": true,\n    \"blockedSymlinks\": [],\n    \"skippedSensitiveFiles\": [\n      {\n        \"path\": \".git\",\n        \"reason\": \"git metadata\"\n      }\n    ],\n    \"envPolicy\": \"allowlist\",\n    \"envNames\": [\n      \"HOME\",\n      \"LOGNAME\",\n      \"PATH\",\n      \"SHELL\",\n      \"TMPDIR\",\n      \"USER\",\n      \"LANG\",\n      \"TERM\",\n      \"SHIP_FEATURE_QA_ISOLATED\"\n    ],\n    \"fingerprintMatch\": true,\n    \"workspaceChanges\": [],\n    \"limitationNote\": \"Disposable copy without .git or credential files, secret-free environment allowlist, symlink-escape blocking, and before/after fingerprint verification. Not a kernel/OS sandbox and does not isolate the network unless combined with OS sandboxing (e.g., Antigravity commandExecutionPolicy: sandbox).\"\n  }\n}",
+        "compact": "{\"status\":\"PASS\",\"exitCode\":0,\"durationMs\":48,\"logFile\":\"/private/var/folders/_c/_tpqng3j6g7bw6sx8kbqn99h0000gn/T/ship-feature-qa-logs-ra5g2m/qa-run-1797346935240.log\",\"generatedArtifactsCount\":0,\"fingerprintMatch\":true,\"cleanedUp\":true}"
+      }
+    },
+    "provenance": {
+      "measured_at": "2026-12-15T15:02:15.321Z",
+      "source_file": "/private/tmp/sf-deterministic-results.json",
+      "node": "v24.22.1",
+      "platform": "Darwin 27.2.0 arm64"
+    }
+  },
+  "live_benchmark": {
+    "status": "BLOCKED",
+    "blocker": "Antigravity returned RESOURCE_EXHAUSTED (429) during both B1 Phase 1A attempts; Claude Code weekly quota was already exhausted. No B1/B2/B3 cell reached a contract, implementation, review, or QA, so no post-improvement live treatment result exists.",
+    "quota_reset": {
+      "antigravity": "Reported ~4h20m from 2026-12-15 ~21:43 Asia/Jakarta",
+      "claude_code": "2026-12-17 07:00 Asia/Jakarta"
+    },
+    "runs": [
+      {
+        "run_id": "phase5-B1-agy-bugfix",
+        "scenario": "bugfix",
+        "configuration": "B1 improved Ship-Feature Lean",
+        "runtime": "Antigravity CLI (`agy` 1.5.17)",
+        "model": "gemini-4-carbon-medium",
+        "status": "BLOCKED_QUOTA_429",
+        "telemetry_file": "/private/tmp/sf-agy-B-opt-bugfix-p1.json",
+        "error_file": "/private/tmp/sf-agy-B-opt-bugfix-p1.err",
+        "phases_completed": [
+          "Mode/preflight parsing; started Phase 1A pm-architect delegation"
+        ],
+        "phases_not_completed": [
+          "Phase 1 contract/approval",
+          "Phase 2 implementation",
+          "Phase 3 reviewers",
+          "Phase 4 QA",
+          "Phase 5 summary"
+        ],
+        "timing": {
+          "wall_seconds": 240.566687,
+          "num_turns": 1,
+          "finished_reason": "error"
+        },
+        "tokens": {
+          "usage": {
+            "input_tokens": 61844,
+            "output_tokens": 5928,
+            "thinking_tokens": 3758,
+            "cache_read_tokens": 109812,
+            "total_tokens": 67772
+          },
+          "note": "Runtime-reported total_tokens = input_tokens + output_tokens; cache reads are separate. This is a partial run, not a treatment total."
+        },
+        "error": "RESOURCE_EXHAUSTED (429): Individual quota reached. Resets in 4h20m26s. (response may be truncated)",
+        "fixture": {
+          "git_status_porcelain": [
+            "?? .agents/"
+          ],
+          "docs_dir": "absent",
+          "source_changes": "none"
+        },
+        "quality": "NOT AVAILABLE — no contract or implementation artifact"
+      },
+      {
+        "run_id": "phase5-B1-agy-brownfield",
+        "scenario": "brownfield",
+        "configuration": "B1 improved Ship-Feature Lean",
+        "runtime": "Antigravity CLI (`agy` 1.5.17)",
+        "model": "gemini-4-carbon-medium",
+        "status": "BLOCKED_QUOTA_429",
+        "telemetry_file": "/private/tmp/sf-agy-B-opt-brownfield-p1.json",
+        "error_file": "/private/tmp/sf-agy-B-opt-brownfield-p1.err",
+        "phases_completed": [
+          "Mode/preflight parsing; started Phase 1A pm-architect delegation"
+        ],
+        "phases_not_completed": [
+          "Phase 1 contract/approval",
+          "Phase 2 implementation",
+          "Phase 3 reviewers",
+          "Phase 4 QA",
+          "Phase 5 summary"
+        ],
+        "timing": {
+          "wall_seconds": 248.12969,
+          "num_turns": 1,
+          "finished_reason": "error"
+        },
+        "tokens": {
+          "usage": {
+            "input_tokens": 100783,
+            "output_tokens": 8128,
+            "thinking_tokens": 5231,
+            "cache_read_tokens": 416601,
+            "total_tokens": 108911
+          },
+          "note": "Runtime-reported total_tokens = input_tokens + output_tokens; cache reads are separate. This is a partial run, not a treatment total."
+        },
+        "error": "RESOURCE_EXHAUSTED (429): Individual quota reached. Resets in 4h20m14s. (response may be truncated)",
+        "fixture": {
+          "git_status_porcelain": [
+            "?? .agents/",
+            "?? docs/",
+            "?? notes/user-draft.txt"
+          ],
+          "docs": "docs/task-contract.md exists but is an 8-line seed with only section 15/Workflow State; validate fails with 14 missing section headers",
+          "source_changes": "none"
+        },
+        "quality": "NOT AVAILABLE — no implementation artifact"
+      },
+      {
+        "run_id": "phase5-B1-agy-greenfield",
+        "scenario": "greenfield",
+        "configuration": "B1 improved Ship-Feature Lean",
+        "runtime": "Antigravity CLI (`agy` 1.5.17)",
+        "model": "gemini-4-carbon-medium",
+        "status": "NOT RUN",
+        "reason": "Antigravity quota exhausted during the two attempted B1 cells; this cell was not launched.",
+        "quality": "NOT AVAILABLE"
+      },
+      {
+        "run_id": "phase5-B2-agy-bugfix",
+        "scenario": "bugfix",
+        "configuration": "B2 improved Ship-Feature Standard",
+        "runtime": "Antigravity CLI (`agy` 1.5.17)",
+        "model": "gemini-4-carbon-medium",
+        "status": "NOT RUN",
+        "reason": "Antigravity quota exhausted during B1; B2/B3 were not launched after the 429 errors.",
+        "quality": "NOT AVAILABLE"
+      },
+      {
+        "run_id": "phase5-B2-agy-brownfield",
+        "scenario": "brownfield",
+        "configuration": "B2 improved Ship-Feature Standard",
+        "runtime": "Antigravity CLI (`agy` 1.5.17)",
+        "model": "gemini-4-carbon-medium",
+        "status": "NOT RUN",
+        "reason": "Antigravity quota exhausted during B1; B2/B3 were not launched after the 429 errors.",
+        "quality": "NOT AVAILABLE"
+      },
+      {
+        "run_id": "phase5-B2-agy-greenfield",
+        "scenario": "greenfield",
+        "configuration": "B2 improved Ship-Feature Standard",
+        "runtime": "Antigravity CLI (`agy` 1.5.17)",
+        "model": "gemini-4-carbon-medium",
+        "status": "NOT RUN",
+        "reason": "Antigravity quota exhausted during B1; B2/B3 were not launched after the 429 errors.",
+        "quality": "NOT AVAILABLE"
+      },
+      {
+        "run_id": "phase5-B3-agy-bugfix",
+        "scenario": "bugfix",
+        "configuration": "B3 improved Ship-Feature Full",
+        "runtime": "Antigravity CLI (`agy` 1.5.17)",
+        "model": "gemini-4-carbon-medium",
+        "status": "NOT RUN",
+        "reason": "Antigravity quota exhausted during B1; B2/B3 were not launched after the 429 errors.",
+        "quality": "NOT AVAILABLE"
+      },
+      {
+        "run_id": "phase5-B3-agy-brownfield",
+        "scenario": "brownfield",
+        "configuration": "B3 improved Ship-Feature Full",
+        "runtime": "Antigravity CLI (`agy` 1.5.17)",
+        "model": "gemini-4-carbon-medium",
+        "status": "NOT RUN",
+        "reason": "Antigravity quota exhausted during B1; B2/B3 were not launched after the 429 errors.",
+        "quality": "NOT AVAILABLE"
+      },
+      {
+        "run_id": "phase5-B3-agy-greenfield",
+        "scenario": "greenfield",
+        "configuration": "B3 improved Ship-Feature Full",
+        "runtime": "Antigravity CLI (`agy` 1.5.17)",
+        "model": "gemini-4-carbon-medium",
+        "status": "NOT RUN",
+        "reason": "Antigravity quota exhausted during B1; B2/B3 were not launched after the 429 errors.",
+        "quality": "NOT AVAILABLE"
+      },
+      {
+        "run_id": "phase5-B1-claude-bugfix",
+        "scenario": "bugfix",
+        "configuration": "B1 improved Ship-Feature Lean",
+        "runtime": "Claude Code 2.1.331",
+        "model": "claude-sonnet-5-5 (`--model sonnet`)",
+        "status": "NOT RUN",
+        "reason": "Claude Code weekly account quota exhausted before Phase 5; resets 2026-12-17 07:00 Asia/Jakarta.",
+        "quality": "NOT AVAILABLE"
+      },
+      {
+        "run_id": "phase5-B1-claude-brownfield",
+        "scenario": "brownfield",
+        "configuration": "B1 improved Ship-Feature Lean",
+        "runtime": "Claude Code 2.1.331",
+        "model": "claude-sonnet-5-5 (`--model sonnet`)",
+        "status": "NOT RUN",
+        "reason": "Claude Code weekly account quota exhausted before Phase 5; resets 2026-12-17 07:00 Asia/Jakarta.",
+        "quality": "NOT AVAILABLE"
+      },
+      {
+        "run_id": "phase5-B1-claude-greenfield",
+        "scenario": "greenfield",
+        "configuration": "B1 improved Ship-Feature Lean",
+        "runtime": "Claude Code 2.1.331",
+        "model": "claude-sonnet-5-5 (`--model sonnet`)",
+        "status": "NOT RUN",
+        "reason": "Claude Code weekly account quota exhausted before Phase 5; resets 2026-12-17 07:00 Asia/Jakarta.",
+        "quality": "NOT AVAILABLE"
+      },
+      {
+        "run_id": "phase5-B2-claude-bugfix",
+        "scenario": "bugfix",
+        "configuration": "B2 improved Ship-Feature Standard",
+        "runtime": "Claude Code 2.1.331",
+        "model": "claude-sonnet-5-5 (`--model sonnet`)",
+        "status": "NOT RUN",
+        "reason": "Claude Code weekly account quota exhausted before Phase 5; resets 2026-12-17 07:00 Asia/Jakarta.",
+        "quality": "NOT AVAILABLE"
+      },
+      {
+        "run_id": "phase5-B2-claude-brownfield",
+        "scenario": "brownfield",
+        "configuration": "B2 improved Ship-Feature Standard",
+        "runtime": "Claude Code 2.1.331",
+        "model": "claude-sonnet-5-5 (`--model sonnet`)",
+        "status": "NOT RUN",
+        "reason": "Claude Code weekly account quota exhausted before Phase 5; resets 2026-12-17 07:00 Asia/Jakarta.",
+        "quality": "NOT AVAILABLE"
+      },
+      {
+        "run_id": "phase5-B2-claude-greenfield",
+        "scenario": "greenfield",
+        "configuration": "B2 improved Ship-Feature Standard",
+        "runtime": "Claude Code 2.1.331",
+        "model": "claude-sonnet-5-5 (`--model sonnet`)",
+        "status": "NOT RUN",
+        "reason": "Claude Code weekly account quota exhausted before Phase 5; resets 2026-12-17 07:00 Asia/Jakarta.",
+        "quality": "NOT AVAILABLE"
+      },
+      {
+        "run_id": "phase5-B3-claude-bugfix",
+        "scenario": "bugfix",
+        "configuration": "B3 improved Ship-Feature Full",
+        "runtime": "Claude Code 2.1.331",
+        "model": "claude-sonnet-5-5 (`--model sonnet`)",
+        "status": "NOT RUN",
+        "reason": "Claude Code weekly account quota exhausted before Phase 5; resets 2026-12-17 07:00 Asia/Jakarta.",
+        "quality": "NOT AVAILABLE"
+      },
+      {
+        "run_id": "phase5-B3-claude-brownfield",
+        "scenario": "brownfield",
+        "configuration": "B3 improved Ship-Feature Full",
+        "runtime": "Claude Code 2.1.331",
+        "model": "claude-sonnet-5-5 (`--model sonnet`)",
+        "status": "NOT RUN",
+        "reason": "Claude Code weekly account quota exhausted before Phase 5; resets 2026-12-17 07:00 Asia/Jakarta.",
+        "quality": "NOT AVAILABLE"
+      },
+      {
+        "run_id": "phase5-B3-claude-greenfield",
+        "scenario": "greenfield",
+        "configuration": "B3 improved Ship-Feature Full",
+        "runtime": "Claude Code 2.1.331",
+        "model": "claude-sonnet-5-5 (`--model sonnet`)",
+        "status": "NOT RUN",
+        "reason": "Claude Code weekly account quota exhausted before Phase 5; resets 2026-12-17 07:00 Asia/Jakarta.",
+        "quality": "NOT AVAILABLE"
+      }
+    ],
+    "phase5_completed_cells": 0,
+    "phase5_attempted_cells": 2,
+    "phase5_not_run_cells": 16,
+    "direct_A_reference": {
+      "status": "Phase 1 direct-A runs are the only A reference; they were not re-run in Phase 5 because provider quotas blocked the treatment side.",
+      "baseline_results_ref": "benchmark/results/baseline-results.json",
+      "run_ids": [
+        "phase1-A-claude-greenfield",
+        "phase1-A-claude-brownfield",
+        "phase1-A-claude-bugfix",
+        "phase1-A-agy-greenfield",
+        "phase1-A-agy-brownfield",
+        "phase1-A-agy-bugfix"
+      ]
+    }
+  },
+  "comparative_summary": {
+    "completed_same_runtime_pairs": 0,
+    "speed_improvement": "NOT AVAILABLE — no completed A vs B1/B2/B3 pair under the same runtime and conditions",
+    "token_reduction": "NOT AVAILABLE — no completed treatment token total; byte measurements are not converted to tokens",
+    "quality_difference": "NOT AVAILABLE — no completed improved implementation artifact was produced",
+    "rework_reduction": "NOT AVAILABLE — no completed treatment review/QA cycle",
+    "deterministic_improvements": {
+      "workflow_gate_bytes_reduction_vs_compact_4_calls_pct": 48.6,
+      "workflow_gate_median_time_reduction_pct": 71.31,
+      "context_pack_inherited_lean_bytes_reduction_pct": 4.43,
+      "qa_pass_output_reduction_pct": 79.88,
+      "skill_md_preload_delta_bytes": 195
+    },
+    "note": "The deterministic improvements are valid evidence of lower orchestration overhead. They are not evidence of better or worse LLM implementation quality, and they do not establish a Phase 5 A/B treatment effect."
+  },
+  "quality_evaluation": {
+    "status": "NOT AVAILABLE for improved configurations",
+    "reason": "No improved run produced a complete implementation; scoring a preflight/truncated run would fabricate a quality result.",
+    "baseline_blind_scores_ref": "benchmark/results/baseline-results.json#/runs",
+    "baseline_blind_method": "Separate subagent scored anonymized copies (impl-1..impl-7) with .git/.agents/docs stripped and a randomized mapping. Single evaluator, single sample per cell; not human inter-rater consensus."
+  },
+  "limitations": [
+    "No completed live treatment run exists, so speed, token, quality, and rework formulas cannot be evaluated as designed.",
+    "Token totals are runtime-specific: Claude Code reports cache-read/cache-creation fields and Antigravity reports a billed total_tokens = input + output. Cross-runtime totals are not directly comparable and are not combined.",
+    "Deterministic byte counts are UTF-8 stdout sizes, not model tokens; no character-to-token conversion is used.",
+    "Antigravity resumed-run telemetry is cumulative; incremental values in baseline-results.json are computed as p2 minus p1 and labelled as such.",
+    "The blind quality score is one evaluator’s artifact judgment on one sample per cell, not a statistical estimate.",
+    "The working tree is uncommitted and CI has not been run on this branch; local macOS tests and both plugin validators pass."
+  ],
+  "evidence_paths": {
+    "deterministic_source": "/private/tmp/sf-deterministic-results.json",
+    "quota_attempts": [
+      "/private/tmp/sf-agy-B-opt-bugfix-p1.json",
+      "/private/tmp/sf-agy-B-opt-brownfield-p1.json"
+    ],
+    "working_tree_test_log": "/private/tmp/sf-final-npm-test-now.log",
+    "plugin_validation_logs": [
+      "/private/tmp/sf-final-agy-validate-now.log",
+      "/private/tmp/sf-final-claude-validate-now.log"
+    ]
+  }
+}

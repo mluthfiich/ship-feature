@@ -3018,3 +3018,165 @@ test('dependency scheduling enforces per-task failure propagation, task-order vi
   assert.deepStrictEqual(tEarly.allowedParallelPairs, []);
   assert.deepStrictEqual(tEarly.unexpectedOverlaps, [['backend-engineer', 'frontend-engineer']]);
 });
+
+test('Task graph rejects duplicate fields, normalized alias collisions, and malformed segments', () => {
+  const mkSec12 = (rows) => Array.from({ length: 14 }, (_, i) => {
+    const n = i + 1;
+    if (n === 8) return '## 8. Backend ownership\nAllowed write paths:\n- src/api/\n';
+    if (n === 12) return `## 12. Atomic tasks\nTask graph:\n${rows.join('\n')}\n`;
+    return `## ${n}. Section ${n}\nDetails.\n`;
+  }).join('\n');
+
+  const dupDeps = wf.parseContractDependencies(mkSec12([
+    '- T1 | backend-engineer | deps: none | paths: src/api/a.js | ac: AC-1 | check: npm test',
+    '- T2 | backend-engineer | deps: T1 | deps: none | paths: src/api/b.js | ac: AC-1 | check: npm test',
+  ]));
+  assert.ok(dupDeps.problems.some((p) => /T2 declares duplicate "deps" field/.test(p)));
+
+  const aliasCollision = wf.parseContractDependencies(mkSec12([
+    '- T1 | backend-engineer | deps: none | paths: src/api/a.js | ac: AC-1 | check: npm test',
+    '- T2 | backend-engineer | dep: T1 | deps: none | path: src/api/b.js | paths: src/api/c.js | ac: AC-1 | acs: AC-2 | check: npm test | completion: npm run build',
+  ]));
+  assert.ok(aliasCollision.problems.some((p) => /duplicate "deps" field via aliases "dep" and "deps"/.test(p)));
+  assert.ok(aliasCollision.problems.some((p) => /duplicate "paths" field via aliases "path" and "paths"/.test(p)));
+  assert.ok(aliasCollision.problems.some((p) => /duplicate "ac" field via aliases "ac" and "acs"/.test(p)));
+  assert.ok(aliasCollision.problems.some((p) => /duplicate "check" field via aliases "check" and "completion"/.test(p)));
+
+  const malformedSeg = wf.parseContractDependencies(mkSec12([
+    '- T1 | backend-engineer | deps: none | stray-text | paths: src/api/a.js | check: npm test',
+  ]));
+  assert.ok(malformedSeg.problems.some((p) => /malformed segment "stray-text"/.test(p)));
+});
+
+test('API contract validation: explicit no-body status, REST protocol classification, WebSocket/IPC, and NOT_APPLICABLE contradictions', () => {
+  // 1. Mentioning 204/304 in prose/notes must NOT falsely fail a 200 OK endpoint with Response DTO.
+  const notesWith204 = [
+    'API status: AGREED',
+    'Interface: HTTP',
+    'Method: PUT',
+    'Route: /api/items/:id',
+    'Authentication: Bearer JWT',
+    'Path parameters: id (uuid)',
+    'Request body: { name: string }',
+    'Success status: 200 OK',
+    'Response DTO: { id: string, name: string }',
+    'Validation: name non-empty <= 120 chars',
+    'Errors: 400 VALIDATION_ERROR, 404 NOT_FOUND',
+    'Notes: Unlike DELETE (204 No Content), PUT returns the updated DTO; conditional GET may return 304.',
+  ].join('\n');
+  const resNotes = wf.evaluateApiReadiness(notesWith204);
+  assert.strictEqual(resNotes.status, 'AGREED', `Expected AGREED, got: ${resNotes.reason}`);
+  assert.strictEqual(resNotes.complete, true);
+
+  // 2. Explicit 204 No Content with Response: none passes, while Response DTO + Success status: 204 fails.
+  const valid204 = [
+    'API status: AGREED',
+    'Interface: REST',
+    'Method: DELETE',
+    'Route: /api/items/:id',
+    'Authentication: Bearer JWT',
+    'Path parameters: id (uuid)',
+    'Request: none',
+    'Success status: 204 No Content',
+    'Response: none',
+    'Validation: id must be valid uuid',
+    'Errors: 404 NOT_FOUND',
+  ].join('\n');
+  assert.strictEqual(wf.evaluateApiReadiness(valid204).status, 'AGREED');
+
+  const bad204Dto = valid204.replace('Response: none', 'Response DTO: { deleted: true }');
+  const resBad204 = wf.evaluateApiReadiness(bad204Dto);
+  assert.strictEqual(resBad204.status, 'PARTIAL');
+  assert.ok(resBad204.missing.some((m) => /contradictory response DTO with 204/i.test(m)));
+
+  // 3. Interface: REST without HTTP prefix still runs HTTP validation (must require Method/Route).
+  const restMissingRoute = [
+    'API status: AGREED',
+    'Interface: REST API',
+    'Input: { name: string }',
+    'Output: { id: string }',
+    'Errors: 400 VALIDATION_ERROR',
+  ].join('\n');
+  const resRest = wf.evaluateApiReadiness(restMissingRoute);
+  assert.strictEqual(resRest.status, 'PARTIAL');
+  assert.ok(resRest.missing.some((m) => /HTTP method and route/i.test(m)));
+
+  // 4. Valid WebSocket and IPC contracts pass non-HTTP validation.
+  const validWs = [
+    'API status: AGREED',
+    'Interface: WebSocket /ws/notifications',
+    'Input: { type: "subscribe", channel: string }',
+    'Output: { type: "event", payload: object }',
+    'Errors: close 4001 UNAUTHORIZED, { type: "error", code: "BAD_FRAME" }',
+  ].join('\n');
+  assert.strictEqual(wf.evaluateApiReadiness(validWs).status, 'AGREED');
+
+  const validIpc = [
+    'API status: AGREED',
+    'Interface: IPC channel worker:sync',
+    'Input: { jobId: string }',
+    'Output: { ok: boolean, syncedCount: number }',
+    'Errors: { ok: false, code: "SYNC_FAILED" }',
+  ].join('\n');
+  assert.strictEqual(wf.evaluateApiReadiness(validIpc).status, 'AGREED');
+
+  // 5. Contradictory NOT_APPLICABLE with concrete WebSocket or IPC interface fails closed.
+  const badNaWs = 'API status: NOT_APPLICABLE\nReason: No HTTP endpoints\nInterface: WebSocket /ws/events';
+  assert.strictEqual(wf.evaluateApiReadiness(badNaWs).status, 'UNRESOLVED');
+
+  const badNaIpc = 'API status: NOT_APPLICABLE\nReason: No REST API\nInterface: IPC worker:sync';
+  assert.strictEqual(wf.evaluateApiReadiness(badNaIpc).status, 'UNRESOLVED');
+});
+
+test('workflow-check check --compact, punctuation-tolerant artifact status, and full error diagnostics in compact mode', () => {
+  const { spawnSync } = require('node:child_process');
+  const cli = path.join(__dirname, '..', 'skills', 'ship-feature', 'scripts', 'workflow-check.js');
+
+  const body = numberedDoc(14, '## 15. Risks, open questions, and Workflow State\nNone.\n');
+  const rev = wf.computeContractRevision(body);
+  // Trailing semicolon after NOT_APPLICABLE in Artifacts row must parse cleanly.
+  const dir = writeWs({
+    'docs/task-contract.md': makeContract(body, [
+      'Phase: AWAITING_APPROVAL',
+      'Mode: lean',
+      `Contract revision: ${rev}`,
+      'Approval: pending',
+      'Agents:',
+      '- pm-architect | pm-1 | 2026-12-15T10:00:00Z | 2026-12-15T10:01:00Z | COMPLETED | native',
+      '- researcher | - | - | - | NOT_APPLICABLE | native',
+      '- ui-ux-designer | - | - | - | NOT_APPLICABLE | native',
+      '- seo-specialist | - | - | - | NOT_APPLICABLE | native',
+      'Artifacts: research-report NOT_APPLICABLE; (backend bugfix) | ui-ux-spec NOT_APPLICABLE; (backend bugfix) | seo-spec NOT_APPLICABLE; (backend bugfix)',
+    ].join('\n')),
+  });
+
+  const checkOk = spawnSync(process.execPath, [cli, 'check', dir, '--compact'], { encoding: 'utf8' });
+  assert.strictEqual(checkOk.status, 0, checkOk.stdout + checkOk.stderr);
+  const checkJson = JSON.parse(checkOk.stdout);
+  assert.strictEqual(checkJson.ok, true);
+  assert.strictEqual(checkJson.action, 'WAIT_FOR_HUMAN_APPROVAL');
+  assert.strictEqual(checkJson.computedRevision, rev);
+  assert.strictEqual(checkJson.decision, 'WAIT_FOR_HUMAN_APPROVAL');
+
+  // Compact resume & timing preserve full error diagnostics on invalid state.
+  const badDir = writeWs({
+    'docs/task-contract.md': makeContract(body, [
+      'Phase: PHASE_2',
+      'Mode: lean',
+      `Contract revision: ${rev}`,
+      `Approval: approved (${rev}, turn 2)`,
+      'Agents:',
+      '- pm-architect | pm-1 | bad-timestamp | 2026-12-15T10:01:00Z | COMPLETED | native',
+      '- pm-architect | pm-2 | 2026-12-15T10:02:00Z | 2026-12-15T10:03:00Z | COMPLETED | native',
+    ].join('\n')),
+  });
+  const resumeErr = spawnSync(process.execPath, [cli, 'resume', badDir, '--compact'], { encoding: 'utf8' });
+  const rJson = JSON.parse(resumeErr.stdout);
+  assert.strictEqual(rJson.action, 'BLOCKED_AGENT_STATUS');
+  assert.ok(Array.isArray(rJson.problems) && rJson.problems.length > 0, 'resume --compact preserves problems on error');
+
+  const timingErr = spawnSync(process.execPath, [cli, 'timing', path.join(badDir, 'docs', 'task-contract.md'), '--compact'], { encoding: 'utf8' });
+  const tJson = JSON.parse(timingErr.stdout);
+  assert.ok(Array.isArray(tJson.invalidIntervals) && tJson.invalidIntervals.length > 0, 'timing --compact preserves invalidIntervals');
+  assert.ok(Array.isArray(tJson.duplicateAgents) && tJson.duplicateAgents.length > 0, 'timing --compact preserves duplicateAgents');
+});

@@ -634,12 +634,21 @@ function evaluateApiReadiness(sec7) {
   const otherLines = text.split('\n').map((l) => l.trim()).filter((l) => l && !/^API status:/i.test(l));
 
   if (declared === 'NOT_APPLICABLE') {
-    const hasDeclaredInterface = /^Method:\s*(?:GET|POST|PUT|PATCH|DELETE|HEAD|OPTIONS)\b/im.test(text)
+    const rawIface = /^Interface:\s*(.*)$/im.exec(text);
+    const rawIfaceVal = rawIface ? rawIface[1].trim() : '';
+    const hasConcreteInterfaceLine = Boolean(
+      rawIface
+      && rawIfaceVal
+      && !isPlaceholderValue(rawIfaceVal)
+      && !/^(?:none|n\/a|not[_\s-]?applicable)\b/i.test(rawIfaceVal),
+    );
+    const hasDeclaredInterface = hasConcreteInterfaceLine
+      || /^Method:\s*(?:GET|POST|PUT|PATCH|DELETE|HEAD|OPTIONS)\b/im.test(text)
       || /^Route:\s*\/\S*/im.test(text)
       || /\b(?:GET|POST|PUT|PATCH|DELETE|HEAD|OPTIONS)\s+\/\S*/.test(text)
-      || /^Request(?:\s+DTO|\s+schema|\s+body)?:\s*\S+/im.test(text)
-      || /^Response(?:\s+DTO|\s+schema|\s+body)?:\s*\S+/im.test(text)
-      || /^Interface:\s*(?:HTTP|REST|GraphQL|gRPC|RPC|CLI|Event|Queue)\b/im.test(text);
+      || /^Request(?:\s+DTO|\s+schema|\s+body)?:\s*(?!none\b|n\/a\b|not[_\s-]?applicable\b)\S+/im.test(text)
+      || /^Response(?:\s+DTO|\s+schema|\s+body)?:\s*(?!none\b|n\/a\b|not[_\s-]?applicable\b)\S+/im.test(text)
+      || /^(?:Input|Output|Payload):\s*(?!none\b|n\/a\b|not[_\s-]?applicable\b)\S+/im.test(text);
     if (hasDeclaredInterface) {
       return {
         status: 'UNRESOLVED',
@@ -685,9 +694,12 @@ function evaluateApiReadiness(sec7) {
 
   const ifaceMatch = /^Interface:\s*(.+)$/im.exec(text);
   const ifaceType = ifaceMatch ? ifaceMatch[1].trim() : '';
-  const looksHttp = /^http/i.test(ifaceType)
+  const nonHttpIface = /^(?:ws|websocket|ipc|grpc|graphql|rpc|cli|event|queue|library|sdk|webhook|pubsub|amqp|kafka)\b/i.test(ifaceType);
+  const looksHttp = !nonHttpIface && (
+    /^(?:https?|rest(?:ful)?(?:\s+api)?)\b/i.test(ifaceType)
     || /\b(?:GET|POST|PUT|PATCH|DELETE|HEAD|OPTIONS)\s+\/\S*/.test(text)
-    || /^Method:\s*(?:GET|POST|PUT|PATCH|DELETE|HEAD|OPTIONS)\b/im.test(text);
+    || /^Method:\s*(?:GET|POST|PUT|PATCH|DELETE|HEAD|OPTIONS)\b/im.test(text)
+  );
 
   function extractFieldLines(blockText, fieldRegex) {
     const lines = blockText.split('\n');
@@ -792,8 +804,19 @@ function evaluateApiReadiness(sec7) {
       ? (respDtoField.inlineVal || respDtoField.nextNonEmpty)
       : (respGenericField.found ? (respGenericField.inlineVal || respGenericField.nextNonEmpty) : '');
     const hasNoBodyDecl = /^Response(?:\s+body)?:\s*none\b/im.test(blockText) || /\bno\s+response\s+body\b/i.test(blockText);
-    const hasNoBodyStatus = /\b(?:204(?:\s+No\s+Content)?|205(?:\s+Reset\s+Content)?|304(?:\s+Not\s+Modified)?)\b/i.test(blockText);
-    const hasBodySuccessStatus = /^Success(?:\s+status)?:\s*(?:200|201|202)\b/im.test(blockText);
+    const statusField = extractFieldLines(blockText, /^(?:Success(?:\s+status)?|Status(?:\s+code)?):\s*(.*)$/i);
+    const statusFieldVal = statusField.found ? `${statusField.inlineVal} ${statusField.nextNonEmpty}`.trim() : '';
+    const noBodyStatusPattern = /\b(?:204(?:\s+No\s+Content)?|205(?:\s+Reset\s+Content)?|304(?:\s+Not\s+Modified)?)\b/i;
+    const responseLineNoBodyStatus = /^Response(?:\s+(?:DTO|schema|body))?:\s*(?:none\b[^.\n]*\b(?:204|205|304)\b|(?:204|205|304)\b)/im.test(blockText);
+    const hasNoBodyStatus = Boolean(
+      (statusField.found && noBodyStatusPattern.test(statusFieldVal))
+      || responseLineNoBodyStatus
+      || (!statusField.found && /^->\s*(?:204|205|304)\b/m.test(blockText)),
+    );
+    const hasBodySuccessStatus = Boolean(
+      (statusField.found && /\b(?:200|201|202)\b/.test(statusFieldVal))
+      || /^Success(?:\s+status)?:\s*(?:200|201|202)\b/im.test(blockText),
+    );
     const respIsBareStatus = /^\d{3}(?:\s+[A-Za-z ]+)?$/.test(respVal);
     const hasResponseDto = Boolean(
       respVal
@@ -1230,20 +1253,46 @@ function parseContractDependencies(contractMarkdown, { caseInsensitivePaths = de
       } else if (!WORKER_AGENTS.includes(owner)) {
         problems.push(`task ${id} owner "${owner}" is unsupported in Task graph (supported: backend-engineer, frontend-engineer; use Specialist dependencies for Phase 1 specialists)`);
       }
+      const TASK_FIELD_ALIASES = {
+        dep: 'deps',
+        deps: 'deps',
+        path: 'paths',
+        paths: 'paths',
+        ac: 'ac',
+        acs: 'ac',
+        check: 'check',
+        completion: 'check',
+        reason: 'reason',
+      };
       const fields = {};
+      const seenFieldSources = new Map();
       for (const seg of parts.slice(2)) {
         const kv = /^([a-zA-Z_-]+)\s*:\s*(.*)$/.exec(seg);
-        if (kv) fields[kv[1].toLowerCase()] = kv[2].trim();
+        if (!kv) {
+          problems.push(`task ${id} has malformed segment "${seg}" (expected key: value)`);
+          continue;
+        }
+        const rawKey = kv[1].toLowerCase();
+        const canonicalKey = TASK_FIELD_ALIASES[rawKey] || rawKey;
+        if (Object.prototype.hasOwnProperty.call(fields, canonicalKey)) {
+          const prevKey = seenFieldSources.get(canonicalKey);
+          problems.push(prevKey === rawKey
+            ? `task ${id} declares duplicate "${canonicalKey}" field`
+            : `task ${id} declares duplicate "${canonicalKey}" field via aliases "${prevKey}" and "${rawKey}"`);
+          continue;
+        }
+        seenFieldSources.set(canonicalKey, rawKey);
+        fields[canonicalKey] = kv[2].trim();
       }
-      const deps = parseListField(fields.deps || fields.dep || '');
+      const deps = parseListField(fields.deps || '');
       const seenTaskDeps = new Set();
       for (const d of deps) {
         const dCanon = normalizeTaskId(d);
         if (seenTaskDeps.has(dCanon)) problems.push(`task ${id} lists duplicate dependency "${d}"`);
         seenTaskDeps.add(dCanon);
       }
-      const hasPathsField = Object.prototype.hasOwnProperty.call(fields, 'paths') || Object.prototype.hasOwnProperty.call(fields, 'path');
-      const rawPathsVal = (fields.paths !== undefined ? fields.paths : (fields.path !== undefined ? fields.path : '')).trim();
+      const hasPathsField = Object.prototype.hasOwnProperty.call(fields, 'paths');
+      const rawPathsVal = (fields.paths !== undefined ? fields.paths : '').trim();
       let nonWriting = false;
       const reason = (fields.reason || '').trim();
       let paths = [];
@@ -1265,8 +1314,8 @@ function parseContractDependencies(contractMarkdown, { caseInsensitivePaths = de
           problems.push(`task ${id} has no concrete paths declared`);
         }
       }
-      const acs = parseListField(fields.ac || fields.acs || '');
-      const check = (fields.check || fields.completion || '').trim();
+      const acs = parseListField(fields.ac || '');
+      const check = (fields.check || '').trim();
       if (!check) problems.push(`task ${id} is missing a completion check (check:)`);
       const seenTaskPaths = new Set();
       for (const p of paths) {
@@ -1621,6 +1670,10 @@ function parseWorkflowState(contractMarkdown) {
     artifacts[kind] = { status, detail };
   }
 
+  function cleanStatusToken(raw) {
+    return String(raw || '').split(/\s+/)[0].replace(/[;,:.()]+$/, '');
+  }
+
   function pushArtifactRow(rawRow) {
     const rest = rawRow.replace(/^[-*]\s+/, '').trim();
     if (!rest || rest.includes('<status>')) return;
@@ -1628,7 +1681,7 @@ function parseWorkflowState(contractMarkdown) {
     if (segs.length >= 2) {
       const first = segs[0].replace(/^`|`$/g, '').toLowerCase();
       if (VALID_ARTIFACT_KINDS.has(first)) {
-        recordArtifact(first, segs[1].split(/\s+/)[0], segs.slice(1).join(' | '));
+        recordArtifact(first, cleanStatusToken(segs[1]), segs.slice(1).join(' | '));
         return;
       }
       let matchedAny = false;
@@ -1636,7 +1689,7 @@ function parseWorkflowState(contractMarkdown) {
         const kv = /^(research-report|ui-ux-spec|seo-spec)\s*[:=]?\s*(.+)$/i.exec(seg);
         if (kv) {
           matchedAny = true;
-          recordArtifact(kv[1].toLowerCase(), kv[2].split(/\s+/)[0], kv[2]);
+          recordArtifact(kv[1].toLowerCase(), cleanStatusToken(kv[2]), kv[2]);
         }
       }
       if (!matchedAny) {
@@ -1646,7 +1699,7 @@ function parseWorkflowState(contractMarkdown) {
     }
     const kv = /^(research-report|ui-ux-spec|seo-spec)\s*[:=]\s*(.+)$/i.exec(rest);
     if (kv) {
-      recordArtifact(kv[1].toLowerCase(), kv[2].split(/\s+/)[0], kv[2]);
+      recordArtifact(kv[1].toLowerCase(), cleanStatusToken(kv[2]), kv[2]);
     } else {
       artifactProblems.push(`malformed artifact row "${rest}"`);
     }
@@ -3481,6 +3534,7 @@ function main(argv) {
       '  hash <file>                      Print sha256:<short> for artifact staleness tracking',
       '  revision <task-contract.md>      Print deterministic revision id of sections 1-14',
       '  validate <kind> <file.md> [--compact] Validate research-report | ui-ux-spec | seo-spec | task-contract',
+      '  check <workspaceDir> [--compact] Run validate + revision + resume + schedule in one call',
       '  resume <workspaceDir> [--compact] Inspect docs/task-contract.md and print next resume action JSON',
       '  schedule <workspaceDir> [--compact|--explain] Print dependency-aware wave schedule JSON for current phase',
       '  timing <task-contract.md> [--compact] Compute actual agent durations and parallel overlap JSON',
@@ -3522,12 +3576,61 @@ function main(argv) {
     }
     return res.ok ? 0 : 1;
   }
+  if (cmd === 'check') {
+    const compact = argv.includes('--compact');
+    const posArgs = argv.slice(1).filter((a) => a !== '--compact');
+    const ws = posArgs[0] || process.cwd();
+    const contractFile = path.join(ws, 'docs', 'task-contract.md');
+    if (!fs.existsSync(contractFile)) {
+      const payload = { ok: false, action: 'START_FRESH', reason: `Contract not found: ${contractFile}` };
+      console.log(compact ? JSON.stringify(payload) : JSON.stringify(payload, null, 2));
+      return 1;
+    }
+    const contractText = fs.readFileSync(contractFile, 'utf8');
+    const validation = validateArtifact('task-contract', contractText);
+    const computedRevision = computeContractRevision(contractText);
+    const res = computeResumeAction(ws);
+    const st = res.state || {};
+    const sched = res.schedule || computeSchedule(st, ws);
+    const problems = [
+      ...(validation.ok ? [] : validation.errors),
+      ...(res.problems || []),
+    ];
+    const blockedBy = res.blockedBy || (sched && sched.blockedBy) || [];
+    const warnings = [...(validation.warnings || []), ...((sched && sched.warnings) || [])];
+    const ok = validation.ok && !String(res.action || '').startsWith('BLOCKED_') && sched.decision !== 'BLOCKED';
+    const payload = compact
+      ? {
+        ok,
+        computedRevision,
+        recordedRevision: st.recordedRevision || null,
+        phase: st.phase || null,
+        mode: st.mode || null,
+        approvalValid: Boolean(st.approvalValidForCurrentRevision),
+        action: res.action,
+        decision: sched.decision,
+        wave: sched.wave,
+        agents: res.agents || sched.agents || [],
+        parallelEligible: Boolean(sched.parallelEligible),
+        waitingFor: res.waitingFor || sched.waitingFor || [],
+        ...(problems.length > 0 ? { problems } : {}),
+        ...(blockedBy.length > 0 ? { blockedBy } : {}),
+        ...(warnings.length > 0 ? { warnings } : {}),
+        reason: res.reason,
+      }
+      : { ok, computedRevision, validation, resume: res, schedule: sched };
+    console.log(compact ? JSON.stringify(payload) : JSON.stringify(payload, null, 2));
+    return ok ? 0 : 1;
+  }
   if (cmd === 'resume') {
     const compact = argv.includes('--compact');
     const posArgs = argv.slice(1).filter((a) => a !== '--compact');
     const res = computeResumeAction(posArgs[0] || process.cwd());
     if (compact) {
       const st = res.state || {};
+      const blockedBy = res.blockedBy || (res.schedule && res.schedule.blockedBy) || [];
+      const warnings = res.warnings || (res.schedule && res.schedule.warnings) || [];
+      const problems = res.problems || [];
       const summary = {
         action: res.action,
         reason: res.reason,
@@ -3536,10 +3639,11 @@ function main(argv) {
         recordedRevision: st.recordedRevision || null,
         approvalValid: Boolean(st.approvalValidForCurrentRevision),
         agents: res.agents || [],
-        parallelEligible: Boolean(res.parallelEligible),
-        waitingFor: res.waitingFor || [],
-        blockedBy: res.blockedBy || [],
-        warnings: res.warnings || [],
+        parallelEligible: Boolean(res.parallelEligible || (res.schedule && res.schedule.parallelEligible)),
+        waitingFor: res.waitingFor || (res.schedule && res.schedule.waitingFor) || [],
+        blockedBy,
+        ...(problems.length > 0 ? { problems } : {}),
+        warnings,
         completedSteps: res.completedSteps || [],
       };
       console.log(JSON.stringify(summary));
@@ -3600,11 +3704,13 @@ function main(argv) {
     const result = computeTiming(st);
     if (compact) {
       console.log(JSON.stringify({
+        status: result.status,
         activeUnionMs: result.activeUnionMs,
         longestAgent: result.longestAgent,
         allowedParallelPairs: result.allowedParallelPairs,
         unexpectedOverlaps: result.unexpectedOverlaps,
-        errors: result.errors,
+        ...(result.invalidIntervals && result.invalidIntervals.length > 0 ? { invalidIntervals: result.invalidIntervals } : {}),
+        ...(result.duplicateAgents && result.duplicateAgents.length > 0 ? { duplicateAgents: result.duplicateAgents } : {}),
       }));
     } else {
       console.log(JSON.stringify(result, null, 2));

@@ -169,7 +169,7 @@ test('context-pack --compact elides verbose NOT_APPLICABLE sections, filters Tas
     '## 15. Risks, open questions, and Workflow State\n### Workflow State\nPhase: PHASE_2\nMode: lean\nContract revision: rev-1234567890ab\nApproval: approved (rev-1234567890ab, turn 2)',
   ].join('\n\n') + '\n';
 
-  const full = cp.buildContextPack({ role: 'backend', contractText: verboseContract, focus: ['AC-1'] });
+  const full = cp.buildContextPack({ role: 'backend', contractText: verboseContract, focus: ['AC-1'], compact: false });
   const compact = cp.buildContextPack({ role: 'backend', contractText: verboseContract, focus: ['AC-1'], compact: true, maxBytes: 100 });
   assert.strictEqual(compact.ok, true);
   assert.ok(compact.bytes < full.bytes, `compact (${compact.bytes}) must be strictly smaller than full (${full.bytes})`);
@@ -205,4 +205,97 @@ test('context-pack --compact elides verbose NOT_APPLICABLE sections, filters Tas
 
   const badProf = spawnSync(process.execPath, [SCRIPT, 'profile', '--agent', 'nonexistent'], { encoding: 'utf8' });
   assert.strictEqual(badProf.status, 1);
+});
+
+test('context-pack: lean inheritance, invalid mode, transitive deps, single-task filter, unknown dep, and fenced code preservation', () => {
+  const mkContract = ({ mode = 'lean', sec3 = 'Express API.', sec12 }) => [
+    '## 1. Feature summary and goals\nBuild orders flow.',
+    '## 2. In-scope / out-of-scope\nIn-scope: orders.',
+    `## 3. Existing architecture findings and conventions\n${sec3}`,
+    '## 4. Assumptions and decisions\nNone.',
+    '## 5. Edge cases and failure scenarios\nReject invalid payloads.',
+    '## 6. DB schema, constraints, indexes, migration and rollback\n- NOT_APPLICABLE: No DB changes needed for this prototype.',
+    '## 7. API contract\nAPI status: AGREED\nInterface: HTTP\nMethod: GET\nRoute: /api/orders\nAuthentication: none\nRequest: none\nResponse DTO: { orders: [] }\nValidation: none\nErrors: 500 INTERNAL_ERROR',
+    '## 8. Backend ownership + allowed paths\nAllowed write paths:\n- src/api/',
+    '## 9. Frontend ownership + allowed paths\nAllowed write paths:\n- src/ui/',
+    '## 10. UI/UX and SEO requirements\n- UI/UX: NOT_APPLICABLE\n- SEO: NOT_APPLICABLE',
+    '## 11. Shared files + one owner per file\nNone.',
+    `## 12. Atomic tasks, dependencies, completion checks\n${sec12}`,
+    '## 13. Acceptance criteria\nAC-1: List orders.',
+    '## 14. Test strategy and commands\nnpm test',
+    `## 15. Risks, open questions, and Workflow State\n### Workflow State\nPhase: PHASE_2\nMode: ${mode}\nContract revision: rev-abcdef123456\nApproval: approved (rev-abcdef123456, turn 2)`,
+  ].join('\n\n') + '\n';
+
+  // 1. Lean inherited from Workflow State auto-enables compact mode even without --mode or --compact
+  const multiLevel = mkContract({
+    mode: 'lean',
+    sec12: [
+      'Task graph:',
+      '- T1 | backend-engineer | deps: none | paths: src/api/store.js | ac: AC-1 | check: npm test',
+      '- T2 | backend-engineer | deps: T1 | paths: src/api/service.js | ac: AC-1 | check: npm test',
+      '- T3 | frontend-engineer | deps: T2 | paths: src/ui/Orders.jsx | ac: AC-1 | check: npm run build',
+      '- T4 | backend-engineer | deps: none | paths: src/api/unrelated.js | ac: AC-1 | check: npm test',
+    ].join('\n'),
+  });
+  const inherited = cp.buildContextPack({ role: 'frontend', contractText: multiLevel });
+  assert.strictEqual(inherited.ok, true);
+  assert.strictEqual(inherited.compact, true, 'Mode: lean inherited from Workflow State auto-compacts');
+  // 2. Transitive dependency closure keeps T3 -> T2 -> T1 in order and omits unrelated T4
+  assert.match(inherited.markdown, /T1 \| backend-engineer/);
+  assert.match(inherited.markdown, /T2 \| backend-engineer/);
+  assert.match(inherited.markdown, /T3 \| frontend-engineer/);
+  assert.doesNotMatch(inherited.markdown, /T4 \| backend-engineer/);
+  assert.ok(inherited.markdown.indexOf('T1 |') < inherited.markdown.indexOf('T2 |'));
+  assert.ok(inherited.markdown.indexOf('T2 |') < inherited.markdown.indexOf('T3 |'));
+
+  // 3. Single-task Task graph still applies role filtering (frontend omits backend-only single task)
+  const singleTask = mkContract({
+    mode: 'lean',
+    sec12: 'Task graph:\n- T1 | backend-engineer | deps: none | paths: src/api/store.js | ac: AC-1 | check: npm test',
+  });
+  const feSingle = cp.buildContextPack({ role: 'frontend', contractText: singleTask });
+  assert.strictEqual(feSingle.ok, true);
+  assert.doesNotMatch(feSingle.markdown, /T1 \| backend-engineer/);
+  assert.match(feSingle.markdown, /1 unrelated task\(s\) omitted/);
+
+  // 4. Unknown dependency fails closed instead of being silently ignored
+  const unknownDep = mkContract({
+    mode: 'lean',
+    sec12: 'Task graph:\n- T1 | frontend-engineer | deps: T99 | paths: src/ui/Orders.jsx | ac: AC-1 | check: npm test',
+  });
+  const unknownRes = cp.buildContextPack({ role: 'frontend', contractText: unknownDep });
+  assert.strictEqual(unknownRes.ok, false);
+  assert.match(unknownRes.error, /unknown dependency.*T1->T99/i);
+
+  // 5. Invalid mode fails closed via API and CLI
+  const badMode = cp.buildContextPack({ role: 'backend', contractText: singleTask, mode: 'turbo' });
+  assert.strictEqual(badMode.ok, false);
+  assert.match(badMode.error, /Invalid mode/);
+  const badContractMode = cp.buildContextPack({ role: 'backend', contractText: mkContract({ mode: 'turbo', sec12: 'Task graph:\n- T1 | backend-engineer | deps: none | paths: src/api/a.js | ac: AC-1 | check: npm test' }) });
+  assert.strictEqual(badContractMode.ok, false);
+  assert.match(badContractMode.error, /Invalid contract Mode/);
+
+  // 6. Fenced code block whitespace (blank lines & trailing spaces) is preserved during compaction
+  const fencedBody = [
+    'Before fence.   ',
+    '',
+    '',
+    '',
+    '```js',
+    'const a = 1;  ',
+    '',
+    '',
+    'const b = 2;',
+    '```',
+    '',
+    '',
+    '',
+    'After fence.   ',
+  ].join('\n');
+  const fencedContract = mkContract({ mode: 'lean', sec3: fencedBody, sec12: 'Task graph:\n- T1 | backend-engineer | deps: none | paths: src/api/a.js | ac: AC-1 | check: npm test' });
+  const fencedPack = cp.buildContextPack({ role: 'backend', contractText: fencedContract });
+  assert.strictEqual(fencedPack.ok, true);
+  assert.ok(fencedPack.markdown.includes('const a = 1;  \n\n\nconst b = 2;'), 'code inside fence preserved byte-for-byte');
+  assert.ok(fencedPack.markdown.includes('Before fence.\n\n```js'), 'excess blank lines & trailing spaces outside fence compacted');
+  assert.ok(fencedPack.markdown.includes('```\n\nAfter fence.'), 'excess blank lines after fence compacted');
 });

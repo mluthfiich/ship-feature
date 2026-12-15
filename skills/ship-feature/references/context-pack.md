@@ -37,7 +37,7 @@ node scripts/context-pack.js build --role <role> --contract docs/task-contract.m
 - `--refs`: documents the agent may read, named only; never paste them into the pack.
 - `--ac`: focus acceptance criteria. The pack fails if an ID is absent from contract sections 10 and 13.
 - `--objective`: optional one-line objective; defaults to contract section 1.
-- `--compact`: elides verbose `NOT_APPLICABLE` sections (never eliding sections 1, 13, or any AC definition) and filters Section 12 `Task graph:` to the target worker's tasks plus direct dependencies.
+- `--compact`: elides verbose `NOT_APPLICABLE` sections (never eliding sections 1, 13, or any AC definition), preserves fenced code blocks during whitespace normalization, and filters Section 12 `Task graph:` to the target worker's tasks plus full transitive dependencies (failing closed on unknown dependencies). Auto-enabled when `--mode lean` is passed or `Mode: lean` is inherited from Workflow State (override with `--no-compact`).
 - `--max-bytes <N>`: optional soft byte budget; reports `budgetExceeded` in `--json` output without truncating safety rules.
 - `--json`: optional structured JSON output (`ok`, `role`, `sections`, `focus`, UTF-8 `bytes`, `uncompactedBytes`, `bytesSaved`, `elidedSections`, `budgetExceeded`, deterministic `sha256`, `markdown`). Default remains Markdown-only stdout for backward compatibility. Never convert `bytes` into fabricated token counts.
 
