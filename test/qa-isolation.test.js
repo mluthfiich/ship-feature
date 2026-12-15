@@ -326,3 +326,28 @@ test('credential files and directories are excluded from the disposable copy', (
     qa.safeCleanup(res.copyDir);
   }
 });
+
+test('qa-isolate.js run fails closed on unknown flags, missing flag values, invalid timeout, and missing workspace', () => {
+  const { ws } = makeWorkspace();
+  const qaCli = path.join(__dirname, '..', 'skills', 'ship-feature', 'scripts', 'qa-isolate.js');
+
+  const unknownFlag = spawnSync(process.execPath, [qaCli, 'run', '--workspace', ws, '--', process.execPath, '-e', 'process.exit(0)'], { encoding: 'utf8' });
+  assert.strictEqual(unknownFlag.status, 1);
+  assert.match(unknownFlag.stderr, /Unknown option for run: --workspace/);
+
+  const missingVal = spawnSync(process.execPath, [qaCli, 'run', ws, '--log-dir', '--', process.execPath, '-e', 'process.exit(0)'], { encoding: 'utf8' });
+  assert.strictEqual(missingVal.status, 1);
+  assert.match(missingVal.stderr, /Missing value for --log-dir/);
+
+  const badTimeout = spawnSync(process.execPath, [qaCli, 'run', ws, '--timeout', 'abc', '--', process.execPath, '-e', 'process.exit(0)'], { encoding: 'utf8' });
+  assert.strictEqual(badTimeout.status, 1);
+  assert.match(badTimeout.stderr, /Invalid --timeout value/);
+
+  const extraPos = spawnSync(process.execPath, [qaCli, 'run', ws, ws, '--', process.execPath, '-e', 'process.exit(0)'], { encoding: 'utf8' });
+  assert.strictEqual(extraPos.status, 1);
+  assert.match(extraPos.stderr, /Unexpected extra positional argument/);
+
+  const missingDir = spawnSync(process.execPath, [qaCli, 'run', path.join(ws, 'does-not-exist'), '--', process.execPath, '-e', 'process.exit(0)'], { encoding: 'utf8' });
+  assert.strictEqual(missingDir.status, 1);
+  assert.match(missingDir.stderr, /Workspace directory does not exist/);
+});

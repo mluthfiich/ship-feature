@@ -646,16 +646,39 @@ async function main(argv) {
     }
     const optsArgs = rest.slice(0, sep);
     const [runCmd, ...runArgs] = rest.slice(sep + 1);
-    const workspaceDir = optsArgs[0] && !optsArgs[0].startsWith('--') ? optsArgs[0] : process.cwd();
+    let workspaceDir = null;
     let timeoutMs = 0;
     let logDir = null;
     const extraEnvNames = [];
     for (let i = 0; i < optsArgs.length; i += 1) {
-      if (optsArgs[i] === '--timeout' && optsArgs[i + 1]) { timeoutMs = Number(optsArgs[++i]); }
-      else if (optsArgs[i] === '--log-dir' && optsArgs[i + 1]) { logDir = optsArgs[++i]; }
-      else if (optsArgs[i] === '--env' && optsArgs[i + 1]) { extraEnvNames.push(optsArgs[++i]); }
+      const tok = optsArgs[i];
+      if (tok === '--timeout') {
+        if (i + 1 >= optsArgs.length) { console.error('Missing value for --timeout'); return 1; }
+        const val = Number(optsArgs[++i]);
+        if (!Number.isFinite(val) || val < 0) { console.error(`Invalid --timeout value: ${optsArgs[i]}`); return 1; }
+        timeoutMs = val;
+      } else if (tok === '--log-dir') {
+        if (i + 1 >= optsArgs.length || optsArgs[i + 1].startsWith('--')) { console.error('Missing value for --log-dir'); return 1; }
+        logDir = optsArgs[++i];
+      } else if (tok === '--env') {
+        if (i + 1 >= optsArgs.length || optsArgs[i + 1].startsWith('--')) { console.error('Missing value for --env'); return 1; }
+        extraEnvNames.push(optsArgs[++i]);
+      } else if (tok.startsWith('-')) {
+        console.error(`Unknown option for run: ${tok}`);
+        return 1;
+      } else if (workspaceDir === null) {
+        workspaceDir = tok;
+      } else {
+        console.error(`Unexpected extra positional argument for run: ${tok}`);
+        return 1;
+      }
     }
-    const result = await runIsolated(workspaceDir, runCmd, runArgs, { timeoutMs, logDir, extraEnvNames });
+    const resolvedWorkspace = workspaceDir || process.cwd();
+    if (!fs.existsSync(resolvedWorkspace) || !fs.statSync(resolvedWorkspace).isDirectory()) {
+      console.error(`Workspace directory does not exist: ${resolvedWorkspace}`);
+      return 1;
+    }
+    const result = await runIsolated(resolvedWorkspace, runCmd, runArgs, { timeoutMs, logDir, extraEnvNames });
     console.log(JSON.stringify(result, null, 2));
     return result.status === 'PASS' ? 0 : 1;
   }
