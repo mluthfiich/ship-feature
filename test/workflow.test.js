@@ -29,8 +29,11 @@ function writeWs(files) {
   return dir;
 }
 
+const RESEARCH_SOURCE = '- Node.js API documentation — https://nodejs.org/docs/latest/api/ (official, checked 2026-12-14). Relevant because the feature uses this API.\n';
+const SEO_SOURCE = '- Google Search Central structured data documentation — https://developers.google.com/search/docs/appearance/structured-data/product (official, checked 2026-12-14). Supports the product structured-data requirements.\n';
+
 test('validateArtifact validates specialist formats, NOT_APPLICABLE rules, and rejects invalid outputs', () => {
-  const goodResearch = numberedDoc(12, 'Source: https://nodejs.org/docs/latest/api/ (official, checked 2026-12-14)\n');
+  const goodResearch = numberedDoc(12, RESEARCH_SOURCE);
   assert.strictEqual(wf.validateArtifact('research-report', goodResearch).ok, true);
 
   const noSourceResearch = numberedDoc(12, 'No URL and no disclosure.\n');
@@ -47,17 +50,17 @@ test('validateArtifact validates specialist formats, NOT_APPLICABLE rules, and r
   assert.strictEqual(htmlRes.ok, false);
   assert.match(htmlRes.errors.join(' '), /must not contain HTML/i);
 
-  const goodSeo = numberedDoc(14, 'Routes: /products, /products/:slug\nSource: https://developers.google.com/search/docs/appearance/structured-data/product (checked 2026-12-14)\nAC-SEO-1: Canonical URL present.\n');
+  const goodSeo = numberedDoc(14, `Routes: /products, /products/:slug\n${SEO_SOURCE}AC-SEO-1: Canonical URL present.\n`);
   assert.strictEqual(wf.validateArtifact('seo-spec', goodSeo).ok, true);
 
-  const badSeo = numberedDoc(14, 'Source: https://example.com\nAC-SEO-1: Canonical.\nWe guarantee #1 ranking on Google.\n');
+  const badSeo = numberedDoc(14, `${SEO_SOURCE}AC-SEO-1: Canonical.\nWe guarantee #1 ranking on Google.\n`);
   assert.strictEqual(wf.validateArtifact('seo-spec', badSeo).ok, false);
 
-  const negatedSeo = numberedDoc(14, 'Source: https://example.com\nAC-SEO-1: Canonical.\n- R-8 No ranking promises. Nothing here guarantees ranking, traffic or rich results.\n');
+  const negatedSeo = numberedDoc(14, `${SEO_SOURCE}AC-SEO-1: Canonical.\n- R-8 No ranking promises. Nothing here guarantees ranking, traffic or rich results.\n`);
   assert.strictEqual(wf.validateArtifact('seo-spec', negatedSeo).ok, true);
-  const cannotSeo = numberedDoc(14, 'Source: https://example.com\nAC-SEO-1: Canonical.\nWe cannot guarantee first page placement.\n');
+  const cannotSeo = numberedDoc(14, `${SEO_SOURCE}AC-SEO-1: Canonical.\nWe cannot guarantee first page placement.\n`);
   assert.strictEqual(wf.validateArtifact('seo-spec', cannotSeo).ok, true);
-  const contrastSeo = numberedDoc(14, 'Source: https://example.com\nAC-SEO-1: Canonical.\nWe do not promise anything, but we guarantee ranking.\n');
+  const contrastSeo = numberedDoc(14, `${SEO_SOURCE}AC-SEO-1: Canonical.\nWe do not promise anything, but we guarantee ranking.\n`);
   assert.strictEqual(wf.validateArtifact('seo-spec', contrastSeo).ok, false);
 
   assert.strictEqual(wf.validateArtifact('seo-spec', 'SEO: NOT_APPLICABLE - internal authenticated admin dashboard.').ok, true);
@@ -65,20 +68,20 @@ test('validateArtifact validates specialist formats, NOT_APPLICABLE rules, and r
 });
 
 test('cross-specialist consistency detects route mismatches, missing citations, and duplicate ACs', () => {
-  const research = numberedDoc(12, 'Source: https://schema.org/Product\n');
+  const research = numberedDoc(12, '- Schema.org Product type documentation — https://schema.org/Product (standard, checked 2026-12-14). Supports the product structured-data decision.\n');
   const uiux = numberedDoc(14, 'Routes: /products, /products/:slug\nAC-UX-1: Product list renders.\n');
-  const seo = numberedDoc(14, 'Routes: /products, /products/:slug\nSource: https://developers.google.com/search/docs\nAC-SEO-1: Product JSON-LD matches visible data.\n');
+  const seo = numberedDoc(14, `Routes: /products, /products/:slug\n${SEO_SOURCE}AC-SEO-1: Product JSON-LD matches visible data.\n`);
   const contract = numberedDoc(15, 'Cites docs/research-report.md, docs/ui-ux-spec.md, docs/seo-spec.md.\n');
 
   const okRes = wf.checkSpecialistConsistency({ contract, research, uiux, seo });
   assert.strictEqual(okRes.ok, true, okRes.contradictions.join('; '));
 
-  const mismatchedSeo = numberedDoc(14, 'Routes: /products, /catalog-legacy\nSource: https://developers.google.com/search/docs\nAC-SEO-1: Canonical.\n');
+  const mismatchedSeo = numberedDoc(14, `${SEO_SOURCE}Routes: /catalog-legacy\nAC-SEO-1: Canonical.\n`);
   const badRoutes = wf.checkSpecialistConsistency({ contract, research, uiux, seo: mismatchedSeo });
   assert.strictEqual(badRoutes.ok, false);
   assert.match(badRoutes.contradictions.join(' '), /\/catalog-legacy/);
 
-  const dupAcSeo = numberedDoc(14, 'Routes: /products\nSource: https://developers.google.com/search/docs\nAC-UX-1: Duplicate ID.\nAC-SEO-1: Canonical.\n');
+  const dupAcSeo = numberedDoc(14, `${SEO_SOURCE}Routes: /products\nAC-UX-1: Duplicate ID.\nAC-SEO-1: Canonical.\n`);
   const dupRes = wf.checkSpecialistConsistency({ contract, research, uiux, seo: dupAcSeo });
   assert.strictEqual(dupRes.ok, false);
   assert.match(dupRes.contradictions.join(' '), /Duplicate acceptance criterion ID AC-UX-1/);
@@ -126,9 +129,9 @@ test('approval binds to contract revision and invalidates when sections 1-14 cha
 test('resume handles all nine workflow recovery checkpoints without duplicating completed work', () => {
   const body = numberedDoc(14, '## 15. Risks\nNone.\n');
   const rev = wf.computeContractRevision(body);
-  const goodResearch = numberedDoc(12, 'Source: https://example.com\n');
+  const goodResearch = numberedDoc(12, RESEARCH_SOURCE);
   const goodUi = numberedDoc(14, 'Routes: /products\nAC-UX-1: Ok.\n');
-  const goodSeo = numberedDoc(14, 'Routes: /products\nSource: https://example.com\nAC-SEO-1: Ok.\n');
+  const goodSeo = numberedDoc(14, `Routes: /products\n${SEO_SOURCE}AC-SEO-1: Ok.\n`);
 
   // 1. After PM pass 1 -> Researcher
   let dir = writeWs({
@@ -236,6 +239,370 @@ test('resume handles all nine workflow recovery checkpoints without duplicating 
     ].join('\n')),
   });
   assert.strictEqual(wf.computeResumeAction(dir).action, 'BLOCKED_FAILED_AGENT');
+});
+
+function completeDoneWorkspace() {
+  const body = numberedDoc(15, 'See docs/research-report.md, docs/ui-ux-spec.md, and docs/seo-spec.md.\n');
+  const rev = wf.computeContractRevision(body);
+  const lines = [
+    'Phase: DONE',
+    `Contract revision: ${rev}`,
+    `Approval: approved (${rev}, turn 3)`,
+    'Agents: pm-architect | p1 | t0 | t1 | COMPLETED | native',
+    'Agents: researcher | r1 | t1 | t2 | COMPLETED | native',
+    'Agents: ui-ux-designer | u1 | t2 | t3 | COMPLETED | native',
+    'Agents: seo-specialist | s1 | t3 | t4 | COMPLETED | native',
+    'Agents: pm-architect-pass-2 | p2 | t4 | t5 | COMPLETED | native',
+    'Agents: backend-engineer | b1 | t5 | t6 | COMPLETED | native',
+    'Agents: frontend-engineer | f1 | t5 | t6 | COMPLETED | native',
+    'Agents: spec-compliance-reviewer | sr1 | t6 | t7 | COMPLETED | native',
+    'Agents: quality-unslop-reviewer | qr1 | t6 | t7 | COMPLETED | native',
+    'Agents: qa-engineer | q1 | t8 | t9 | COMPLETED | native',
+  ];
+  return {
+    body,
+    rev,
+    dir: writeWs({
+      'docs/task-contract.md': makeContract(body, lines.join('\n')),
+      'docs/research-report.md': numberedDoc(12, RESEARCH_SOURCE),
+      'docs/ui-ux-spec.md': numberedDoc(14, 'Routes: /products\nAC-UX-1: Ok.\n'),
+      'docs/seo-spec.md': numberedDoc(14, `Routes: /products\n${SEO_SOURCE}AC-SEO-1: Ok.\n`),
+    }),
+    lines,
+  };
+}
+
+test('DONE is reported only when the terminal state is fully valid', () => {
+  const good = completeDoneWorkspace();
+  const done = wf.computeResumeAction(good.dir);
+  assert.strictEqual(done.action, 'REPORT_DONE', done.reason);
+
+  const mutated = (mutate) => {
+    const lines = [...good.lines];
+    mutate(lines);
+    return writeWs({
+      'docs/task-contract.md': makeContract(good.body, lines.join('\n')),
+      'docs/research-report.md': numberedDoc(12, RESEARCH_SOURCE),
+      'docs/ui-ux-spec.md': numberedDoc(14, 'Routes: /products\nAC-UX-1: Ok.\n'),
+      'docs/seo-spec.md': numberedDoc(14, `Routes: /products\n${SEO_SOURCE}AC-SEO-1: Ok.\n`),
+    });
+  };
+
+  let stale = wf.computeResumeAction(mutated((lines) => {
+    lines[9] = 'Agents: backend-engineer | b1 | t5 | t6 | FAILED | native';
+  }));
+  assert.strictEqual(stale.action, 'BLOCKED_STALE_DONE');
+  assert.match(stale.reason, /backend-engineer is FAILED/);
+
+  stale = wf.computeResumeAction(mutated((lines) => {
+    lines[9] = 'Agents: backend-engineer | b1 | t5 | t6 | IN_PROGRESS | native';
+  }));
+  assert.strictEqual(stale.action, 'BLOCKED_STALE_DONE');
+
+  stale = wf.computeResumeAction(mutated((lines) => {
+    lines[2] = 'Approval: approved (turn 3)';
+  }));
+  assert.strictEqual(stale.action, 'BLOCKED_STALE_DONE');
+  assert.match(stale.reason, /Approval is not valid|no valid Contract revision|bound/);
+
+  stale = wf.computeResumeAction(mutated((lines) => {
+    lines.splice(12, 1);
+  }));
+  assert.strictEqual(stale.action, 'BLOCKED_STALE_DONE');
+  assert.match(stale.reason, /qa-engineer is not recorded/);
+
+  stale = wf.computeResumeAction(writeWs({
+    'docs/task-contract.md': makeContract(good.body, good.lines.join('\n')),
+    'docs/ui-ux-spec.md': numberedDoc(14, 'Routes: /products\nAC-UX-1: Ok.\n'),
+    'docs/seo-spec.md': numberedDoc(14, `Routes: /products\n${SEO_SOURCE}AC-SEO-1: Ok.\n`),
+  }));
+  assert.strictEqual(stale.action, 'BLOCKED_STALE_DONE');
+  assert.match(stale.reason, /research-report\.md is missing/);
+
+  const openHigh = mutated((lines) => {
+    lines.push('Review findings: F-1 | High | backend-engineer | open');
+  });
+  stale = wf.computeResumeAction(openHigh);
+  assert.strictEqual(stale.action, 'BLOCKED_STALE_DONE');
+  assert.match(stale.reason, /unresolved Critical\/High/);
+
+  const driftedBody = good.body + '\nChanged after DONE.\n';
+  const drifted = writeWs({
+    'docs/task-contract.md': makeContract(driftedBody, good.lines.join('\n')),
+    'docs/research-report.md': numberedDoc(12, RESEARCH_SOURCE),
+    'docs/ui-ux-spec.md': numberedDoc(14, 'Routes: /products\nAC-UX-1: Ok.\n'),
+    'docs/seo-spec.md': numberedDoc(14, `Routes: /products\n${SEO_SOURCE}AC-SEO-1: Ok.\n`),
+  });
+  stale = wf.computeResumeAction(drifted);
+  assert.strictEqual(stale.action, 'BLOCKED_STALE_DONE');
+  assert.match(stale.reason, /does not match computed/);
+});
+
+test('DONE accepts NOT_APPLICABLE workers and specialists with recorded reasons', () => {
+  const body = numberedDoc(15);
+  const rev = wf.computeContractRevision(body);
+  const dir = writeWs({
+    'docs/task-contract.md': makeContract(body, [
+      'Phase: DONE',
+      `Contract revision: ${rev}`,
+      `Approval: approved (${rev}, turn 3)`,
+      'Agents: pm-architect | p1 | t0 | t1 | COMPLETED | native',
+      'Agents: researcher | r1 | - | - | NOT_APPLICABLE | native',
+      'Agents: ui-ux-designer | u1 | - | - | NOT_APPLICABLE | native',
+      'Agents: seo-specialist | s1 | - | - | NOT_APPLICABLE | native',
+      'Agents: pm-architect-pass-2 | p2 | - | - | NOT_APPLICABLE | native',
+      'Agents: backend-engineer | b1 | t5 | t6 | COMPLETED | native',
+      'Agents: frontend-engineer | f1 | - | - | NOT_APPLICABLE | native',
+      'Agents: spec-compliance-reviewer | sr1 | t6 | t7 | COMPLETED | native',
+      'Agents: quality-unslop-reviewer | qr1 | t6 | t7 | COMPLETED | native',
+      'Agents: qa-engineer | q1 | t8 | t9 | COMPLETED | native',
+    ].join('\n')),
+  });
+  const res = wf.computeResumeAction(dir);
+  assert.strictEqual(res.action, 'REPORT_DONE', res.reason);
+});
+
+test('resume fails closed on BLOCKED and unknown agent statuses in every phase', () => {
+  const body = numberedDoc(15);
+  const rev = wf.computeContractRevision(body);
+  const base = (rows, phase = 'PHASE_2') => writeWs({
+    'docs/task-contract.md': makeContract(body, [
+      `Phase: ${phase}`,
+      `Contract revision: ${rev}`,
+      `Approval: approved (${rev}, turn 3)`,
+      ...rows,
+    ].join('\n')),
+  });
+
+  let res = wf.computeResumeAction(base(['Agents: pm-architect | p1 | t0 | t1 | COMPLETED | native', 'Agents: backend-engineer | b1 | t1 | - | BLOCKED | native']));
+  assert.strictEqual(res.action, 'BLOCKED_AGENT_STATUS');
+  assert.strictEqual(res.agent, 'backend-engineer');
+
+  res = wf.computeResumeAction(base(['Agents: pm-architect | p1 | t0 | t1 | PAUSED | native']));
+  assert.strictEqual(res.action, 'BLOCKED_UNKNOWN_AGENT_STATUS');
+  assert.strictEqual(res.status, 'PAUSED');
+
+  res = wf.computeResumeAction(base(['Agents: pm-architect | p1 | t0 | t1 | COMPLETED | native'], 'DONE'));
+  assert.strictEqual(res.action, 'BLOCKED_STALE_DONE');
+});
+
+test('approval without a revision token is never treated as valid', () => {
+  const body = numberedDoc(15);
+  const rev = wf.computeContractRevision(body);
+  const dir = writeWs({
+    'docs/task-contract.md': makeContract(body, [
+      'Phase: PHASE_2',
+      'Approval: approved (turn 3)',
+      'Agents: pm-architect | p1 | t0 | t1 | COMPLETED | native',
+    ].join('\n')),
+  });
+  const res = wf.computeResumeAction(dir);
+  assert.strictEqual(res.action, 'INVALIDATE_APPROVAL_RECHECK');
+  assert.match(res.reason, /missing/);
+
+  const dir2 = writeWs({
+    'docs/task-contract.md': makeContract(body, [
+      'Phase: PHASE_2',
+      `Contract revision: ${rev}`,
+      'Approval: approved (turn 3)',
+      'Agents: pm-architect | p1 | t0 | t1 | COMPLETED | native',
+    ].join('\n')),
+  });
+  assert.strictEqual(wf.computeResumeAction(dir2).action, 'INVALIDATE_APPROVAL_RECHECK');
+});
+
+test('reviews and QA cannot be skipped with NOT_APPLICABLE', () => {
+  const body = numberedDoc(15);
+  const rev = wf.computeContractRevision(body);
+  const phase3 = writeWs({
+    'docs/task-contract.md': makeContract(body, [
+      'Phase: PHASE_3', `Contract revision: ${rev}`, `Approval: approved (${rev}, turn 3)`,
+      'Agents: spec-compliance-reviewer | sr1 | - | - | NOT_APPLICABLE | native',
+      'Agents: quality-unslop-reviewer | qr1 | t6 | t7 | COMPLETED | native',
+    ].join('\n')),
+  });
+  assert.strictEqual(wf.computeResumeAction(phase3).action, 'BLOCKED_AGENT_STATUS');
+
+  const phase4 = writeWs({
+    'docs/task-contract.md': makeContract(body, [
+      'Phase: PHASE_4', `Contract revision: ${rev}`, `Approval: approved (${rev}, turn 3)`,
+      'Agents: qa-engineer | q1 | - | - | NOT_APPLICABLE | native',
+    ].join('\n')),
+  });
+  assert.strictEqual(wf.computeResumeAction(phase4).action, 'BLOCKED_AGENT_STATUS');
+});
+
+test('Phase 1 gate revalidates the contract, revision, and specialist consistency', () => {
+  const body = numberedDoc(15, 'See docs/research-report.md, docs/ui-ux-spec.md, and docs/seo-spec.md.\n');
+  const rev = wf.computeContractRevision(body);
+  const rows = (extra = []) => [
+    'Phase: PHASE_1',
+    `Contract revision: ${rev}`,
+    'Approval: pending',
+    'Agents: pm-architect | p1 | t0 | t1 | COMPLETED | native',
+    'Agents: researcher | r1 | t1 | t2 | COMPLETED | native',
+    'Agents: ui-ux-designer | u1 | t2 | t3 | COMPLETED | native',
+    'Agents: seo-specialist | s1 | t3 | t4 | COMPLETED | native',
+    'Agents: pm-architect-pass-2 | p2 | t4 | t5 | COMPLETED | native',
+    ...extra,
+  ];
+
+  const invalidContract = writeWs({
+    'docs/task-contract.md': makeContract(numberedDoc(14), rows().join('\n')),
+    'docs/research-report.md': numberedDoc(12, RESEARCH_SOURCE),
+    'docs/ui-ux-spec.md': numberedDoc(14, 'Routes: /products\nAC-UX-1: Ok.\n'),
+    'docs/seo-spec.md': numberedDoc(14, `Routes: /products\n${SEO_SOURCE}AC-SEO-1: Ok.\n`),
+  });
+  assert.strictEqual(wf.computeResumeAction(invalidContract).action, 'BLOCKED_INVALID_ARTIFACT');
+
+  const staleRevision = writeWs({
+    'docs/task-contract.md': makeContract(body, [
+      'Phase: PHASE_1',
+      'Contract revision: rev-000000000000',
+      'Approval: pending',
+      'Agents: pm-architect | p1 | t0 | t1 | COMPLETED | native',
+      'Agents: researcher | r1 | t1 | t2 | COMPLETED | native',
+      'Agents: ui-ux-designer | u1 | t2 | t3 | COMPLETED | native',
+      'Agents: seo-specialist | s1 | t3 | t4 | COMPLETED | native',
+      'Agents: pm-architect-pass-2 | p2 | t4 | t5 | COMPLETED | native',
+    ].join('\n')),
+    'docs/research-report.md': numberedDoc(12, RESEARCH_SOURCE),
+    'docs/ui-ux-spec.md': numberedDoc(14, 'Routes: /products\nAC-UX-1: Ok.\n'),
+    'docs/seo-spec.md': numberedDoc(14, `Routes: /products\n${SEO_SOURCE}AC-SEO-1: Ok.\n`),
+  });
+  assert.strictEqual(wf.computeResumeAction(staleRevision).action, 'BLOCKED_CONTRACT_REVISION');
+
+  const inconsistent = writeWs({
+    'docs/task-contract.md': makeContract(body, rows().join('\n')),
+    'docs/research-report.md': numberedDoc(12, RESEARCH_SOURCE),
+    'docs/ui-ux-spec.md': numberedDoc(14, 'Routes: /products\nAC-UX-1: Ok.\n'),
+    'docs/seo-spec.md': numberedDoc(14, `Routes: /catalog-legacy\n${SEO_SOURCE}AC-SEO-1: Ok.\n`),
+  });
+  assert.strictEqual(wf.computeResumeAction(inconsistent).action, 'BLOCKED_INCONSISTENT_ARTIFACTS');
+
+  const ready = writeWs({
+    'docs/task-contract.md': makeContract(body, rows().join('\n')),
+    'docs/research-report.md': numberedDoc(12, RESEARCH_SOURCE),
+    'docs/ui-ux-spec.md': numberedDoc(14, 'Routes: /products\nAC-UX-1: Ok.\n'),
+    'docs/seo-spec.md': numberedDoc(14, `Routes: /products\n${SEO_SOURCE}AC-SEO-1: Ok.\n`),
+  });
+  assert.strictEqual(wf.computeResumeAction(ready).action, 'ENTER_APPROVAL_GATE');
+});
+
+test('AWAITING_APPROVAL revalidates artifacts and the revision before waiting', () => {
+  const body = numberedDoc(15, 'See docs/research-report.md, docs/ui-ux-spec.md, and docs/seo-spec.md.\n');
+  const rev = wf.computeContractRevision(body);
+  const rows = [
+    'Phase: AWAITING_APPROVAL',
+    `Contract revision: ${rev}`,
+    'Approval: pending',
+    'Agents: pm-architect | p1 | t0 | t1 | COMPLETED | native',
+    'Agents: researcher | r1 | t1 | t2 | COMPLETED | native',
+    'Agents: ui-ux-designer | u1 | t2 | t3 | COMPLETED | native',
+    'Agents: seo-specialist | s1 | t3 | t4 | COMPLETED | native',
+    'Agents: pm-architect-pass-2 | p2 | t4 | t5 | COMPLETED | native',
+  ];
+  const missing = writeWs({
+    'docs/task-contract.md': makeContract(body, rows.join('\n')),
+    'docs/ui-ux-spec.md': numberedDoc(14, 'Routes: /products\nAC-UX-1: Ok.\n'),
+    'docs/seo-spec.md': numberedDoc(14, `Routes: /products\n${SEO_SOURCE}AC-SEO-1: Ok.\n`),
+  });
+  assert.strictEqual(wf.computeResumeAction(missing).action, 'BLOCKED_MISSING_ARTIFACT');
+
+  const ready = writeWs({
+    'docs/task-contract.md': makeContract(body, rows.join('\n')),
+    'docs/research-report.md': numberedDoc(12, RESEARCH_SOURCE),
+    'docs/ui-ux-spec.md': numberedDoc(14, 'Routes: /products\nAC-UX-1: Ok.\n'),
+    'docs/seo-spec.md': numberedDoc(14, `Routes: /products\n${SEO_SOURCE}AC-SEO-1: Ok.\n`),
+  });
+  assert.strictEqual(wf.computeResumeAction(ready).action, 'WAIT_FOR_HUMAN_APPROVAL');
+});
+
+test('numbered sections require real headings, unique numbers, and ascending order', () => {
+  const plainList = Array.from({ length: 12 }, (_, i) => `${i + 1}. Research objective and scope\nBody.\n`).join('\n') + '\nNOT RUN (no network access).\n';
+  const plainRes = wf.validateArtifact('research-report', plainList);
+  assert.strictEqual(plainRes.ok, false);
+  assert.match(plainRes.errors.join(' '), /missing required header 1/);
+
+  const boldHeadings = Array.from({ length: 12 }, (_, i) => `**${i + 1}. Section ${i + 1}**\nBody.\n`).join('\n') + '\nNOT RUN (no network access).\n';
+  assert.strictEqual(wf.validateArtifact('research-report', boldHeadings).ok, true);
+
+  const duplicate = numberedDoc(11, '## 11. Section 11\nBody.\n') + '\nNOT RUN (no network access).\n';
+  const dupRes = wf.validateArtifact('research-report', duplicate);
+  assert.strictEqual(dupRes.ok, false);
+  assert.match(dupRes.errors.join(' '), /duplicate header 11/);
+
+  const outOfOrder = '## 2. Two\nBody.\n## 1. One\nBody.\n' + Array.from({ length: 10 }, (_, i) => `## ${i + 3}. Section ${i + 3}\nBody.\n`).join('\n') + '\nNOT RUN (no network access).\n';
+  const orderRes = wf.validateArtifact('research-report', outOfOrder);
+  assert.strictEqual(orderRes.ok, false);
+  assert.match(orderRes.errors.join(' '), /appears after header 2/);
+});
+
+test('acceptance criterion IDs are validated, deduplicated, and cross-checked in the contract', () => {
+  const badId = numberedDoc(14, 'Routes: /products\nAC_UX_1: Invalid separator.\n');
+  const badRes = wf.validateArtifact('ui-ux-spec', badId);
+  assert.strictEqual(badRes.ok, false);
+  assert.ok(badRes.invalidAcIds.some((entry) => entry.id === 'AC_UX_1'));
+
+  const wrongPrefix = numberedDoc(14, 'Routes: /products\nAC-SEO-1: Wrong prefix in UI spec.\n');
+  const prefixRes = wf.validateArtifact('ui-ux-spec', wrongPrefix);
+  assert.strictEqual(prefixRes.ok, false);
+  assert.match(prefixRes.errors.join(' '), /must define AC-UX-n ids/);
+
+  const duplicate = numberedDoc(14, 'Routes: /products\nAC-UX-1: First.\nAC-UX-1: Duplicate definition.\nAC-UX-2: Reference to AC-UX-1 is fine.\n');
+  const dupRes = wf.validateArtifact('ui-ux-spec', duplicate);
+  assert.strictEqual(dupRes.ok, false);
+  assert.deepStrictEqual(dupRes.duplicateAcIds.map((entry) => entry.id), ['AC-UX-1']);
+
+  const contract = numberedDoc(15, 'Implements AC-UX-9 and AC-SEO-9.\n');
+  const check = wf.checkSpecialistConsistency({
+    contract,
+    uiux: numberedDoc(14, 'Routes: /products\nAC-UX-1: Only one.\n'),
+    seo: numberedDoc(14, `Routes: /products\n${SEO_SOURCE}AC-SEO-1: Only one.\n`),
+  });
+  assert.strictEqual(check.ok, false);
+  assert.match(check.contradictions.join(' '), /AC-UX-9/);
+  assert.match(check.contradictions.join(' '), /AC-SEO-9/);
+});
+
+test('source evidence requires a title, type, date, and NOT RUN reasons', () => {
+  const bareUrl = numberedDoc(12, 'Source: https://example.com/page\n');
+  const bareRes = wf.validateArtifact('research-report', bareUrl);
+  assert.strictEqual(bareRes.ok, false);
+  assert.match(bareRes.errors.join(' '), /has no source title/);
+  assert.match(bareRes.errors.join(' '), /has no source type/);
+
+  const titleOnly = numberedDoc(12, '- Node.js API https://nodejs.org/docs/latest/api/\n');
+  const titleRes = wf.validateArtifact('research-report', titleOnly);
+  assert.strictEqual(titleRes.ok, false);
+  assert.match(titleRes.errors.join(' '), /has no source type/);
+  assert.match(titleRes.warnings.join(' '), /has no publication or access date/);
+
+  const typed = numberedDoc(12, '- Node.js API https://nodejs.org/docs/latest/api/ (official)\nRelevant to section 9.\n');
+  const typedRes = wf.validateArtifact('research-report', typed);
+  assert.strictEqual(typedRes.ok, true);
+  assert.match(typedRes.warnings.join(' '), /has no publication or access date/);
+
+  const undated = numberedDoc(12, '- Node.js API https://nodejs.org/docs/latest/api/ (official, undated)\nRelevant to section 9.\n');
+  assert.strictEqual(wf.validateArtifact('research-report', undated).ok, true);
+
+  const notRunNoReason = numberedDoc(12, 'External checks: NOT RUN\n');
+  assert.strictEqual(wf.validateArtifact('research-report', notRunNoReason).ok, false);
+
+  const noEvidence = numberedDoc(12, 'We looked around.\n');
+  assert.strictEqual(wf.validateArtifact('research-report', noEvidence).ok, false);
+});
+
+test('SEO promises and metrics reject unqualified ranking or demand claims', () => {
+  const seo = (extra) => numberedDoc(14, `Routes: /products\n${SEO_SOURCE}AC-SEO-1: Canonical.\n${extra}\n`);
+
+  assert.strictEqual(wf.validateArtifact('seo-spec', seo('We will rank first for all product searches.')).ok, false);
+  assert.strictEqual(wf.validateArtifact('seo-spec', seo('We promise top 3 placements.')).ok, false);
+  assert.strictEqual(wf.validateArtifact('seo-spec', seo('We aim to reach page one; this is a hypothesis.')).ok, true);
+  assert.strictEqual(wf.validateArtifact('seo-spec', seo('We guarantee first-class support and fast responses.')).ok, true);
+  assert.strictEqual(wf.validateArtifact('seo-spec', seo('search volume: 12,000 per month')).ok, false);
+  assert.strictEqual(wf.validateArtifact('seo-spec', seo('search volume: 12,000 per month (estimate, not measured)')).ok, true);
+  assert.strictEqual(wf.validateArtifact('seo-spec', seo('monthly traffic: 500 (estimated)')).ok, true);
 });
 
 test('parseWorkflowState handles real-world bulleted agent rows and pipe-separated artifacts', () => {

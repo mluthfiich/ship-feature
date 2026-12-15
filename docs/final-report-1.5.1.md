@@ -445,7 +445,7 @@ Status convention: the row reflects the criterion as a whole. Capability criteri
 | AC-14 | Failed phases block dependent phases | `PASS` | Antigravity UI/UX `IN_PROGRESS` blocked SEO/PM2 and Phases 2–4; resume returned `RUN_UI_UX` |
 | AC-15 | External content is treated as untrusted | `PASS` | Research agents read-only, no shell/write; web content not executed; no secrets sent |
 | AC-16 | All existing regression tests pass | `PASS` | 67/67 |
-| AC-17 | All six OS/Node combinations pass | `PASS` | 9/9 CI jobs: Ubuntu, Windows, macOS 15 Intel × Node 18/22/24 |
+| AC-17 | All nine OS/Node combinations pass | `PASS` | 9/9 CI jobs: Ubuntu, Windows, macOS 15 Intel × Node 18/22/24 |
 | AC-18 | Generator consistency passes | `PASS` | `build-agents.js --check` reports up to date |
 | AC-19 | Installer and package validation pass | `PASS` | Fresh install 9+9 plus skills; `npm pack` 30 files; both plugin validators pass |
 | AC-20 | Runtime limitations are accurately documented | `PASS` | README and this report mark Antigravity rows `NOT RUN`/`BLOCKED`; no structural test is presented as runtime proof |

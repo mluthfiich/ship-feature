@@ -15,14 +15,75 @@ const { spawn, spawnSync } = require('node:child_process');
 
 const COPY_PREFIX = 'ship-feature-qa-';
 const LOG_PREFIX = 'ship-feature-qa-logs-';
-const DEFAULT_SKIP_DIRS = new Set(['.git']);
-// The orchestrator writes the contract, specs, review snapshots and QA evidence
-// under docs/ while QA runs. Fingerprints cover product files, so docs/ is
-// excluded; otherwise every QA run would report its own bookkeeping as drift.
-const ORCHESTRATOR_DOCS_DIR = 'docs';
+// `.git` is skipped by name for every entry type: a directory in a normal
+// checkout, a file in a linked worktree or submodule, and a symlink in a
+// hand-crafted tree. Skipping it recursively keeps QA copies free of any
+// reference back to the original repository metadata.
+const GIT_METADATA_NAME = '.git';
+const DEFAULT_SKIP_DIRS = new Set();
+// Environment needed to reach the toolchain, not to authenticate. Credentials,
+// tokens, API keys, and other secrets are deliberately absent so a QA command
+// cannot read them from its environment. Extend explicitly with extraEnvNames
+// or `--env NAME` when a test genuinely needs one more variable.
+const SAFE_ENV_ALLOWLIST = new Set([
+  'PATH', 'PATHEXT', 'COMSPEC', 'SYSTEMROOT', 'SYSTEMDRIVE', 'WINDIR',
+  'OS', 'NUMBER_OF_PROCESSORS', 'PROCESSOR_ARCHITECTURE', 'PROCESSOR_IDENTIFIER',
+  'PROGRAMDATA', 'PROGRAMFILES', 'PROGRAMFILES(X86)', 'COMMONPROGRAMFILES',
+  'APPDATA', 'LOCALAPPDATA', 'HOMEDRIVE', 'HOMEPATH', 'HOME', 'USERPROFILE',
+  'USERNAME', 'USER', 'LOGNAME', 'SHELL', 'TMP', 'TEMP', 'TMPDIR',
+  'LANG', 'LANGUAGE', 'LC_ALL', 'LC_CTYPE', 'TERM', 'CI', 'NODE_ENV',
+]);
+// Files that carry credentials or private keys are never copied into the QA
+// workspace. `.env.example`, `.env.sample`, `.env.template`, and `.env.dist`
+// stay available as fixtures because they are meant to be committed.
+const SENSITIVE_FILE_NAMES = new Set([
+  '.netrc', '_netrc', '.pypirc', '.git-credentials', '.pgpass', '.dockercfg',
+  '.htpasswd', '.boto', '.s3cfg', 'id_rsa', 'id_dsa', 'id_ecdsa', 'id_ed25519',
+  'id_ecdsa_sk', 'id_ed25519_sk',
+]);
+const SENSITIVE_DIR_NAMES = new Set([
+  '.ssh', '.aws', '.azure', '.gcloud', '.kube', '.gnupg',
+]);
+const CREDENTIAL_CONFIG_NAMES = new Set(['.npmrc', '.yarnrc', '.yarnrc.yml']);
+const SAFE_ENV_FILE_SUFFIX = /\.(?:example|sample|template|dist)$/i;
+const CREDENTIAL_LINE = /(?:^|[\s"'=:/])(?:_auth(?:Token)?|authToken|password|passwd|token|username|secret|client_secret|private_key)\s*[:=]/i;
+// The orchestrator owns these exact workflow files. Everything else under
+// docs/ belongs to the user and stays in the fingerprint.
+const ORCHESTRATOR_DOCS_FILES = new Set([
+  'docs/task-contract.md',
+  'docs/research-report.md',
+  'docs/ui-ux-spec.md',
+  'docs/seo-spec.md',
+  'docs/review-snapshot.md',
+]);
 
 function isOrchestratorDocsPath(rel) {
-  return rel === ORCHESTRATOR_DOCS_DIR || rel.startsWith(`${ORCHESTRATOR_DOCS_DIR}/`);
+  return ORCHESTRATOR_DOCS_FILES.has(toPosix(rel).replace(/^\.\/+/, ''));
+}
+
+function isEnvFileName(name) {
+  return name === '.env' || name.startsWith('.env.');
+}
+
+function shouldSkipSensitiveEntry(name) {
+  if (SENSITIVE_DIR_NAMES.has(name)) return true;
+  if (SENSITIVE_FILE_NAMES.has(name)) return true;
+  if (isEnvFileName(name) && !SAFE_ENV_FILE_SUFFIX.test(name)) return true;
+  return false;
+}
+
+function hasCredentialContent(filePath) {
+  try {
+    const content = fs.readFileSync(filePath, 'utf8');
+    return CREDENTIAL_LINE.test(content);
+  } catch {
+    return true; // unreadable config: fail closed, do not copy it
+  }
+}
+
+function shouldSkipConfigFile(name, filePath) {
+  if (!CREDENTIAL_CONFIG_NAMES.has(name)) return false;
+  return hasCredentialContent(filePath);
 }
 
 function stripOrchestratorDocsStatus(status) {
@@ -33,7 +94,8 @@ function stripOrchestratorDocsStatus(status) {
       if (!line.trim()) return false;
       const arrow = line.lastIndexOf(' -> ');
       const raw = arrow === -1 ? line.slice(3) : line.slice(arrow + 4);
-      return !isOrchestratorDocsPath(toPosix(raw.replace(/^"|"$/g, '')));
+      const statusPath = toPosix(raw.replace(/^"|"$/g, ''));
+      return !isOrchestratorDocsPath(statusPath);
     })
     .join('\n');
 }
@@ -118,6 +180,7 @@ function walkWorkspace(rootDir, opts = {}) {
   function visit(dir) {
     const names = fs.readdirSync(dir).sort();
     for (const name of names) {
+      if (name === GIT_METADATA_NAME) continue;
       const full = path.join(dir, name);
       const rel = toPosix(path.relative(rootReal, full));
       if (ignorePaths.has(rel)) continue;
@@ -144,7 +207,7 @@ function fingerprint(workspaceDir, opts = {}) {
   }
   const entries = walkWorkspace(rootReal, {
     skipNodeModules: opts.skipNodeModules !== false,
-    ignorePaths: [ORCHESTRATOR_DOCS_DIR, ...(opts.ignorePaths || [])],
+    ignorePaths: opts.ignorePaths || [],
   });
   const escapingSymlinks = Object.entries(entries)
     .filter(([, meta]) => meta.type === 'symlink' && meta.escapesWorkspace)
@@ -210,6 +273,7 @@ function prepareCopy(workspaceDir, opts = {}) {
   const copyReal = realOrResolved(copyDir);
   const blockedSymlinks = [];
   const copiedSymlinks = [];
+  const skippedSensitiveFiles = [];
   const skipDirs = new Set(DEFAULT_SKIP_DIRS);
   if (opts.skipNodeModules) skipDirs.add('node_modules');
 
@@ -218,6 +282,14 @@ function prepareCopy(workspaceDir, opts = {}) {
       const srcPath = path.join(srcDir, name);
       const dstPath = path.join(dstDir, name);
       const rel = toPosix(path.relative(rootReal, srcPath));
+      if (name === GIT_METADATA_NAME) {
+        skippedSensitiveFiles.push({ path: rel, reason: 'git metadata' });
+        continue;
+      }
+      if (shouldSkipSensitiveEntry(name)) {
+        skippedSensitiveFiles.push({ path: rel, reason: 'sensitive file' });
+        continue;
+      }
       const st = fs.lstatSync(srcPath);
       if (st.isSymbolicLink()) {
         const info = inspectSymlink(rootReal, srcPath);
@@ -241,6 +313,10 @@ function prepareCopy(workspaceDir, opts = {}) {
         fs.mkdirSync(dstPath, { recursive: true });
         copyTree(srcPath, dstPath);
       } else if (st.isFile()) {
+        if (shouldSkipConfigFile(name, srcPath)) {
+          skippedSensitiveFiles.push({ path: rel, reason: 'credential configuration' });
+          continue;
+        }
         fs.mkdirSync(path.dirname(dstPath), { recursive: true });
         fs.copyFileSync(srcPath, dstPath);
         try { fs.chmodSync(dstPath, st.mode); } catch { /* Windows may ignore POSIX mode bits */ }
@@ -271,7 +347,7 @@ function prepareCopy(workspaceDir, opts = {}) {
     throw err;
   }
 
-  return { copyDir: copyReal, blockedSymlinks };
+  return { copyDir: copyReal, blockedSymlinks, skippedSensitiveFiles };
 }
 
 function safeCleanup(copyDir) {
@@ -305,6 +381,61 @@ function diffCopyArtifacts(initialEntries, finalEntries) {
   return artifacts;
 }
 
+function buildChildEnv(source = process.env, extraEnvNames = []) {
+  const allowed = new Set(SAFE_ENV_ALLOWLIST);
+  for (const name of extraEnvNames || []) {
+    if (name) allowed.add(process.platform === 'win32' ? name.toUpperCase() : name);
+  }
+  const env = {};
+  for (const [name, value] of Object.entries(source || {})) {
+    if (value === undefined) continue;
+    const key = process.platform === 'win32' ? name.toUpperCase() : name;
+    if (allowed.has(key)) env[name] = value;
+  }
+  env.SHIP_FEATURE_QA_ISOLATED = '1';
+  return env;
+}
+
+function sensitiveEnvValues(source = process.env, extraEnvNames = []) {
+  const values = [];
+  const extra = new Set(
+    (extraEnvNames || []).filter(Boolean).map((name) => (process.platform === 'win32' ? name.toUpperCase() : name)),
+  );
+  for (const [name, value] of Object.entries(source || {})) {
+    if (!value || value.length < 6) continue;
+    const key = process.platform === 'win32' ? name.toUpperCase() : name;
+    if (extra.has(key) || /(?:API[_-]?KEY|SECRET|TOKEN|PASSWORD|PASSWD|CREDENTIAL|PRIVATE[_-]?KEY|AUTH)/i.test(name)) {
+      values.push(value);
+    }
+  }
+  return values;
+}
+
+function redactSensitive(text, secretValues) {
+  let out = String(text || '');
+  for (const value of secretValues) out = out.split(value).join('[REDACTED]');
+  return out.replace(
+    /(--?(?:password|passwd|token|secret|api[_-]?key|apikey|auth)[=\s]+)([^\s"']+)/gi,
+    (match, prefix) => `${prefix}[REDACTED]`,
+  );
+}
+
+function commandNeedsWindowsShell(command) {
+  if (process.platform !== 'win32') return false;
+  if (/\.(?:cmd|bat)$/i.test(command)) return true;
+  if (path.extname(command)) return false;
+  const found = spawnSync('where.exe', [command], { encoding: 'utf8', windowsHide: true });
+  if (found.status !== 0) return false;
+  return found.stdout.split(/\r?\n/).some((line) => /\.(?:cmd|bat)\s*$/i.test(line.trim()));
+}
+
+function quoteForWindowsShell(value) {
+  const text = String(value);
+  if (text === '') return '""';
+  if (!/[\s"&|<>^()%!]/.test(text)) return text;
+  return `"${text.replace(/"/g, '""')}"`;
+}
+
 function runIsolated(workspaceDir, command, args = [], opts = {}) {
   return new Promise((resolve, reject) => {
     const startMs = Date.now();
@@ -336,11 +467,13 @@ function runIsolated(workspaceDir, command, args = [], opts = {}) {
     let child;
 
     try {
-      child = spawn(command, args, {
+      const windowsShell = commandNeedsWindowsShell(command);
+      const useShell = opts.shell === true || windowsShell;
+      child = spawn(command, windowsShell ? args.map(quoteForWindowsShell) : args, {
         cwd: copyInfo.copyDir,
-        shell: Boolean(opts.shell),
+        shell: useShell,
         stdio: ['ignore', 'pipe', 'pipe'],
-        env: { ...process.env, SHIP_FEATURE_QA_ISOLATED: '1' },
+        env: buildChildEnv(process.env, opts.extraEnvNames),
       });
     } catch (err) {
       const cleanedUp = safeCleanup(copyInfo.copyDir);
@@ -398,11 +531,16 @@ function runIsolated(workspaceDir, command, args = [], opts = {}) {
       });
       const diff = compareFingerprints(before, after);
 
+      const secretValues = sensitiveEnvValues(process.env, opts.extraEnvNames);
+      const safeStdout = redactSensitive(stdout, secretValues);
+      const safeStderr = redactSensitive(stderr, secretValues);
+      const safeCommand = redactSensitive([command, ...args].join(' ').trim(), secretValues);
+
       const logContent = [
         `# ship-feature QA isolated execution log`,
         `workspace: ${before.workspaceRoot}`,
         `copyDir: ${copyInfo.copyDir}`,
-        `command: ${command} ${args.join(' ')}`.trim(),
+        `command: ${safeCommand}`,
         `exitCode: ${exitCode}`,
         `signal: ${signal || 'none'}`,
         `timedOut: ${timedOut}`,
@@ -410,11 +548,12 @@ function runIsolated(workspaceDir, command, args = [], opts = {}) {
         `durationMs: ${durationMs}`,
         `fingerprintMatch: ${diff.ok}`,
         `cleanedUp: ${cleanedUp}`,
+        `envPolicy: allowlist (${SAFE_ENV_ALLOWLIST.size} names${opts.extraEnvNames && opts.extraEnvNames.length ? ` + ${opts.extraEnvNames.length} explicit` : ''})`,
         `--- STDOUT ---`,
-        stdout,
+        safeStdout,
         `--- STDERR ---`,
-        stderr,
-        spawnError ? `--- ERROR ---\n${spawnError.message}\n` : '',
+        safeStderr,
+        spawnError ? `--- ERROR ---\n${redactSensitive(spawnError.message, secretValues)}\n` : '',
       ].join('\n');
       fs.writeFileSync(logFile, logContent, 'utf8');
 
@@ -432,17 +571,20 @@ function runIsolated(workspaceDir, command, args = [], opts = {}) {
         timedOut,
         interrupted,
         durationMs,
-        stdout,
-        stderr,
+        stdout: safeStdout,
+        stderr: safeStderr,
         logFile,
         generatedArtifacts,
         isolation: {
           copyDir: copyInfo.copyDir,
           cleanedUp,
           blockedSymlinks: copyInfo.blockedSymlinks,
+          skippedSensitiveFiles: copyInfo.skippedSensitiveFiles,
+          envPolicy: 'allowlist',
+          envNames: Object.keys(buildChildEnv(process.env, opts.extraEnvNames)),
           fingerprintMatch: diff.ok,
           workspaceChanges: diff.changes,
-          limitationNote: 'Disposable copy + symlink-escape blocking + before/after fingerprint verification. Not a kernel/OS sandbox unless combined with OS sandboxing (e.g. Antigravity commandExecutionPolicy: sandbox).',
+          limitationNote: 'Disposable copy without .git or credential files, secret-free environment allowlist, symlink-escape blocking, and before/after fingerprint verification. Not a kernel/OS sandbox and does not isolate the network unless combined with OS sandboxing (e.g., Antigravity commandExecutionPolicy: sandbox).',
         },
       });
     };
@@ -462,11 +604,11 @@ async function main(argv) {
   if (!cmd || cmd === '-h' || cmd === '--help') {
     console.log([
       'Usage: node qa-isolate.js <command> [args]',
-      '  fingerprint <workspaceDir>                 Print JSON workspace fingerprint (excludes docs/)',
+      '  fingerprint <workspaceDir>                 Print JSON workspace fingerprint (ignores orchestrator docs files)',
       '  verify <before.json> <after.json>          Compare two fingerprints (exit 1 on drift)',
       '  prepare <workspaceDir>                     Create disposable copy and print JSON info',
       '  cleanup <copyDir>                          Safely remove a disposable QA copy',
-      '  run <workspaceDir> [--timeout <ms>] [--log-dir <dir>] -- <cmd> [args...]',
+      '  run <workspaceDir> [--timeout <ms>] [--log-dir <dir>] [--env NAME]... -- <cmd> [args...]',
     ].join('\n'));
     return 0;
   }
@@ -507,11 +649,13 @@ async function main(argv) {
     const workspaceDir = optsArgs[0] && !optsArgs[0].startsWith('--') ? optsArgs[0] : process.cwd();
     let timeoutMs = 0;
     let logDir = null;
+    const extraEnvNames = [];
     for (let i = 0; i < optsArgs.length; i += 1) {
       if (optsArgs[i] === '--timeout' && optsArgs[i + 1]) { timeoutMs = Number(optsArgs[++i]); }
       else if (optsArgs[i] === '--log-dir' && optsArgs[i + 1]) { logDir = optsArgs[++i]; }
+      else if (optsArgs[i] === '--env' && optsArgs[i + 1]) { extraEnvNames.push(optsArgs[++i]); }
     }
-    const result = await runIsolated(workspaceDir, runCmd, runArgs, { timeoutMs, logDir });
+    const result = await runIsolated(workspaceDir, runCmd, runArgs, { timeoutMs, logDir, extraEnvNames });
     console.log(JSON.stringify(result, null, 2));
     return result.status === 'PASS' ? 0 : 1;
   }

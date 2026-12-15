@@ -13,6 +13,74 @@ const VALID_PHASES = new Set([
 const VALID_STATUSES = new Set([
   'NOT_STARTED', 'IN_PROGRESS', 'COMPLETED', 'BLOCKED', 'NOT_APPLICABLE', 'FAILED', 'INTERRUPTED',
 ]);
+const REQUIRED_HEADINGS = {
+  'research-report': [
+    'Research objective and scope',
+    'Questions requiring investigation',
+    'Repository findings (file paths)',
+    'External findings and source references',
+    'Technical alternatives',
+    'Comparison criteria and trade-offs',
+    'Security and compatibility considerations',
+    'Recommendations and rationale',
+    'Risks and unresolved questions',
+    'Confidence level and evidence limitations',
+    'Implications for architecture and implementation',
+    'Research acceptance criteria',
+  ],
+  'ui-ux-spec': [
+    'Design objective and user outcomes',
+    'User roles and user journeys',
+    'Affected screens and routes',
+    'Information architecture',
+    'Text wireframes and layout hierarchy',
+    'Existing components and design tokens to reuse',
+    'Interaction and state transitions',
+    'Loading, empty, error, success, and disabled states',
+    'Responsive behavior',
+    'Accessibility requirements',
+    'UI microcopy',
+    'UI acceptance criteria (AC-UX-n)',
+    'Frontend implementation handoff',
+    'Open questions and unresolved decisions',
+  ],
+  'seo-spec': [
+    'SEO applicability and scope',
+    'Website and page context',
+    'Target audience and search intent',
+    'Affected routes and pages',
+    'Crawlability and indexability requirements',
+    'Metadata and canonical requirements',
+    'Sitemap, robots, and redirect requirements',
+    'Structured data requirements',
+    'Content and internal-linking requirements',
+    'Rendering and JavaScript SEO considerations',
+    'Performance and mobile requirements',
+    'Measurement and validation strategy',
+    'SEO acceptance criteria (AC-SEO-n)',
+    'Risks, privacy considerations, and open questions',
+  ],
+  'task-contract': [
+    'Feature summary and goals',
+    'In-scope / out-of-scope',
+    'Existing architecture findings and conventions',
+    'Assumptions and decisions',
+    'Edge cases and failure scenarios',
+    'DB schema, constraints, indexes, migration and rollback',
+    'API contract',
+    'Backend ownership and allowed paths',
+    'Frontend ownership and allowed paths',
+    'UI/UX and SEO requirements',
+    'Shared files and one owner per file',
+    'Atomic tasks, dependencies, completion checks',
+    'Acceptance criteria mapped to requirements',
+    'Test strategy and commands',
+    'Risks, open questions, and Workflow State',
+  ],
+};
+const SOURCE_TYPE_WORDS = /\b(official|vendor|documentation|docs|standard|specification|spec|release notes|changelog|whitepaper|paper|report|survey|blog|article|forum|community|repository|source code|rfc|api reference|guide|manual)\b/i;
+const DATE_TEXT = /\b(?:19|20)\d{2}[-/.]\d{1,2}[-/.]\d{1,2}\b|\b\d{1,2}[-/.]\d{1,2}[-/.]\d{2,4}\b|\b(?:jan|feb|mar|apr|may|jun|jul|aug|sep|sept|oct|nov|dec)[a-z]*\.?\s+\d{1,2},?\s+(?:19|20)\d{2}\b|\b\d{1,2}\s+(?:jan|feb|mar|apr|may|jun|jul|aug|sep|sept|oct|nov|dec)[a-z]*\.?\s+(?:19|20)\d{2}\b/i;
+const DATE_DISCLOSURE = /\b(?:undated|no date|date (?:not available|unavailable|unknown)|publication date not|tanggal tidak tersedia|tanpa tanggal)\b/i;
 
 function lf(s) {
   return String(s || '').replace(/\r\n/g, '\n');
@@ -32,13 +100,47 @@ function sha256Short(text) {
   return crypto.createHash('sha256').update(lf(text).trim(), 'utf8').digest('hex').slice(0, 12);
 }
 
-function countNumberedSections(markdown) {
+// A section is a real heading: a markdown heading or a fully bolded heading.
+// A plain numbered list item inside the body is not a section heading.
+function extractNumberedHeadings(markdown) {
   const src = lf(markdown);
-  const found = new Set();
-  for (const m of src.matchAll(/^(?:#{1,4}\s+)?(\d{1,2})\.\s+\S/gm)) {
-    found.add(Number(m[1]));
+  const headings = [];
+  src.split('\n').forEach((line, index) => {
+    let m = /^\s{0,3}#{1,6}\s+(\d{1,2})[.)]?\s+(.+?)\s*#*\s*$/.exec(line);
+    if (!m) m = /^\s{0,3}(?:\*\*|__)(\d{1,2})[.)]?\s+(.+?)(?:\*\*|__)\s*$/.exec(line);
+    if (!m) return;
+    const title = m[2].replace(/\*\*|__/g, '').replace(/\s+/g, ' ').trim();
+    if (!title) return;
+    headings.push({ number: Number(m[1]), title, line: index + 1 });
+  });
+  return headings;
+}
+
+function validateNumberedSections(kind, src, errors, warnings) {
+  const expected = REQUIRED_HEADINGS[kind];
+  if (!expected) return;
+  const headings = extractNumberedHeadings(src);
+  const byNumber = new Map();
+  for (const heading of headings) {
+    if (!byNumber.has(heading.number)) byNumber.set(heading.number, []);
+    byNumber.get(heading.number).push(heading);
   }
-  return found;
+  for (let i = 1; i <= expected.length; i += 1) {
+    if (!byNumber.has(i)) {
+      errors.push(`${kind} missing required header ${i}: "${expected[i - 1]}"`);
+    } else if (byNumber.get(i).length > 1) {
+      errors.push(`${kind} has duplicate header ${i} at lines ${byNumber.get(i).map((h) => h.line).join(', ')}`);
+    }
+  }
+  let previous = 0;
+  for (const heading of headings) {
+    if (heading.number > previous && heading.number > expected.length) {
+      warnings.push(`${kind} has unexpected numbered header ${heading.number} at line ${heading.line}`);
+    } else if (heading.number < previous) {
+      errors.push(`${kind} header ${heading.number} at line ${heading.line} appears after header ${previous}`);
+    }
+    previous = Math.max(previous, heading.number);
+  }
 }
 
 function extractRoutes(markdown) {
@@ -53,29 +155,171 @@ function extractRoutes(markdown) {
   return [...routes].sort();
 }
 
-function extractAcIds(markdown) {
+const AC_ID = /^AC-(?:(?:UX|SEO)-)?\d+$/;
+const AC_CANDIDATE = /\bAC[_-][A-Za-z0-9_-]*\d[A-Za-z0-9_-]*\b/g;
+
+function isAcDefinition(line, id) {
+  const escaped = id.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+  const startsWithId = new RegExp(`^\\s*(?:[-*+]\\s+|\\d+[.)]\\s+)?\\**${escaped}\\**\\s*(?::|\\||-)`, 'i');
+  if (startsWithId.test(line)) return true;
+  // A table row whose first cell is the ID defines it.
+  const tableRow = new RegExp(`^\\s*\\|\\s*\\**${escaped}\\**\\s*\\|`, 'i');
+  return tableRow.test(line);
+}
+
+function extractAcIdsDetailed(markdown) {
   const src = lf(markdown);
-  const ids = [];
-  for (const m of src.matchAll(/\b(AC(?:-(?:UX|SEO))?-\d+)\b/g)) {
-    ids.push(m[1]);
+  const occurrences = [];
+  const invalid = [];
+  src.split('\n').forEach((line, index) => {
+    const lineNumber = index + 1;
+    for (const m of line.matchAll(AC_CANDIDATE)) {
+      if (m[0] && AC_ID.test(m[0])) {
+        occurrences.push({ id: m[0], line: lineNumber, definition: isAcDefinition(line, m[0]) });
+      } else {
+        invalid.push({ id: m[0], line: lineNumber });
+      }
+    }
+  });
+  const definitions = new Map();
+  for (const occurrence of occurrences) {
+    if (!occurrence.definition) continue;
+    if (!definitions.has(occurrence.id)) definitions.set(occurrence.id, []);
+    definitions.get(occurrence.id).push(occurrence.line);
   }
-  return [...new Set(ids)];
+  const duplicates = [...definitions.entries()]
+    .filter(([, lines]) => lines.length > 1)
+    .map(([id, lines]) => ({ id, lines }));
+  return {
+    ids: [...new Set(occurrences.map((o) => o.id))],
+    occurrences,
+    duplicates,
+    invalid,
+  };
+}
+
+function extractAcIds(markdown) {
+  return extractAcIdsDetailed(markdown).ids;
+}
+
+function validateAcIds(kind, src, errors) {
+  const detail = extractAcIdsDetailed(src);
+  for (const entry of detail.invalid) {
+    errors.push(`${kind} uses invalid acceptance criterion id "${entry.id}" at line ${entry.line} (expected AC-n, AC-UX-n, or AC-SEO-n)`);
+  }
+  for (const duplicate of detail.duplicates) {
+    errors.push(`${kind} repeats acceptance criterion id ${duplicate.id} at lines ${duplicate.lines.join(', ')}`);
+  }
+  const definitionIds = new Set(detail.occurrences.filter((o) => o.definition).map((o) => o.id));
+  if (kind === 'ui-ux-spec') {
+    for (const id of definitionIds) {
+      if (!/^AC-UX-\d+$/.test(id)) errors.push(`${kind} must define AC-UX-n ids, found ${id}`);
+    }
+  }
+  if (kind === 'seo-spec') {
+    for (const id of definitionIds) {
+      if (!/^AC-SEO-\d+$/.test(id)) errors.push(`${kind} must define AC-SEO-n ids, found ${id}`);
+    }
+  }
+  return detail;
 }
 
 // A negative disclaimer ("Nothing here guarantees ranking") is not a promise.
-// Look at the clause before each match and ignore clear negations, unless a
-// contrast word ("but", "however", "yet") flips the polarity back.
+// A labeled hypothesis, recommendation, goal, or estimate is not a promise
+// either. Everything else that pairs a promise verb with a ranking claim fails.
+const RANKING_TERM = String.raw`(?:#\s*1|number\s+one|top\s+(?:\d+|rank(?:ing)?|spot|position|place)|first\s+(?:page|position|place)|page\s+one|rank(?:ing)?s?|rank\s+first)`;
+const RANKING_PROMISE_RE = new RegExp(
+  String.raw`\b(?:guarantee(?:d|s)?|promise(?:d|s)?)\b[^.;:,\n]{0,80}\b${RANKING_TERM}\b|\b${RANKING_TERM}\b[^.;:,\n]{0,60}\b(?:guarantee(?:d|s)?|promise(?:d|s)?)\b|\b(?:will|shall)\s+(?:definitely\s+|certainly\s+)?(?:rank|reach|get|achieve|hit|appear)\b[^.;:,\n]{0,40}(?:\bfirst\b|\b${RANKING_TERM}\b)`,
+  'gi',
+);
+const RANKING_QUALIFIER = /\b(?:hypothes(?:is|es|ized)|recommend(?:ation|ed|s)?|goal|target|aim|aspir(?:e|ing|ation)|estimat(?:e|ed)?|assumption|assume|unproven|unverified|not a guarantee|no guarantee|asumsi|rekomendasi|perkiraan|hipotesis)\b/i;
+const RANKING_OUTCOME = /\b(?:unlikely|impossible|not possible|no evidence|not supported|will not|does not|doesn't|cannot|can't)\b/i;
+
 function seoPromisesRanking(text) {
-  const re = /\bguarantee(?:d|s)?\s+(?:#?1|top\s+rank|first\s+page|ranking)/gi;
-  for (const match of text.matchAll(re)) {
-    const before = text.slice(Math.max(0, match.index - 80), match.index);
+  for (const match of text.matchAll(RANKING_PROMISE_RE)) {
+    const before = text.slice(Math.max(0, match.index - 120), match.index);
     const clause = before.split(/[.;:\n]/).pop();
+    if (RANKING_QUALIFIER.test(clause)) continue;
+    const after = text.slice(match.index, match.index + match[0].length + 80);
+    const afterClause = after.split(/[.;\n]/)[0];
     const negated = /\b(?:no|not|never|cannot|can't|nothing|none|without|isn't|aren't|doesn't|don't|won't)\b/i.test(clause)
       && !/\b(?:no doubt|not only)\b/i.test(clause);
     const contrast = /\b(?:but|however|yet)\b/i.test(clause);
-    if (!negated || contrast) return true;
+    if (negated && !contrast) continue;
+    if (RANKING_OUTCOME.test(afterClause)) continue;
+    return true;
   }
   return false;
+}
+
+const SEO_METRIC_RE = /\b(?:search volume|monthly searches?|searches? per month|keyword difficulty|domain authority|monthly traffic|traffic)\s*[:=]\s*[\d,.]+/gi;
+const METRIC_QUALIFIER = /\b(?:estimat(?:e|ed)|approx(?:imate|imately)?|unknown|not available|not measured|assumption|hypothesis|source|derived|asumsi|perkiraan|tidak tersedia|belum diukur)\b|https?:\/\//i;
+
+function unattributedSeoMetrics(text, errors) {
+  const lines = lf(text).split('\n');
+  lines.forEach((line, index) => {
+    if (!SEO_METRIC_RE.test(line)) return;
+    SEO_METRIC_RE.lastIndex = 0;
+    const windowText = [lines[index - 1] || '', line, lines[index + 1] || ''].join('\n');
+    if (!METRIC_QUALIFIER.test(windowText)) {
+      errors.push(`seo-spec has unattributed numeric metric at line ${index + 1}; label it an estimate or cite a source`);
+    }
+  });
+}
+
+function sourceTitleTokens(text) {
+  const cleaned = text
+    .replace(/\([^)]*\)/g, ' ')
+    .replace(/\[([^\]]+)\]\([^)]*\)/g, ' $1 ')
+    .replace(/https?:\/\/[^\s)\]<>"']+/g, ' ')
+    .replace(/\b(?:source|sources|url|link|reference|ref|title|type|date|accessed|checked|retrieved|published|updated|sumber|judul|jenis|tanggal|diakses|diperiksa)\b/gi, ' ')
+    .replace(new RegExp(SOURCE_TYPE_WORDS.source, 'gi'), ' ')
+    .replace(new RegExp(DATE_TEXT.source, 'gi'), ' ')
+    .replace(/[^\p{L}\p{N}.+#-]+/gu, ' ')
+    .trim();
+  return cleaned.split(/\s+/).filter((token) => /[\p{L}\p{N}]/u.test(token));
+}
+
+function notRunHasReason(lines, index) {
+  const line = lines[index] || '';
+  const after = line.replace(/^.*?\bNOT RUN\b/i, '').replace(/[\s:—–-]+/g, ' ').trim();
+  if (/\([^)]{4,}\)/.test(after)) return true;
+  if (/\b(?:because|reason|unavailable|not available|blocked|quota|offline|denied|no access|no network|no web|tool missing|alasan|karena|tidak tersedia|diblokir|kuota)\b/i.test(after)) return true;
+  const next = lines[index + 1] || '';
+  return /\b(?:because|reason|unavailable|not available|blocked|quota|offline|denied|no access|no network|no web|tool missing|alasan|karena|tidak tersedia|diblokir|kuota)\b/i.test(next);
+}
+
+function validateSourceEvidence(kind, src, errors, warnings) {
+  const lines = lf(src).split('\n');
+  const sourceLines = [];
+  lines.forEach((line, index) => {
+    if (/https?:\/\//.test(line)) sourceLines.push({ line, lineNumber: index + 1 });
+  });
+  const hasNotRun = /\bNOT RUN\b/.test(src);
+  if (sourceLines.length === 0 && !hasNotRun) {
+    errors.push(`${kind} must include at least one complete source citation (title, type, URL, relevance) or mark the check NOT RUN with a reason`);
+  }
+  for (const source of sourceLines) {
+    const label = `${kind} source at line ${source.lineNumber}`;
+    const linkTitles = [...source.line.matchAll(/\[([^\]]+)\]\((https?:\/\/[^)\s]+)\)/g)].map((m) => m[1]);
+    const titleTokens = sourceTitleTokens(source.line);
+    const evidenceText = source.line.replace(/https?:\/\/[^\s)\]<>"']+/g, ' ');
+    const hasTitle = linkTitles.some((t) => /[\p{L}\p{N}]/u.test(t)) || titleTokens.length >= 2;
+    const hasType = SOURCE_TYPE_WORDS.test(evidenceText);
+    const hasDate = DATE_TEXT.test(evidenceText) || DATE_DISCLOSURE.test(evidenceText);
+    if (!hasTitle) errors.push(`${label} has no source title`);
+    if (!hasType) errors.push(`${label} has no source type (official/vendor/docs/standard/report/blog/...)`);
+    if (!hasDate) warnings.push(`${label} has no publication or access date (mark it undated when unknown)`);
+    const windowText = lines.slice(Math.max(0, source.lineNumber - 4), source.lineNumber + 3).join('\n');
+    if (!/\b(?:relevant|relevance|supports?|supported|because|why|matters|informs|applies|used (?:for|by)|affects|evidence|finding|alasan|relevan|karena|mendukung|mempengaruhi|temuan)\b/i.test(windowText)) {
+      warnings.push(`${label} has no stated relevance to a finding or recommendation`);
+    }
+  }
+  lines.forEach((line, index) => {
+    if (/\bNOT RUN\b/.test(line) && !notRunHasReason(lines, index)) {
+      errors.push(`${kind} marks NOT RUN at line ${index + 1} without a reason`);
+    }
+  });
 }
 
 function validateArtifact(kind, markdown) {
@@ -100,21 +344,12 @@ function validateArtifact(kind, markdown) {
     return { ok: errors.length === 0, notApplicable: true, errors, warnings };
   }
 
-  const expectedCounts = { 'research-report': 12, 'ui-ux-spec': 14, 'seo-spec': 14, 'task-contract': 15 };
-  const expected = expectedCounts[kind];
-  if (expected) {
-    const nums = countNumberedSections(src);
-    for (let i = 1; i <= expected; i += 1) {
-      if (!nums.has(i)) errors.push(`${kind} missing required section ${i}`);
-    }
-  }
+  validateNumberedSections(kind, src, errors, warnings);
 
-  if (kind === 'research-report') {
-    const hasUrl = /https?:\/\/[^\s)]+/.test(src);
-    const hasNotRun = /\bNOT RUN\b/.test(src);
-    if (!hasUrl && !hasNotRun) {
-      errors.push('research-report must include direct source URLs or an explicit NOT RUN disclosure');
-    }
+  const acs = validateAcIds(kind, src, errors);
+
+  if (kind === 'research-report' || kind === 'seo-spec') {
+    validateSourceEvidence(kind, src, errors, warnings);
   }
 
   if (kind === 'ui-ux-spec') {
@@ -133,18 +368,10 @@ function validateArtifact(kind, markdown) {
     if (!/\bAC-SEO-\d+\b/.test(src)) {
       errors.push('seo-spec missing measurable AC-SEO-n acceptance criteria');
     }
-    const hasUrl = /https?:\/\/[^\s)]+/.test(src);
-    const hasNotRun = /\bNOT RUN\b/.test(src);
-    if (!hasUrl && !hasNotRun) {
-      errors.push('seo-spec must cite official source URLs or mark checks NOT RUN');
-    }
     if (seoPromisesRanking(src)) {
       errors.push('seo-spec must not promise or guarantee rankings');
     }
-    if (/\b(?:search volume|monthly searches|keyword difficulty)\s*[:=]\s*\d/i.test(src)
-      && !/\b(?:estimate|estimated|unknown|not available|not measured)\b/i.test(src)) {
-      errors.push('seo-spec contains unattributed numeric keyword metrics without estimate/source qualification');
-    }
+    unattributedSeoMetrics(src, errors);
   }
 
   return {
@@ -154,7 +381,9 @@ function validateArtifact(kind, markdown) {
     warnings,
     sha256: sha256Short(src),
     routes: extractRoutes(src),
-    acIds: extractAcIds(src),
+    acIds: acs.ids,
+    duplicateAcIds: acs.duplicates,
+    invalidAcIds: acs.invalid,
   };
 }
 
@@ -260,14 +489,20 @@ function parseWorkflowState(contractMarkdown) {
     }
   }
 
-  const revisionMismatch = Boolean(
-    approval.state === 'approved'
-    && approval.approvedRevision
-    && approval.approvedRevision !== computedRevision
-  );
   const recordedRevMatch = contractRevision ? /\b(rev-[a-f0-9]{6,12})\b/i.exec(contractRevision) : null;
   const recordedRevision = recordedRevMatch ? recordedRevMatch[1].toLowerCase() : null;
   const contractDrifted = Boolean(recordedRevision && recordedRevision !== computedRevision);
+  // Fail closed: an approved line without a revision proves nothing, a missing
+  // current revision cannot be compared, and any mismatch needs new approval.
+  const revisionMismatch = Boolean(
+    approval.state === 'approved'
+    && (
+      !approval.approvedRevision
+      || !recordedRevision
+      || approval.approvedRevision !== computedRevision
+      || recordedRevision !== computedRevision
+    )
+  );
 
   return {
     phase,
@@ -277,7 +512,7 @@ function parseWorkflowState(contractMarkdown) {
     computedRevision,
     contractDrifted,
     approval,
-    approvalValidForCurrentRevision: approval.state === 'approved' && !revisionMismatch && !contractDrifted,
+    approvalValidForCurrentRevision: approval.state === 'approved' && !revisionMismatch,
     revisionMismatch,
     agents,
     artifacts,
@@ -324,6 +559,18 @@ function checkSpecialistConsistency({ contract, research, uiux, seo }) {
     if (validations.seo && !validations.seo.notApplicable && !src.includes('docs/seo-spec.md')) {
       contradictions.push('task-contract.md does not cite active docs/seo-spec.md');
     }
+    // Every specialist criterion the contract cites must exist in the spec.
+    for (const [prefix, validation, label] of [
+      ['AC-UX', validations.uiux, 'ui-ux-spec'],
+      ['AC-SEO', validations.seo, 'seo-spec'],
+    ]) {
+      if (!validation || validation.notApplicable) continue;
+      const defined = new Set(validation.acIds || []);
+      const cited = new Set([...src.matchAll(new RegExp(`\\b${prefix}-\\d+\\b`, 'g'))].map((m) => m[0]));
+      for (const id of cited) {
+        if (!defined.has(id)) contradictions.push(`task-contract.md cites ${id}, which is missing from ${label}`);
+      }
+    }
   }
 
   // Duplicate AC IDs across distinct specialist files.
@@ -341,8 +588,232 @@ function checkSpecialistConsistency({ contract, research, uiux, seo }) {
   return { ok: contradictions.length === 0, contradictions, validations };
 }
 
+const SPECIALIST_ARTIFACTS = [
+  { agent: 'researcher', file: 'docs/research-report.md', kind: 'research-report', action: 'RUN_RESEARCHER' },
+  { agent: 'ui-ux-designer', file: 'docs/ui-ux-spec.md', kind: 'ui-ux-spec', action: 'RUN_UI_UX' },
+  { agent: 'seo-specialist', file: 'docs/seo-spec.md', kind: 'seo-spec', action: 'RUN_SEO' },
+];
+const MANDATORY_COMPLETE_AGENTS = ['pm-architect', 'spec-compliance-reviewer', 'quality-unslop-reviewer', 'qa-engineer'];
+const WORKER_AGENTS = ['backend-engineer', 'frontend-engineer'];
+const CLOSED_FINDING_STATUS = /^(closed|fixed|resolved|pre-existing|accepted)$/i;
+
 function findAgent(state, name) {
   return state.agents.find((a) => a.name === name) || null;
+}
+
+function readWorkspaceFile(workspaceDir, rel) {
+  const full = path.join(workspaceDir, ...rel.split('/'));
+  return fs.existsSync(full) ? fs.readFileSync(full, 'utf8') : null;
+}
+
+function openBlockingFindings(findings) {
+  return findings.filter(
+    (f) => /^(Critical|High)$/i.test(f.severity) && !CLOSED_FINDING_STATUS.test(f.status),
+  );
+}
+
+function specialistState(state, workspaceDir) {
+  const entries = [];
+  let anyActive = false;
+  for (const spec of SPECIALIST_ARTIFACTS) {
+    const row = findAgent(state, spec.agent);
+    const content = readWorkspaceFile(workspaceDir, spec.file);
+    const status = row ? row.status : 'NOT_STARTED';
+    const active = status === 'COMPLETED';
+    if (active) anyActive = true;
+    entries.push({ ...spec, row, status, content, active });
+  }
+  return { entries, anyActive };
+}
+
+function validateTerminalState(state, workspaceDir) {
+  const problems = [];
+  if (!state.phaseValid) problems.push(`unknown phase "${state.phase || ''}"`);
+  if (!state.recordedRevision) {
+    problems.push('Workflow State has no valid Contract revision');
+  } else if (state.contractDrifted) {
+    problems.push(`recorded contract revision ${state.recordedRevision} does not match computed ${state.computedRevision}`);
+  }
+  if (state.approval.state !== 'approved') {
+    problems.push('Approval is not recorded as approved');
+  } else if (!state.approvalValidForCurrentRevision) {
+    problems.push('Approval is not valid for the current contract revision');
+  }
+
+  const lastByName = new Map();
+  for (const agent of state.agents) {
+    if (!VALID_STATUSES.has(agent.status)) {
+      problems.push(`agent ${agent.name} has unknown status "${agent.status}"`);
+    }
+    const key = agent.name.toLowerCase();
+    if (lastByName.has(key)) problems.push(`agent ${agent.name} is listed more than once`);
+    lastByName.set(key, agent);
+  }
+  const last = (name) => lastByName.get(name.toLowerCase()) || null;
+
+  for (const name of MANDATORY_COMPLETE_AGENTS) {
+    const row = last(name);
+    if (!row) problems.push(`required agent ${name} is not recorded`);
+    else if (row.status !== 'COMPLETED') problems.push(`required agent ${name} is ${row.status}, not COMPLETED`);
+  }
+  for (const name of WORKER_AGENTS) {
+    const row = last(name);
+    if (!row) {
+      problems.push(`agent ${name} is not recorded (mark it NOT_APPLICABLE with a reason when skipped)`);
+    } else if (row.status !== 'COMPLETED' && row.status !== 'NOT_APPLICABLE') {
+      problems.push(`agent ${name} is ${row.status}; expected COMPLETED or NOT_APPLICABLE`);
+    }
+  }
+
+  const specialists = specialistState(state, workspaceDir);
+  let specialistArtifactsValid = true;
+  for (const entry of specialists.entries) {
+    if (!entry.row) {
+      specialistArtifactsValid = false;
+      problems.push(`agent ${entry.agent} is not recorded (mark it NOT_APPLICABLE with a reason when skipped)`);
+      continue;
+    }
+    if (entry.status === 'NOT_APPLICABLE') continue;
+    if (entry.status !== 'COMPLETED') {
+      specialistArtifactsValid = false;
+      problems.push(`agent ${entry.agent} is ${entry.status}; expected COMPLETED or NOT_APPLICABLE`);
+      continue;
+    }
+    if (!entry.content) {
+      specialistArtifactsValid = false;
+      problems.push(`artifact ${entry.file} is missing though ${entry.agent} is COMPLETED`);
+      continue;
+    }
+    const validation = validateArtifact(entry.kind, entry.content);
+    if (validation.notApplicable) {
+      specialistArtifactsValid = false;
+      problems.push(`artifact ${entry.file} says NOT_APPLICABLE but ${entry.agent} is COMPLETED`);
+    } else if (!validation.ok) {
+      specialistArtifactsValid = false;
+      problems.push(`artifact ${entry.file} is invalid: ${validation.errors.slice(0, 3).join('; ')}`);
+    }
+  }
+
+  const pm2 = last('pm-architect-pass-2');
+  if (specialists.anyActive) {
+    if (!pm2) problems.push('pm-architect pass 2 is required after active specialists and is not recorded');
+    else if (pm2.status !== 'COMPLETED') problems.push(`pm-architect pass 2 is ${pm2.status}, not COMPLETED`);
+  } else if (pm2 && pm2.status !== 'COMPLETED' && pm2.status !== 'NOT_APPLICABLE') {
+    problems.push(`pm-architect pass 2 is ${pm2.status}; expected COMPLETED or NOT_APPLICABLE`);
+  }
+
+  const contractContent = readWorkspaceFile(workspaceDir, 'docs/task-contract.md');
+  let contractValid = false;
+  if (!contractContent) {
+    problems.push('docs/task-contract.md is missing');
+  } else {
+    const validation = validateArtifact('task-contract', contractContent);
+    if (!validation.ok) {
+      problems.push(`docs/task-contract.md is invalid: ${validation.errors.slice(0, 3).join('; ')}`);
+    } else {
+      contractValid = true;
+    }
+  }
+
+  if (contractValid && specialistArtifactsValid) {
+    const consistency = checkSpecialistConsistency({
+      contract: contractContent,
+      research: specialists.entries[0].active ? specialists.entries[0].content : null,
+      uiux: specialists.entries[1].active ? specialists.entries[1].content : null,
+      seo: specialists.entries[2].active ? specialists.entries[2].content : null,
+    });
+    if (!consistency.ok) {
+      problems.push(`specialist artifacts are inconsistent: ${consistency.contradictions.slice(0, 3).join('; ')}`);
+    }
+  }
+
+  for (const finding of state.findings) {
+    if (!/^(Critical|High|Medium|Low)$/i.test(finding.severity)) {
+      problems.push(`finding ${finding.id} has unknown severity "${finding.severity}"`);
+    }
+  }
+  const openBlocking = openBlockingFindings(state.findings);
+  if (openBlocking.length > 0) {
+    problems.push(`${openBlocking.length} unresolved Critical/High finding(s) block DONE: ${openBlocking.map((f) => f.id).join(', ')}`);
+  }
+  return problems;
+}
+
+function validatePhaseOneGate(state, workspaceDir) {
+  const contract = readWorkspaceFile(workspaceDir, 'docs/task-contract.md');
+  if (!contract) return { ok: false, action: 'BLOCKED_MISSING_ARTIFACT', reason: 'docs/task-contract.md is missing' };
+  const contractValidation = validateArtifact('task-contract', contract);
+  if (!contractValidation.ok) {
+    return {
+      ok: false,
+      action: 'BLOCKED_INVALID_ARTIFACT',
+      reason: `docs/task-contract.md is invalid: ${contractValidation.errors.slice(0, 4).join('; ')}`,
+    };
+  }
+  if (!state.recordedRevision) {
+    return { ok: false, action: 'BLOCKED_CONTRACT_REVISION', reason: 'Workflow State has no valid Contract revision token' };
+  }
+  if (state.contractDrifted) {
+    return {
+      ok: false,
+      action: 'BLOCKED_CONTRACT_REVISION',
+      reason: `recorded contract revision ${state.recordedRevision} does not match computed ${state.computedRevision}`,
+    };
+  }
+  const specialists = specialistState(state, workspaceDir);
+  for (const entry of specialists.entries) {
+    if (!entry.row) {
+      return {
+        ok: false,
+        action: 'BLOCKED_INVALID_ARTIFACT',
+        reason: `agent ${entry.agent} is not recorded in Workflow State`,
+      };
+    }
+    if (entry.status === 'NOT_APPLICABLE') continue;
+    if (entry.status !== 'COMPLETED') {
+      return {
+        ok: false,
+        action: 'BLOCKED_INVALID_ARTIFACT',
+        reason: `agent ${entry.agent} is ${entry.status}; expected COMPLETED or NOT_APPLICABLE`,
+      };
+    }
+    if (!entry.content) {
+      return {
+        ok: false,
+        action: 'BLOCKED_MISSING_ARTIFACT',
+        reason: `${entry.agent} is COMPLETED but ${entry.file} is missing`,
+      };
+    }
+    const validation = validateArtifact(entry.kind, entry.content);
+    if (validation.notApplicable) {
+      return {
+        ok: false,
+        action: 'BLOCKED_INVALID_ARTIFACT',
+        reason: `${entry.agent} is COMPLETED but ${entry.file} says NOT_APPLICABLE`,
+      };
+    }
+    if (!validation.ok) {
+      return {
+        ok: false,
+        action: 'BLOCKED_INVALID_ARTIFACT',
+        reason: `${entry.file} is invalid: ${validation.errors.slice(0, 4).join('; ')}`,
+      };
+    }
+  }
+  const consistency = checkSpecialistConsistency({
+    contract,
+    research: specialists.entries[0].active ? specialists.entries[0].content : null,
+    uiux: specialists.entries[1].active ? specialists.entries[1].content : null,
+    seo: specialists.entries[2].active ? specialists.entries[2].content : null,
+  });
+  if (!consistency.ok) {
+    return {
+      ok: false,
+      action: 'BLOCKED_INCONSISTENT_ARTIFACTS',
+      reason: `specialist artifacts are inconsistent: ${consistency.contradictions.slice(0, 4).join('; ')}`,
+    };
+  }
+  return { ok: true };
 }
 
 function computeResumeAction(workspaceDir) {
@@ -353,17 +824,34 @@ function computeResumeAction(workspaceDir) {
   const contractText = fs.readFileSync(contractPath, 'utf8');
   const state = parseWorkflowState(contractText);
   const completedSteps = state.agents.filter((a) => a.status === 'COMPLETED').map((a) => a.name);
-
-  const readIf = (rel) => {
-    const p = path.join(workspaceDir, rel);
-    return fs.existsSync(p) ? fs.readFileSync(p, 'utf8') : null;
-  };
+  const readIf = (rel) => readWorkspaceFile(workspaceDir, rel);
 
   if (state.phase === 'DONE') {
-    return { action: 'REPORT_DONE', reason: 'Workflow already completed', completedSteps, state };
+    const problems = validateTerminalState(state, workspaceDir);
+    if (problems.length === 0) {
+      return { action: 'REPORT_DONE', reason: 'Workflow completed and terminal state is consistent', completedSteps, state };
+    }
+    return {
+      action: 'BLOCKED_STALE_DONE',
+      reason: `Phase is DONE but the terminal state is not valid: ${problems.join('; ')}`,
+      problems,
+      completedSteps,
+      state,
+    };
   }
 
-  // Any explicit FAILED or BLOCKED agent blocks dependent phases.
+  const unknown = state.agents.find((a) => !VALID_STATUSES.has(a.status));
+  if (unknown) {
+    return {
+      action: 'BLOCKED_UNKNOWN_AGENT_STATUS',
+      reason: `Agent ${unknown.name} has unknown status "${unknown.status}"; workflow stops fail-closed`,
+      agent: unknown.name,
+      status: unknown.status,
+      completedSteps,
+      state,
+    };
+  }
+
   const failed = state.agents.find((a) => a.status === 'FAILED');
   if (failed) {
     return {
@@ -375,11 +863,24 @@ function computeResumeAction(workspaceDir) {
     };
   }
 
-  // Approval invalidation check whenever contract drifted after approval.
-  if (state.revisionMismatch || (state.approval.state === 'approved' && state.contractDrifted)) {
+  const blockedAgent = state.agents.find((a) => a.status === 'BLOCKED');
+  if (blockedAgent) {
+    return {
+      action: 'BLOCKED_AGENT_STATUS',
+      reason: `Agent ${blockedAgent.name} is BLOCKED; workflow cannot advance until it is resolved`,
+      agent: blockedAgent.name,
+      status: 'BLOCKED',
+      completedSteps,
+      state,
+    };
+  }
+
+  // Any approved record that is not bound to the current contract revision is
+  // invalid, including an approval line with no revision token.
+  if (state.approval.state === 'approved' && !state.approvalValidForCurrentRevision) {
     return {
       action: 'INVALIDATE_APPROVAL_RECHECK',
-      reason: `Contract revision changed (${state.approval.approvedRevision || state.recordedRevision} -> ${state.computedRevision}); recheck specialists and require new human approval`,
+      reason: `Approval is not bound to the current contract revision (approved: ${state.approval.approvedRevision || 'missing'}, recorded: ${state.recordedRevision || 'missing'}, computed: ${state.computedRevision}); recheck specialists and require new human approval`,
       completedSteps,
       state,
     };
@@ -390,33 +891,48 @@ function computeResumeAction(workspaceDir) {
     if (!pm1 || pm1.status === 'NOT_STARTED' || pm1.status === 'INTERRUPTED') {
       return { action: 'RUN_PM_PASS_1', reason: 'PM pass 1 not completed', completedSteps, state };
     }
-    const specialists = [
-      ['researcher', 'docs/research-report.md', 'RUN_RESEARCHER'],
-      ['ui-ux-designer', 'docs/ui-ux-spec.md', 'RUN_UI_UX'],
-      ['seo-specialist', 'docs/seo-spec.md', 'RUN_SEO'],
-    ];
     let anySpecialistProduced = false;
-    for (const [agentName, filePath, nextAct] of specialists) {
-      const row = findAgent(state, agentName);
+    for (const spec of SPECIALIST_ARTIFACTS) {
+      const row = findAgent(state, spec.agent);
       if (row && row.status === 'NOT_APPLICABLE') continue;
-      const content = readIf(filePath);
+      const content = readIf(spec.file);
       if (row && row.status === 'COMPLETED') {
         if (!content) {
-          return { action: 'BLOCKED_MISSING_ARTIFACT', reason: `${agentName} marked COMPLETED but ${filePath} is missing`, completedSteps, state };
+          return { action: 'BLOCKED_MISSING_ARTIFACT', reason: `${spec.agent} marked COMPLETED but ${spec.file} is missing`, completedSteps, state };
+        }
+        const validation = validateArtifact(spec.kind, content);
+        if (validation.notApplicable) {
+          return { action: 'BLOCKED_INVALID_ARTIFACT', reason: `${spec.agent} marked COMPLETED but ${spec.file} says NOT_APPLICABLE`, completedSteps, state };
+        }
+        if (!validation.ok) {
+          return {
+            action: 'BLOCKED_INVALID_ARTIFACT',
+            reason: `${spec.agent} marked COMPLETED but ${spec.file} is invalid: ${validation.errors.slice(0, 4).join('; ')}`,
+            completedSteps,
+            state,
+          };
         }
         anySpecialistProduced = true;
         continue;
       }
-      return { action: nextAct, reason: `${agentName} is ${row ? row.status : 'NOT_STARTED'}`, completedSteps, state };
+      return { action: spec.action, reason: `${spec.agent} is ${row ? row.status : 'NOT_STARTED'}`, completedSteps, state };
     }
     const pm2 = findAgent(state, 'pm-architect-pass-2') || state.agents.filter((a) => a.name === 'pm-architect')[1];
     if (anySpecialistProduced && (!pm2 || pm2.status !== 'COMPLETED')) {
       return { action: 'RUN_PM_PASS_2', reason: 'Consolidate specialist reports into final contract', completedSteps, state };
     }
+    const gate = validatePhaseOneGate(state, workspaceDir);
+    if (!gate.ok) {
+      return { action: gate.action, reason: gate.reason, completedSteps, state };
+    }
     return { action: 'ENTER_APPROVAL_GATE', reason: 'Phase 1 artifacts ready for Human Approval Gate', completedSteps, state };
   }
 
   if (state.phase === 'AWAITING_APPROVAL') {
+    const gate = validatePhaseOneGate(state, workspaceDir);
+    if (!gate.ok) {
+      return { action: gate.action, reason: gate.reason, completedSteps, state };
+    }
     return { action: 'WAIT_FOR_HUMAN_APPROVAL', reason: 'Human approval required before Phase 2', completedSteps, state };
   }
 
@@ -424,7 +940,7 @@ function computeResumeAction(workspaceDir) {
     if (!state.approvalValidForCurrentRevision) {
       return { action: 'BLOCKED_UNAPPROVED', reason: 'Phase 2 cannot proceed without valid approval for current contract revision', completedSteps, state };
     }
-    for (const worker of ['backend-engineer', 'frontend-engineer']) {
+    for (const worker of WORKER_AGENTS) {
       const row = findAgent(state, worker);
       if (row && (row.status === 'IN_PROGRESS' || row.status === 'INTERRUPTED')) {
         return {
@@ -447,9 +963,7 @@ function computeResumeAction(workspaceDir) {
   }
 
   if (state.phase === 'PHASE_3') {
-    const openBlocking = state.findings.filter(
-      (f) => /^(Critical|High)$/i.test(f.severity) && !/^(closed|fixed|resolved|pre-existing|accepted)$/i.test(f.status)
-    );
+    const openBlocking = openBlockingFindings(state.findings);
     if (openBlocking.length > 0) {
       return {
         action: 'BLOCKED_REMEDIATION_REQUIRED',
@@ -461,6 +975,11 @@ function computeResumeAction(workspaceDir) {
     }
     const r1 = findAgent(state, 'spec-compliance-reviewer');
     const r2 = findAgent(state, 'quality-unslop-reviewer');
+    for (const [name, row] of [['spec-compliance-reviewer', r1], ['quality-unslop-reviewer', r2]]) {
+      if (row && row.status === 'NOT_APPLICABLE') {
+        return { action: 'BLOCKED_AGENT_STATUS', reason: `Reviewer ${name} is NOT_APPLICABLE; review cannot be skipped`, agent: name, completedSteps, state };
+      }
+    }
     if (r1 && r1.status === 'COMPLETED' && r2 && r2.status === 'COMPLETED') {
       return { action: 'ENTER_PHASE_4_QA', reason: 'Both reviews completed with no open Critical/High findings', completedSteps, state };
     }
@@ -469,6 +988,9 @@ function computeResumeAction(workspaceDir) {
 
   if (state.phase === 'PHASE_4') {
     const qa = findAgent(state, 'qa-engineer');
+    if (qa && qa.status === 'NOT_APPLICABLE') {
+      return { action: 'BLOCKED_AGENT_STATUS', reason: 'qa-engineer is NOT_APPLICABLE; QA cannot be skipped', agent: 'qa-engineer', completedSteps, state };
+    }
     if (qa && (qa.status === 'IN_PROGRESS' || qa.status === 'INTERRUPTED')) {
       return { action: 'BLOCKED_ASK_USER_QA_RESUME', reason: `qa-engineer is ${qa.status}; verify workspace fingerprint and ask user before re-running QA`, completedSteps, state };
     }
@@ -515,7 +1037,9 @@ function main(argv) {
 module.exports = {
   VALID_PHASES,
   VALID_STATUSES,
+  REQUIRED_HEADINGS,
   computeContractRevision,
+  extractNumberedHeadings,
   validateArtifact,
   parseWorkflowState,
   checkSpecialistConsistency,

@@ -134,21 +134,32 @@ test('escaping symlinks are blocked from disposable copy while in-workspace syml
   assert.strictEqual(fs.readFileSync(secretFile, 'utf8'), 'TOP_SECRET_OUTSIDE\n');
 });
 
-test('fingerprint excludes orchestrator docs while still detecting product drift', () => {
+test('fingerprint ignores only orchestrator artifacts while detecting product drift anywhere else', () => {
   const { ws } = makeWorkspace();
   fs.mkdirSync(path.join(ws, 'docs'), { recursive: true });
   fs.writeFileSync(path.join(ws, 'docs', 'task-contract.md'), 'revision 1\n');
+  fs.writeFileSync(path.join(ws, 'docs', 'research-report.md'), 'research 1\n');
+  fs.writeFileSync(path.join(ws, 'docs', 'architecture.md'), 'product architecture\n');
 
   const before = qa.fingerprint(ws);
-  assert.ok(!Object.keys(before.entries).some((p) => p === 'docs' || p.startsWith('docs/')), 'docs/ excluded from entries');
+  const paths = Object.keys(before.entries);
+  assert.ok(paths.includes('docs/task-contract.md'), 'orchestrator contract fingerprinted');
+  assert.ok(paths.includes('docs/research-report.md'), 'orchestrator research fingerprinted');
+  assert.ok(paths.includes('docs/architecture.md'), 'product docs included');
 
   fs.writeFileSync(path.join(ws, 'docs', 'task-contract.md'), 'revision 2\n');
   const docsOnly = qa.fingerprint(ws);
-  assert.strictEqual(qa.compareFingerprints(before, docsOnly).ok, true, 'docs-only change is not drift');
+  assert.strictEqual(qa.compareFingerprints(before, docsOnly).ok, true, 'orchestrator-only change is not drift');
+
+  fs.appendFileSync(path.join(ws, 'docs', 'architecture.md'), '# changed\n');
+  const productDocChange = qa.fingerprint(ws);
+  const docsDiff = qa.compareFingerprints(docsOnly, productDocChange);
+  assert.strictEqual(docsDiff.ok, false, 'product docs change is drift');
+  assert.ok(docsDiff.changes.some((c) => c.path === 'docs/architecture.md' && c.kind === 'modified'));
 
   fs.appendFileSync(path.join(ws, 'src', 'app.js'), '// changed\n');
   const productChange = qa.fingerprint(ws);
-  const diff = qa.compareFingerprints(docsOnly, productChange);
+  const diff = qa.compareFingerprints(productDocChange, productChange);
   assert.strictEqual(diff.ok, false);
   assert.ok(diff.changes.some((c) => c.path === 'src/app.js' && c.kind === 'modified'));
 });
@@ -207,4 +218,111 @@ test('safeCleanup refuses to delete paths outside the QA temp prefix', () => {
   assert.throws(() => qa.safeCleanup(ws), /Refusing unsafe cleanup/);
   assert.throws(() => qa.safeCleanup(os.tmpdir()), /Refusing unsafe cleanup/);
   assert.ok(fs.existsSync(path.join(ws, 'src', 'app.js')), 'workspace untouched');
+});
+
+test('Windows command shims such as npm run through the shell instead of failing with ENOENT', { skip: process.platform !== 'win32' }, async () => {
+  const { ws, logDir } = makeWorkspace();
+  fs.writeFileSync(path.join(ws, 'package.json'), '{"name":"shim-test","private":true}\n');
+  const res = await qa.runIsolated(ws, 'npm', ['--version'], { logDir, timeoutMs: 60000 });
+  assert.strictEqual(res.status, 'PASS');
+  assert.strictEqual(res.exitCode, 0);
+  assert.match(res.stdout.trim(), /^\d+\.\d+\.\d+/);
+  assert.strictEqual(res.isolation.cleanedUp, true);
+  assert.strictEqual(res.isolation.fingerprintMatch, true);
+});
+
+test('git metadata is never copied, including worktree files and nested repositories', () => {
+  const { ws } = makeWorkspace();
+  initGit(ws);
+  fs.mkdirSync(path.join(ws, 'nested'));
+  fs.writeFileSync(path.join(ws, 'nested', '.git'), 'gitdir: ../.git/worktrees/nested\n');
+  fs.mkdirSync(path.join(ws, 'nested', 'repo', '.git'), { recursive: true });
+  fs.writeFileSync(path.join(ws, 'nested', 'repo', 'file.txt'), 'nested repo content\n');
+
+  const res = qa.prepareCopy(ws);
+  try {
+    assert.ok(!fs.existsSync(path.join(res.copyDir, '.git')), 'root .git dir not copied');
+    assert.ok(!fs.existsSync(path.join(res.copyDir, 'nested', '.git')), 'worktree .git file not copied');
+    assert.ok(!fs.existsSync(path.join(res.copyDir, 'nested', 'repo', '.git')), 'nested .git dir not copied');
+    assert.ok(fs.existsSync(path.join(res.copyDir, 'nested', 'repo', 'file.txt')), 'nested product file copied');
+    assert.ok(res.skippedSensitiveFiles.some((s) => s.path === '.git' && s.reason === 'git metadata'));
+    assert.ok(res.skippedSensitiveFiles.some((s) => s.path === 'nested/.git' && s.reason === 'git metadata'));
+  } finally {
+    qa.safeCleanup(res.copyDir);
+  }
+});
+
+test('QA child gets an allowlist environment, not the parent secrets', async () => {
+  const { ws, logDir } = makeWorkspace();
+  const secretName = 'QA_ISOLATION_DUMMY_SECRET';
+  const previous = process.env[secretName];
+  process.env[secretName] = 'super-secret-value-123';
+  try {
+    const res = await qa.runIsolated(
+      ws,
+      process.execPath,
+      ['-e', `console.log(JSON.stringify({secret: process.env.${secretName} || null, nodeEnv: process.env.NODE_ENV || null, marker: process.env.SHIP_FEATURE_QA_ISOLATED || null}));`],
+      { logDir },
+    );
+    assert.strictEqual(res.status, 'PASS');
+    const seen = JSON.parse(res.stdout.trim());
+    assert.strictEqual(seen.secret, null, 'undeclared parent secret is not inherited');
+    assert.strictEqual(seen.nodeEnv, process.env.NODE_ENV || null, 'allowlisted NODE_ENV is inherited');
+    assert.strictEqual(seen.marker, '1', 'QA isolation marker is set');
+    assert.strictEqual(res.isolation.envPolicy, 'allowlist');
+    assert.ok(!res.isolation.envNames.includes(secretName), 'secret name absent from reported env names');
+    assert.ok(!res.isolation.envNames.some((n) => /TOKEN|SECRET|PASSWORD|API_KEY/.test(n) && n !== secretName));
+  } finally {
+    if (previous === undefined) delete process.env[secretName];
+    else process.env[secretName] = previous;
+  }
+});
+
+test('explicit --env opt-in passes one named variable and redacts its value from output and logs', async () => {
+  const { ws, logDir } = makeWorkspace();
+  const secretName = 'QA_CUSTOM_SETTING';
+  const secretValue = 'opt-in-value-456';
+  const previous = process.env[secretName];
+  process.env[secretName] = secretValue;
+  try {
+    const res = await qa.runIsolated(
+      ws,
+      process.execPath,
+      ['-e', `console.log("value:", process.env.${secretName});`],
+      { logDir, extraEnvNames: [secretName] },
+    );
+    assert.strictEqual(res.status, 'PASS');
+    assert.ok(res.stdout.includes('[REDACTED]'), `stdout redacted: ${res.stdout}`);
+    assert.ok(!res.stdout.includes(secretValue), 'secret value absent from returned stdout');
+    assert.ok(!fs.readFileSync(res.logFile, 'utf8').includes(secretValue), 'secret value absent from log');
+  } finally {
+    if (previous === undefined) delete process.env[secretName];
+    else process.env[secretName] = previous;
+  }
+});
+
+test('credential files and directories are excluded from the disposable copy', () => {
+  const { ws } = makeWorkspace();
+  fs.writeFileSync(path.join(ws, '.env'), 'DATABASE_URL=postgres://user:pass@example/db\n');
+  fs.writeFileSync(path.join(ws, '.env.local'), 'PRIVATE_KEY=abcdef\n');
+  fs.writeFileSync(path.join(ws, '.env.example'), 'DATABASE_URL=\n');
+  fs.writeFileSync(path.join(ws, '.npmrc'), '//registry.npmjs.org/:_authToken=npm_secret_token\n');
+  fs.mkdirSync(path.join(ws, '.ssh'));
+  fs.writeFileSync(path.join(ws, '.ssh', 'id_rsa'), '-----BEGIN PRIVATE KEY-----\n');
+  fs.writeFileSync(path.join(ws, 'src', '.env.example'), 'SAFE=1\n');
+
+  const res = qa.prepareCopy(ws);
+  try {
+    assert.ok(!fs.existsSync(path.join(res.copyDir, '.env')), '.env excluded');
+    assert.ok(!fs.existsSync(path.join(res.copyDir, '.env.local')), '.env.local excluded');
+    assert.ok(!fs.existsSync(path.join(res.copyDir, '.npmrc')), 'credential .npmrc excluded');
+    assert.ok(!fs.existsSync(path.join(res.copyDir, '.ssh')), '.ssh excluded');
+    assert.ok(fs.existsSync(path.join(res.copyDir, '.env.example')), '.env.example kept');
+    assert.ok(fs.existsSync(path.join(res.copyDir, 'src', '.env.example')), 'nested .env.example kept');
+    assert.ok(res.skippedSensitiveFiles.some((s) => s.path === '.env'));
+    assert.ok(res.skippedSensitiveFiles.some((s) => s.path === '.ssh'));
+    assert.ok(res.skippedSensitiveFiles.some((s) => s.path === '.npmrc' && s.reason === 'credential configuration'));
+  } finally {
+    qa.safeCleanup(res.copyDir);
+  }
 });
