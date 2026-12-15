@@ -593,8 +593,10 @@ function runIsolated(workspaceDir, command, args = [], opts = {}) {
     const killTree = (sig = 'SIGTERM') => {
       if (!child || !child.pid) return;
       if (process.platform === 'win32') {
-        try { child.kill(sig); } catch { /* already exited */ }
+        // Kill the tree while the parent PID is still alive; killing the direct child
+        // first can orphan descendants before taskkill can walk the tree.
         spawnSync('taskkill', ['/pid', String(child.pid), '/T', '/F'], { stdio: 'ignore', windowsHide: true });
+        try { child.kill(sig); } catch { /* already exited */ }
         return;
       }
       if (usesProcessGroup) {

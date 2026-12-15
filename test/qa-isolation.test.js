@@ -416,7 +416,7 @@ test('safeCleanup requires a matching ownership marker and leaves unowned prefix
   }
 });
 
-test('timeout terminates the QA child process tree, including a background grandchild', { skip: process.platform === 'win32' }, async () => {
+test('timeout terminates the QA child process tree, including a background grandchild', async () => {
   const { base, ws, logDir } = makeWorkspace();
   const heartbeat = path.join(base, 'heartbeat.txt');
   const pidFile = path.join(base, 'grandchild.pid');
@@ -437,7 +437,8 @@ test('timeout terminates the QA child process tree, including a background grand
   ].join('\n'));
 
   try {
-    const res = await qa.runIsolated(ws, process.execPath, [parentScript], { logDir, timeoutMs: 400 });
+    const timeoutMs = process.platform === 'win32' ? 1200 : 400;
+    const res = await qa.runIsolated(ws, process.execPath, [parentScript], { logDir, timeoutMs });
     assert.strictEqual(res.status, 'INTERRUPTED');
     assert.strictEqual(res.timedOut, true);
     assert.strictEqual(res.isolation.cleanedUp, true);
