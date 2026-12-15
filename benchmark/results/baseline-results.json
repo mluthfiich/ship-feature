@@ -1,15 +1,15 @@
 {
-  "schema_version": 1,
+  "schema_version": 2,
   "generated_at": "2026-12-15T15:16:07.799Z",
   "repository": "https://github.com/mluthfiich/ship-feature",
   "baseline_commit": "b141525970a90764548beefc05498b8a316011f6",
-  "working_branch": "audit/benchmark-optimize",
+  "working_branch": "main (historical exploratory runs were planned under audit/benchmark-optimize; current branch is main)",
   "environment": {
     "platform": "Darwin 27.2.0 arm64 (macOS)",
     "node": "v24.22.1",
     "claude_code_cli": "2.1.331 (model `claude-sonnet-5-5`)",
     "antigravity_cli": "1.5.17 (model `gemini-4-carbon-medium`)",
-    "note": "Phase 1 baseline runs executed before production code changes on isolated branch from b141525. Claude Code weekly quota and Antigravity individual quota limited complete B-baseline coverage."
+    "note": "Historical runs were executed before the current hardening, with pinned Claude Code 2.1.331 (claude-sonnet-5-5) and Antigravity CLI 1.5.17 (gemini-4-carbon-medium). Current local verification uses macOS Node 24.22.1; 77d7989 CI run #43 passed 9/9 jobs. No live protocol campaign was run."
   },
   "methodology_ref": "benchmark/methodology.md",
   "scenarios_ref": "benchmark/scenarios/",
@@ -25,19 +25,24 @@
     },
     "current_working_tree_tests": {
       "command": "npm test",
-      "tests": 122,
-      "pass": 121,
+      "result": "PASS",
+      "tests": 133,
+      "pass": 132,
       "fail": 0,
       "skipped": 1,
-      "log": "/private/tmp/sf-final-npm-test-now.log",
-      "duration_ms": 1202.981583
+      "log": "/private/tmp/sf-current-npm-test.log",
+      "note": "Current uncommitted tree on top of 77d7989, local macOS Node 24.22.1; 1 skip is the Windows-only platform test. Current uncommitted tree has not run CI."
     },
     "initial_fixture_baseline_tests": {
       "greenfield": "1/1 pass",
       "brownfield": "1/1 pass",
       "bugfix": "1/1 pass"
     },
-    "agent_sync": "node scripts/build-agents.js --check PASS at b141525 and current working tree"
+    "agent_sync": "node scripts/build-agents.js --check PASS on the current working tree (local macOS)",
+    "historical_committed_target_tests_77d7989": {
+      "tests": 122,
+      "note": "Committed 77d7989 test count before the uncommitted SF-D15-D21 regression additions; CI run #43 on 77d7989 passed 9/9 jobs."
+    }
   },
   "configurations": {
     "A": "Direct coding agent without Ship-Feature",
@@ -1638,5 +1643,57 @@
     "Single sample per cell; scores are deterministic artifact judgments, not statistical estimates or human inter-rater consensus.",
     "Workflow metadata/documentation was excluded from the blind copies so scoring reflects implementation/tests; workflow completion and overhead are reported separately.",
     "Partial/timeout context (Antigravity A greenfield summary timeout; Antigravity B-baseline bugfix incomplete review/QA) was disclosed after scoring."
-  ]
+  ],
+  "documented_at": "2026-12-15",
+  "current_repository_head": "77d798972cefd6ca2ea2eb67d06cd9fecbd627d2",
+  "working_tree_state": "77d7989 plus uncommitted current hardening and benchmark documentation; no commit, push, merge, publish, or deploy performed.",
+  "protocol_version": "C0-C3-pilot-12x3-v1",
+  "protocol_mapping": {
+    "protocol_version": "C0-C3-pilot-12x3-v1",
+    "mapping": {
+      "A": "C0 — Direct coding agent without Ship-Feature",
+      "B1": "C1 — Ship-Feature Lean (improved target tree; includes mandatory gate, two reviewers, QA)",
+      "B2": "C2 — Ship-Feature Standard (same safeguards)",
+      "B3": "C3 — Ship-Feature Full (same safeguards)"
+    },
+    "legacy_B_baseline": "Pre-improvement Ship-Feature at b141525 (Lean or Standard). Explicitly NOT a C0-C3 configuration and excluded from treatment mapping.",
+    "historical_scope": "All existing run records are historical exploratory attempts. None is a valid run of the pilot-first 12-cell / 36-run protocol."
+  },
+  "evidence_scope": "HISTORICAL EXPLORATORY — not a completed C0-C3 protocol campaign",
+  "historical_rubric_scale": "Legacy 0-10 scale; preserved verbatim and not rescaled/re-scored to the current 0-5 rubric.",
+  "normalized_runs_dir": "benchmark/results/runs",
+  "normalized_run_files": [
+    "benchmark/results/runs/phase1-A-claude-greenfield.json",
+    "benchmark/results/runs/phase1-A-claude-brownfield.json",
+    "benchmark/results/runs/phase1-A-claude-bugfix.json",
+    "benchmark/results/runs/phase1-A-agy-greenfield.json",
+    "benchmark/results/runs/phase1-A-agy-brownfield.json",
+    "benchmark/results/runs/phase1-A-agy-bugfix.json",
+    "benchmark/results/runs/phase1-B-base-claude-bugfix.json",
+    "benchmark/results/runs/phase1-B-base-claude-brownfield.json",
+    "benchmark/results/runs/phase1-B-base-claude-greenfield.json",
+    "benchmark/results/runs/phase1-B-base-agy-bugfix.json",
+    "benchmark/results/runs/phase1-B-base-agy-brownfield.json"
+  ],
+  "normalized_run_count": 11,
+  "comparison_csv": "benchmark/results/comparison.csv",
+  "protocol_status_ref": "benchmark/results/protocol-status.json",
+  "current_container_context": {
+    "base_commit": "77d798972cefd6ca2ea2eb67d06cd9fecbd627d2",
+    "branch": "main",
+    "ci_run": {
+      "provider": "GitHub Actions",
+      "run_id": 49578083414,
+      "run_number": 43,
+      "head_sha": "77d798972cefd6ca2ea2eb67d06cd9fecbd627d2",
+      "status": "completed",
+      "conclusion": "success",
+      "jobs_passed": 9,
+      "jobs_total": 9,
+      "created_at": "2026-12-15T15:36:20Z",
+      "updated_at": "2026-12-15T15:37:06Z",
+      "url": "https://github.com/mluthfiich/ship-feature/actions/runs/49578083414"
+    },
+    "current_working_tree_ci": "NOT RUN (uncommitted changes)"
+  }
 }

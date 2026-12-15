@@ -288,13 +288,17 @@ test('explicit --env opt-in passes one named variable and redacts its value from
     const res = await qa.runIsolated(
       ws,
       process.execPath,
-      ['-e', `console.log("value:", process.env.${secretName});`],
+      ['-e', `console.log("value:", process.env.${secretName}); console.error("err-value:", process.env.${secretName});`],
       { logDir, extraEnvNames: [secretName] },
     );
     assert.strictEqual(res.status, 'PASS');
     assert.ok(res.stdout.includes('[REDACTED]'), `stdout redacted: ${res.stdout}`);
     assert.ok(!res.stdout.includes(secretValue), 'secret value absent from returned stdout');
-    assert.ok(!fs.readFileSync(res.logFile, 'utf8').includes(secretValue), 'secret value absent from log');
+    assert.ok(res.stderr.includes('[REDACTED]'), `stderr redacted: ${res.stderr}`);
+    assert.ok(!res.stderr.includes(secretValue), 'secret value absent from returned stderr');
+    const logText = fs.readFileSync(res.logFile, 'utf8');
+    assert.ok(!logText.includes(secretValue), 'secret value absent from log');
+    assert.ok(logText.includes('[REDACTED]'), 'redaction marker present in log');
   } finally {
     if (previous === undefined) delete process.env[secretName];
     else process.env[secretName] = previous;
@@ -369,4 +373,196 @@ test('qa-isolate.js run fails closed on unknown flags, missing flag values, inva
   const cfJson = JSON.parse(compactFail.stdout);
   assert.strictEqual(cfJson.status, 'FAIL');
   assert.match(cfJson.stderr, /BOOM_DIAG/, 'full diagnostics preserved on error even with --compact');
+});
+
+
+test('prepareCopy creates an ownership marker and safeCleanup removes both copy and marker', () => {
+  const { ws } = makeWorkspace();
+  const copy = qa.prepareCopy(ws);
+  const tmpReal = fs.realpathSync(os.tmpdir());
+  const markerPath = path.join(tmpReal, `.${path.basename(copy.copyDir)}.owner.json`);
+  try {
+    assert.ok(fs.existsSync(copy.copyDir), 'copy exists');
+    assert.ok(fs.existsSync(markerPath), 'ownership marker exists beside copy');
+    const record = JSON.parse(fs.readFileSync(markerPath, 'utf8'));
+    assert.strictEqual(record.version, 1);
+    assert.strictEqual(record.copyDir, copy.copyDir);
+    assert.ok(record.token.length >= 16);
+    assert.strictEqual(qa.safeCleanup(copy.copyDir), true);
+    assert.ok(!fs.existsSync(copy.copyDir), 'copy removed');
+    assert.ok(!fs.existsSync(markerPath), 'ownership marker removed');
+  } finally {
+    fs.rmSync(copy.copyDir, { recursive: true, force: true });
+    fs.rmSync(markerPath, { force: true });
+  }
+});
+
+test('safeCleanup requires a matching ownership marker and leaves unowned prefix directories untouched', () => {
+  const tmpReal = fs.realpathSync(os.tmpdir());
+  const fakeDir = fs.mkdtempSync(path.join(tmpReal, qa.COPY_PREFIX));
+  const markerPath = path.join(tmpReal, `.${path.basename(fakeDir)}.owner.json`);
+  try {
+    fs.writeFileSync(path.join(fakeDir, 'keep.txt'), 'do not delete\n');
+    assert.throws(() => qa.safeCleanup(fakeDir), /ownership marker is missing/);
+    assert.strictEqual(fs.readFileSync(path.join(fakeDir, 'keep.txt'), 'utf8'), 'do not delete\n');
+
+    fs.writeFileSync(markerPath, JSON.stringify({ version: 1, token: 'short', copyDir: fakeDir }));
+    assert.throws(() => qa.safeCleanup(fakeDir), /ownership marker does not match/);
+    assert.ok(fs.existsSync(fakeDir), 'tampered marker still refuses cleanup');
+    assert.ok(fs.existsSync(path.join(fakeDir, 'keep.txt')), 'unowned files remain');
+  } finally {
+    fs.rmSync(markerPath, { force: true });
+    fs.rmSync(fakeDir, { recursive: true, force: true });
+  }
+});
+
+test('timeout terminates the QA child process tree, including a background grandchild', { skip: process.platform === 'win32' }, async () => {
+  const { base, ws, logDir } = makeWorkspace();
+  const heartbeat = path.join(base, 'heartbeat.txt');
+  const pidFile = path.join(base, 'grandchild.pid');
+  const grandchildScript = path.join(base, 'grandchild.js');
+  const parentScript = path.join(base, 'parent.js');
+  fs.writeFileSync(grandchildScript, [
+    "const fs = require('node:fs');",
+    `const hb = ${JSON.stringify(heartbeat)};`,
+    `const pidFile = ${JSON.stringify(pidFile)};`,
+    "fs.writeFileSync(pidFile, String(process.pid));",
+    "fs.appendFileSync(hb, 'x');",
+    "setInterval(() => fs.appendFileSync(hb, 'x'), 40);",
+  ].join('\n'));
+  fs.writeFileSync(parentScript, [
+    "const { spawn } = require('node:child_process');",
+    `spawn(process.execPath, [${JSON.stringify(grandchildScript)}], { stdio: 'ignore' });`,
+    'setInterval(() => {}, 1000);',
+  ].join('\n'));
+
+  try {
+    const res = await qa.runIsolated(ws, process.execPath, [parentScript], { logDir, timeoutMs: 400 });
+    assert.strictEqual(res.status, 'INTERRUPTED');
+    assert.strictEqual(res.timedOut, true);
+    assert.strictEqual(res.isolation.cleanedUp, true);
+    assert.ok(fs.existsSync(pidFile), 'grandchild started');
+    assert.ok(fs.statSync(heartbeat).size > 0, 'grandchild wrote a heartbeat');
+    const sizeAtStop = fs.statSync(heartbeat).size;
+    await new Promise((resolve) => setTimeout(resolve, 350));
+    assert.strictEqual(fs.statSync(heartbeat).size, sizeAtStop, 'heartbeat stopped after process-tree kill');
+  } finally {
+    try {
+      const pid = Number(fs.readFileSync(pidFile, 'utf8').trim());
+      if (Number.isInteger(pid) && pid > 0) process.kill(pid, 'SIGKILL');
+    } catch { /* already terminated */ }
+  }
+});
+
+test('runIsolated returns structured BLOCKED when ownership-marker cleanup refusal occurs', async () => {
+  const { ws, logDir } = makeWorkspace();
+  const script = [
+    "const fs = require('node:fs');",
+    "const os = require('node:os');",
+    "const path = require('node:path');",
+    "const marker = path.join(fs.realpathSync(os.tmpdir()), '.' + path.basename(process.cwd()) + '.owner.json');",
+    'fs.unlinkSync(marker);',
+    'console.log("marker removed");',
+  ].join('\n');
+  let res;
+  try {
+    res = await qa.runIsolated(ws, process.execPath, ['-e', script], { logDir });
+    assert.strictEqual(res.status, 'BLOCKED');
+    assert.strictEqual(res.isolation.cleanedUp, false);
+    assert.match(res.cleanupError, /ownership marker is missing/);
+    assert.ok(fs.existsSync(res.isolation.copyDir), 'copy retained when cleanup guard refuses deletion');
+    assert.ok(fs.existsSync(res.logFile), 'log preserved for diagnosis');
+    assert.ok(fs.readFileSync(res.logFile, 'utf8').includes('cleanupError: Refusing unsafe cleanup'), 'cleanup error recorded in log');
+  } finally {
+    if (res && res.isolation && res.isolation.copyDir) {
+      fs.rmSync(res.isolation.copyDir, { recursive: true, force: true });
+    }
+  }
+});
+
+test('runIsolated returns structured BLOCKED when the post-run workspace fingerprint fails', async () => {
+  const { ws, logDir } = makeWorkspace();
+  const script = `require('node:fs').rmSync(${JSON.stringify(ws)}, { recursive: true, force: true });`;
+  let res;
+  try {
+    res = await qa.runIsolated(ws, process.execPath, ['-e', script], { logDir });
+    assert.strictEqual(res.status, 'BLOCKED');
+    assert.strictEqual(res.isolation.fingerprintMatch, false);
+    assert.match(res.fingerprintError, /Workspace does not exist or is not a directory/);
+    assert.strictEqual(res.isolation.cleanedUp, true);
+    assert.ok(res.isolation.workspaceChanges.some((c) => c.kind === 'fingerprint_error'));
+    assert.ok(fs.existsSync(res.logFile), 'log preserved when fingerprinting fails');
+  } finally {
+    if (res && res.isolation && res.isolation.copyDir) {
+      fs.rmSync(res.isolation.copyDir, { recursive: true, force: true });
+    }
+  }
+});
+
+test('concurrent QA runs allocate distinct log files even with a fixed clock', async () => {
+  const { ws, logDir } = makeWorkspace();
+  const realNow = Date.now;
+  Date.now = () => 1700000000000;
+  try {
+    const [a, b] = await Promise.all([
+      qa.runIsolated(ws, process.execPath, ['-e', 'console.log("run A")'], { logDir }),
+      qa.runIsolated(ws, process.execPath, ['-e', 'console.log("run B")'], { logDir }),
+    ]);
+    assert.strictEqual(a.status, 'PASS');
+    assert.strictEqual(b.status, 'PASS');
+    assert.notStrictEqual(a.logFile, b.logFile, 'same-millisecond runs do not collide');
+    assert.ok(fs.existsSync(a.logFile) && fs.existsSync(b.logFile));
+    assert.match(fs.readFileSync(a.logFile, 'utf8'), /run A/);
+    assert.match(fs.readFileSync(b.logFile, 'utf8'), /run B/);
+  } finally {
+    Date.now = realNow;
+  }
+});
+
+test('qa-isolate.js CLI fails closed on missing or invalid fingerprint, verify, prepare, and cleanup arguments', () => {
+  const qaCli = path.join(__dirname, '..', 'skills', 'ship-feature', 'scripts', 'qa-isolate.js');
+  const missingA = path.join(os.tmpdir(), `sf-missing-${process.pid}-a.json`);
+  const missingB = path.join(os.tmpdir(), `sf-missing-${process.pid}-b.json`);
+  const cases = [
+    { args: ['fingerprint'], pattern: /Usage: fingerprint/ },
+    { args: ['fingerprint', path.join(os.tmpdir(), `sf-missing-ws-${process.pid}`)], pattern: /Workspace does not exist/ },
+    { args: ['verify'], pattern: /Usage: verify/ },
+    { args: ['verify', missingA, missingB], pattern: /Fingerprint file not found/ },
+    { args: ['prepare'], pattern: /Usage: prepare/ },
+    { args: ['prepare', path.join(os.tmpdir(), `sf-missing-ws-${process.pid}`)], pattern: /Workspace does not exist/ },
+    { args: ['cleanup'], pattern: /Usage: cleanup/ },
+    { args: ['cleanup', '/not-a-qa-temp-prefix'], pattern: /Refusing unsafe cleanup/ },
+  ];
+  for (const c of cases) {
+    const res = spawnSync(process.execPath, [qaCli, ...c.args], { encoding: 'utf8' });
+    assert.strictEqual(res.status, 1, `${c.args.join(' ')} should exit 1`);
+    assert.strictEqual(res.stdout, '', `${c.args.join(' ')} should not print partial JSON`);
+    assert.match(res.stderr, c.pattern, `${c.args.join(' ')} stderr`);
+    assert.doesNotMatch(res.stderr, /at Object\.|at Module\.|TypeError \[|ENOENT:/, `${c.args.join(' ')} must not leak a stack trace`);
+  }
+});
+
+
+test('runIsolated returns structured BLOCKED when the QA command cannot be spawned', async () => {
+  const { ws, logDir } = makeWorkspace();
+  const res = await qa.runIsolated(ws, 'sf-nonexistent-qa-binary-xyz', [], { logDir });
+  assert.strictEqual(res.status, 'BLOCKED');
+  assert.strictEqual(res.exitCode, null);
+  assert.ok(res.isolation.cleanedUp, 'copy cleaned up after spawn failure');
+  assert.strictEqual(res.isolation.fingerprintMatch, true);
+  assert.ok(fs.existsSync(res.logFile), 'failure log preserved');
+  assert.match(fs.readFileSync(res.logFile, 'utf8'), /--- ERROR ---/);
+  assert.ok(res.stderr.includes('ENOENT') || fs.readFileSync(res.logFile, 'utf8').includes('ENOENT'), 'spawn error captured');
+});
+
+test('runIsolated returns structured BLOCKED when writing the QA log fails', async () => {
+  const { ws, logDir } = makeWorkspace();
+  const script = `require('node:fs').rmSync(${JSON.stringify(logDir)}, { recursive: true, force: true });`;
+  const res = await qa.runIsolated(ws, process.execPath, ['-e', script], { logDir });
+  assert.strictEqual(res.status, 'BLOCKED');
+  assert.strictEqual(res.exitCode, 0);
+  assert.ok(res.isolation.cleanedUp, 'copy still cleaned up when log write fails');
+  assert.strictEqual(res.isolation.fingerprintMatch, true);
+  assert.ok(res.logWriteError, 'logWriteError is reported');
+  assert.ok(!fs.existsSync(res.logFile), 'log file was not created');
 });

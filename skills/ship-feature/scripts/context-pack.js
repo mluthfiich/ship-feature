@@ -25,7 +25,7 @@ const AGENT_HEADINGS = {
   'backend-engineer': 'Backend engineer',
   'frontend-engineer': 'Frontend engineer',
   'spec-compliance-reviewer': 'Spec compliance reviewer',
-  'quality-unslop-reviewer': 'Quality, unslop, security, and audit reviewer',
+  'quality-unslop-reviewer': 'Quality, security, and audit reviewer',
   'qa-engineer': 'QA engineer',
 };
 const USAGE = [

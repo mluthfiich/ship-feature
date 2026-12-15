@@ -1,13 +1,14 @@
 {
-  "schema_version": 1,
+  "schema_version": 2,
   "generated_at": "2026-12-15T15:28:13.391Z",
   "repository": "https://github.com/mluthfiich/ship-feature",
   "baseline_commit": "b141525970a90764548beefc05498b8a316011f6",
-  "working_branch": "audit/benchmark-optimize",
-  "benchmark_status": "PARTIAL — deterministic CLI/context measurements complete; live Phase 5 treatment runs blocked by provider quotas",
+  "working_branch": "main",
+  "benchmark_status": "PARTIAL — historical 77d7989 deterministic measurements preserved; current uncommitted hardening verified locally (133 tests); live C1-C3 protocol runs BLOCKED/NOT RUN by provider quotas.",
   "working_tree_state": {
     "committed": false,
-    "note": "All improvements and benchmark files are uncommitted working-tree changes on audit/benchmark-optimize. No commit, push, merge, release, or deployment was performed."
+    "base_commit": "77d798972cefd6ca2ea2eb67d06cd9fecbd627d2",
+    "note": "Current hardening and benchmark documentation are uncommitted on main on top of 77d7989 (which is pushed and passed CI run #43, 9/9 jobs). No commit, push, merge, release, or deployment was performed."
   },
   "environment": {
     "platform": "Darwin 27.2.0 arm64 (macOS)",
@@ -21,44 +22,52 @@
   "rubric_ref": "benchmark/evaluation/quality-rubric.md",
   "baseline_results_ref": "benchmark/results/baseline-results.json",
   "improvements_under_test": {
-    "source_commit": "b141525970a90764548beefc05498b8a316011f6 (baseline), plus uncommitted working-tree changes",
-    "summary": "Fail-closed task-graph/API/artifact validation, Lean context-pack inheritance with transitive task dependencies, single-call workflow gate check, compact routine diagnostics with full failure output, restored explicit workspace requirement for QA, and terse Lean contract guidance.",
-    "files": [
-      "skills/ship-feature/scripts/workflow-check.js",
+    "historical_baseline_commit": "b141525970a90764548beefc05498b8a316011f6",
+    "historical_committed_target_commit": "77d798972cefd6ca2ea2eb67d06cd9fecbd627d2",
+    "historical_committed_summary": "Fail-closed task-graph/API/artifact validation, Lean context-pack inheritance with transitive task dependencies, single-call workflow gate check, compact routine diagnostics with full failure output, explicit workspace requirement for QA, and terse Lean contract guidance (SF-D01-D14, O1-O5).",
+    "current_uncommitted_summary": "SF-D15-D21: canonical context-pack heading for quality-unslop-reviewer; workflow-check CLI fail-closed input guards; QA ownership markers for safe cleanup; process-tree termination on timeout/signal; structured BLOCKED finalization and spawn/log failure paths; collision-resistant exclusive QA log allocation; CLI guards for fingerprint/verify/prepare/cleanup.",
+    "current_uncommitted_files": [
       "skills/ship-feature/scripts/context-pack.js",
+      "skills/ship-feature/scripts/workflow-check.js",
       "skills/ship-feature/scripts/qa-isolate.js",
+      "test/context-pack.test.js",
+      "test/workflow.test.js",
+      "test/qa-isolation.test.js"
+    ],
+    "historical_committed_files": [
       "skills/ship-feature/SKILL.md",
       "skills/ship-feature/references/agent-roles.md",
       "skills/ship-feature/references/context-pack.md",
       "agents/pm-architect.md",
-      "agents-claude/pm-architect.md",
-      "test/workflow.test.js",
-      "test/context-pack.test.js",
-      "test/qa-isolation.test.js"
+      "agents-claude/pm-architect.md"
     ]
   },
   "working_tree_verification": {
     "command": "npm test",
     "result": "PASS",
-    "tests": 122,
-    "pass": 121,
+    "tests": 133,
+    "pass": 132,
     "fail": 0,
     "skipped": 1,
-    "duration_ms": 1202.981583,
+    "duration_ms": 2328.403792,
     "skip_note": "The skip is the Windows-only platform test on macOS.",
-    "log": "/private/tmp/sf-final-npm-test-now.log",
+    "log": "/private/tmp/sf-current-npm-test.log",
     "agent_generation_check": {
       "command": "node scripts/build-agents.js --check",
-      "result": "PASS"
+      "result": "PASS",
+      "log": "/private/tmp/sf-current-agent-check.log"
     },
     "antigravity_plugin_validation": {
       "command": "agy plugin validate --strict .",
       "result": "PASS",
-      "notes": "Generic plugin icon notice only; no validation errors."
+      "notes": "Generic plugin icon notice only; no validation errors.",
+      "log": "/private/tmp/sf-current-agy-validate.log"
     },
     "claude_plugin_validation": {
       "command": "claude plugin validate .",
-      "result": "PASS"
+      "result": "PASS",
+      "notes": "Plugin directory icon warning only; validation passed.",
+      "log": "/private/tmp/sf-current-claude-validate.log"
     },
     "baseline_commit_tests": {
       "command": "node --test on a git archive of b141525",
@@ -67,7 +76,16 @@
       "fail": 0,
       "skipped": 1,
       "result": "PASS"
-    }
+    },
+    "historical_committed_target_tests": {
+      "commit": "77d798972cefd6ca2ea2eb67d06cd9fecbd627d2",
+      "tests": 122,
+      "note": "Committed 77d7989 test count before uncommitted SF-D15-D21 additions; CI run #43 passed 9/9 jobs.",
+      "ci_run_id": 49578083414,
+      "ci_conclusion": "success",
+      "ci_jobs": "9/9"
+    },
+    "current_working_tree_ci": "NOT RUN (uncommitted changes)"
   },
   "deterministic_measurements": {
     "purpose": "These are exact stdout-byte and wall-clock measurements of the shipped CLIs. They measure deterministic orchestration/context overhead, not LLM tokens. No byte-to-token conversion is claimed.",
@@ -272,7 +290,10 @@
       "source_file": "/private/tmp/sf-deterministic-results.json",
       "node": "v24.22.1",
       "platform": "Darwin 27.2.0 arm64"
-    }
+    },
+    "measurement_commit": "77d798972cefd6ca2ea2eb67d06cd9fecbd627d2",
+    "measurement_scope": "Historical deterministic measurements on committed target tree 77d7989 before current uncommitted SF-D15-D21 hardening. Exact values preserved; do not conflate with current-tree QA remeasurement below.",
+    "qa_isolate_historical_note": "QA baseline/improved values (1,183/1,183/238 bytes; FAIL 1,187 bytes) were measured at 77d7989. Current uncommitted hardening adds a collision-resistant log suffix, which changes QA JSON by +13 bytes; see current_hardening_verification.qa_remeasurement."
   },
   "live_benchmark": {
     "status": "BLOCKED",
@@ -565,29 +586,157 @@
     "note": "The deterministic improvements are valid evidence of lower orchestration overhead. They are not evidence of better or worse LLM implementation quality, and they do not establish a Phase 5 A/B treatment effect."
   },
   "quality_evaluation": {
-    "status": "NOT AVAILABLE for improved configurations",
-    "reason": "No improved run produced a complete implementation; scoring a preflight/truncated run would fabricate a quality result.",
+    "status": "NOT AVAILABLE for improved configurations; historical scores remain legacy 0-10",
+    "reason": "No improved run produced a complete implementation; scoring a preflight/truncated run would fabricate a quality result. Current rubric uses 0-5 anchors for future runs and does not rescale historical 0-10 scores.",
     "baseline_blind_scores_ref": "benchmark/results/baseline-results.json#/runs",
-    "baseline_blind_method": "Separate subagent scored anonymized copies (impl-1..impl-7) with .git/.agents/docs stripped and a randomized mapping. Single evaluator, single sample per cell; not human inter-rater consensus."
+    "baseline_blind_method": "Separate subagent scored anonymized copies (impl-1..impl-7) with .git/.agents/docs stripped and a randomized mapping. Single evaluator, single sample per cell; not human inter-rater consensus.",
+    "rubric_ref": "benchmark/evaluation/quality-rubric.md",
+    "reviewer_ground_truth_ref": "benchmark/reviewer-ground-truth/evaluation-status.json"
   },
   "limitations": [
-    "No completed live treatment run exists, so speed, token, quality, and rework formulas cannot be evaluated as designed.",
-    "Token totals are runtime-specific: Claude Code reports cache-read/cache-creation fields and Antigravity reports a billed total_tokens = input + output. Cross-runtime totals are not directly comparable and are not combined.",
-    "Deterministic byte counts are UTF-8 stdout sizes, not model tokens; no character-to-token conversion is used.",
+    "No completed live C0-C3 protocol campaign exists; pilot cells and target 3 valid runs per cell (36 per runtime campaign) are NOT RUN or BLOCKED by provider quotas.",
+    "Historical A/B-baseline exploratory runs are not a protocol campaign; legacy B-baseline at b141525 is explicitly not a C1-C3 configuration.",
+    "Token totals are runtime-specific: Claude Code reports cache-read/cache-creation fields and Antigravity reports billed total_tokens = input + output. Cross-runtime totals are not directly comparable and are not combined.",
+    "Deterministic byte counts are UTF-8 stdout sizes, not model tokens; no character-to-token conversion is used. Current-tree QA output is +13 bytes versus 77d7989 due to unique log naming.",
     "Antigravity resumed-run telemetry is cumulative; incremental values in baseline-results.json are computed as p2 minus p1 and labelled as such.",
-    "The blind quality score is one evaluator’s artifact judgment on one sample per cell, not a statistical estimate.",
-    "The working tree is uncommitted and CI has not been run on this branch; local macOS tests and both plugin validators pass."
+    "The blind quality score is one evaluator legacy 0-10 artifact judgment on one sample per cell, not a statistical estimate or human consensus.",
+    "Current uncommitted changes on main have local macOS verification only (133 tests; 1 Windows-only skip); current-tree CI is NOT RUN. Committed 77d7989 CI run #43 passed 9/9 jobs.",
+    "Native E2E and native reviewer evaluation on the current uncommitted tree are BLOCKED/NOT RUN by provider quotas; historical native E2E runs predate current edits.",
+    "QA isolation is disposable-copy integrity and verification (ownership markers, symlink blocking, allowlist, redaction, process-group termination), not a kernel/network sandbox; Windows process-tree behavior is NOT RUN locally.",
+    "Reviewer ground-truth dataset exists and passes deterministic integrity checks, but reviewer precision/recall/severity metrics are NOT RUN because native reviewer runs were quota-blocked."
   ],
   "evidence_paths": {
     "deterministic_source": "/private/tmp/sf-deterministic-results.json",
+    "current_qa_remeasurement": "/private/tmp/sf-current-qa-measurements.json",
     "quota_attempts": [
       "/private/tmp/sf-agy-B-opt-bugfix-p1.json",
       "/private/tmp/sf-agy-B-opt-brownfield-p1.json"
     ],
-    "working_tree_test_log": "/private/tmp/sf-final-npm-test-now.log",
+    "working_tree_test_log": "/private/tmp/sf-current-npm-test.log",
+    "agent_check_log": "/private/tmp/sf-current-agent-check.log",
     "plugin_validation_logs": [
-      "/private/tmp/sf-final-agy-validate-now.log",
-      "/private/tmp/sf-final-claude-validate-now.log"
-    ]
+      "/private/tmp/sf-current-agy-validate.log",
+      "/private/tmp/sf-current-claude-validate.log"
+    ],
+    "normalized_run_records": "benchmark/results/runs/",
+    "comparison_csv": "benchmark/results/comparison.csv",
+    "protocol_status": "benchmark/results/protocol-status.json",
+    "reviewer_ground_truth": "benchmark/reviewer-ground-truth/"
+  },
+  "documented_at": "2026-12-15",
+  "current_repository_head": "77d798972cefd6ca2ea2eb67d06cd9fecbd627d2",
+  "protocol_version": "C0-C3-pilot-12x3-v1",
+  "protocol_mapping": {
+    "protocol_version": "C0-C3-pilot-12x3-v1",
+    "mapping": {
+      "A": "C0 — Direct coding agent without Ship-Feature",
+      "B1": "C1 — Ship-Feature Lean (improved target tree; includes mandatory gate, two reviewers, QA)",
+      "B2": "C2 — Ship-Feature Standard (same safeguards)",
+      "B3": "C3 — Ship-Feature Full (same safeguards)"
+    },
+    "legacy_B_baseline": "Pre-improvement Ship-Feature at b141525 (Lean or Standard). Explicitly NOT a C0-C3 configuration and excluded from treatment mapping.",
+    "historical_scope": "All existing run records are historical exploratory attempts. None is a valid run of the pilot-first 12-cell / 36-run protocol."
+  },
+  "evidence_scope": "Deterministic historical 77d7989 measurements plus current uncommitted hardening verification; historical exploratory live runs; no completed C0-C3 protocol campaign",
+  "historical_rubric_scale": "Legacy 0-10 scores preserved verbatim; current rubric uses 0-5 for future runs and does not rescale legacy scores.",
+  "normalized_runs_dir": "benchmark/results/runs",
+  "normalized_run_files": [
+    "benchmark/results/runs/phase5-B1-agy-bugfix.json",
+    "benchmark/results/runs/phase5-B1-agy-brownfield.json"
+  ],
+  "normalized_run_count": 2,
+  "comparison_csv": "benchmark/results/comparison.csv",
+  "protocol_status_ref": "benchmark/results/protocol-status.json",
+  "current_hardening_verification": {
+    "status": "VERIFIED (local deterministic tests and measurements only; current-tree CI NOT RUN; native E2E BLOCKED/NOT RUN)",
+    "base_commit": "77d798972cefd6ca2ea2eb67d06cd9fecbd627d2",
+    "uncommitted": true,
+    "findings_added": [
+      "SF-D15",
+      "SF-D16",
+      "SF-D17",
+      "SF-D18",
+      "SF-D19",
+      "SF-D20",
+      "SF-D21"
+    ],
+    "test_verification": {
+      "command": "npm test",
+      "result": "PASS",
+      "tests": 133,
+      "pass": 132,
+      "fail": 0,
+      "skipped": 1,
+      "added_tests_since_77d7989": 11,
+      "log": "/private/tmp/sf-current-npm-test.log",
+      "coverage_note": "1 context-pack all-nine-heading test, 1 workflow CLI fail-closed test, and 9 QA ownership/process-tree/finalization/unique-log/CLI/spawn/log-write tests; existing QA --env test also asserts stderr redaction."
+    },
+    "qa_remeasurement": {
+      "measured_at": "2026-12-15T15:55:14.693Z",
+      "source_commit": "77d7989 + uncommitted SF-D15-D21 hardening",
+      "command": "node skills/ship-feature/scripts/qa-isolate.js run <fresh-fixture> [--compact] -- node -e console.log(\"QA_OK\")",
+      "runs_per_variant": 5,
+      "full_json": {
+        "status_codes": [
+          0
+        ],
+        "stdout_bytes": [
+          1196
+        ],
+        "stderr_bytes": [
+          0
+        ],
+        "median_ms": 97.509,
+        "min_ms": 96.456,
+        "max_ms": 113.337
+      },
+      "compact_pass": {
+        "status_codes": [
+          0
+        ],
+        "stdout_bytes": [
+          251
+        ],
+        "stderr_bytes": [
+          0
+        ],
+        "median_ms": 97.474,
+        "min_ms": 96.452,
+        "max_ms": 98.209
+      },
+      "failure_with_compact": {
+        "exit_code": 1,
+        "status_field": "FAIL",
+        "stdout_bytes": 1200,
+        "stderr": "",
+        "note": "FAIL still emits full JSON diagnostics; stderr diagnostic is carried in JSON."
+      },
+      "derived": {
+        "compact_vs_current_full_bytes_saved": 945,
+        "compact_vs_current_full_reduction_pct": 79.01,
+        "delta_vs_77d7989_full_bytes": 13,
+        "delta_vs_77d7989_compact_bytes": 13,
+        "delta_vs_77d7989_failure_bytes": 13,
+        "cause": "Collision-resistant unique QA log filename adds a 13-byte suffix (-<12 hex>) to logFile."
+      },
+      "evidence_file": "/private/tmp/sf-current-qa-measurements.json",
+      "note": "Current-tree measurement, separate from preserved historical 77d7989 values (1,183 / 238 / 1,187 bytes)."
+    },
+    "smoke_checks": {
+      "workflow_gate_on_historical_fixture": {
+        "command": "node skills/ship-feature/scripts/workflow-check.js check /private/tmp/sf-agy-B-base-bugfix --compact",
+        "result": "WAIT_FOR_AGENT",
+        "status": "VERIFIED",
+        "note": "Exit 0; matching revision, PHASE_3/lean/approval valid, awaiting spec-compliance-reviewer and quality-unslop-reviewer; includes elapsed-time IN_PROGRESS warnings. Not used as a new speed benchmark."
+      },
+      "context_pack_historical_contract": {
+        "command": "node skills/ship-feature/scripts/context-pack.js build --role backend --contract /private/tmp/sf-agy-B-base-bugfix/docs/task-contract.md --json",
+        "stdout_bytes": 15008,
+        "status": "VERIFIED",
+        "note": "Current-tree smoke matches the historical compact stdout byte count; not a new token measurement."
+      }
+    },
+    "ci_status": "Current uncommitted changes NOT RUN in CI. Committed 77d7989 CI run #43 (id 49578083414) succeeded 9/9 jobs.",
+    "windows_local_status": "NOT RUN locally (only macOS Node 24.22.1 executed); Windows-only npm shim test skipped; Windows process-tree path is code-reviewed but not locally exercised."
   }
 }

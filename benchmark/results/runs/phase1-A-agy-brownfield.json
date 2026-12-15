@@ -1,0 +1,114 @@
+{
+  "schema_version": 1,
+  "protocol_version": "C0-C3-pilot-12x3-v1",
+  "campaign": "historical-exploratory-2026-12-15",
+  "run_id": "phase1-A-agy-brownfield",
+  "protocol_cell": "C0/brownfield",
+  "configuration": "C0",
+  "legacy_configuration": "A",
+  "legacy_mode": null,
+  "counts_toward_protocol_target": false,
+  "scenario": "brownfield",
+  "runtime": "Antigravity CLI",
+  "runtime_version": "1.5.17",
+  "model": "gemini-4-carbon-medium",
+  "model_id": "gemini-4-carbon-medium",
+  "status": "VERIFIED",
+  "raw_status": "COMPLETED",
+  "attempted": true,
+  "duration_seconds": 210.580944,
+  "duration_scope": "direct session wall time",
+  "timing": {
+    "wall_seconds": 210.580944,
+    "num_turns": 1,
+    "finished_reason": null,
+    "phase_breakdown": "NOT AVAILABLE (direct agent, no per-phase split)"
+  },
+  "tokens": {
+    "status": "VERIFIED",
+    "runtime_schema": "antigravity-cli: total_tokens = input_tokens + output_tokens; cache_read_tokens reported separately",
+    "total_tokens": 121383,
+    "runtime_reported": {
+      "input_tokens": 106275,
+      "output_tokens": 15108,
+      "thinking_tokens": 8850,
+      "cache_read_tokens": 260232,
+      "total_tokens": 121383
+    },
+    "comparable_across_runtimes": false,
+    "note": "Runtime-reported Antigravity usage; cache reads are separate and not included in total_tokens."
+  },
+  "workflow_applicable": false,
+  "workflow_completed": null,
+  "phases_completed": [],
+  "phases_not_completed": [],
+  "tests": {
+    "status": "VERIFIED",
+    "exit_code": 0,
+    "total": 12,
+    "passed": 12,
+    "failed": 0,
+    "skipped": 0,
+    "note": null
+  },
+  "build": {
+    "status": "PASS",
+    "exit_code": 0
+  },
+  "quality": {
+    "status": "VERIFIED",
+    "scale": "legacy-0-10",
+    "weighted_score": 9.63,
+    "criteria": {
+      "functional_correctness": 10,
+      "specification_compliance": 10,
+      "code_quality_maintainability": 9,
+      "security_reliability": 9,
+      "test_quality": 9.5,
+      "scope_discipline": 10
+    },
+    "blind_impl_id": "impl-3",
+    "evaluator_notes": [
+      "All specified behavior + unit/integration tests (12/12 pass); duplicate priority rejected; Buffer UTF-8 handling.",
+      "No body size limit; stream errors return 500."
+    ],
+    "artifact_only": false,
+    "rescaled_to_0_5": false,
+    "note": "Blind artifact score on legacy 0-10 scale; preserved without rescaling to the current 0-5 rubric."
+  },
+  "rework": {
+    "status": "NOT AVAILABLE",
+    "value": null,
+    "note": "No completed review/QA rework count recorded for this exploratory run."
+  },
+  "scope": {
+    "git_diff_stat": "src/server.js      |  89 ++++++++++++++++++++---\n src/service.js     |  44 ++++++++++-\n src/store.js       |   6 +-\n test/tasks.test.js | 210 ++++++++++++++++++++++++++++++++++++++++++++++++++++-\n 4 files changed, 331 insertions(+), 18 deletions(-)",
+    "untracked_files": [
+      "notes/user-draft.txt"
+    ],
+    "user_files": {
+      "notes/wip.txt": {
+        "unchanged": true,
+        "sha256": "sha256:4b8ef56ab9311092"
+      },
+      "notes/user-draft.txt": {
+        "exists": true,
+        "bytes": 21,
+        "sha256": "sha256:23c1738b5c86c9d8"
+      }
+    },
+    "raw_fixture_dir": "/private/tmp/sf-agy-A-brownfield"
+  },
+  "blocker": null,
+  "notes": [
+    "Direct coding agent without Ship-Feature; workflow phases are not applicable."
+  ],
+  "evidence": {
+    "source_results_file": "benchmark/results/baseline-results.json",
+    "source_json_pointer": "/runs/4",
+    "telemetry_files": [
+      "/private/tmp/sf-agy-A-brownfield.json"
+    ],
+    "raw_record_run_id": "phase1-A-agy-brownfield"
+  }
+}

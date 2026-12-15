@@ -1,0 +1,136 @@
+{
+  "schema_version": 1,
+  "protocol_version": "C0-C3-pilot-12x3-v1",
+  "campaign": "historical-exploratory-2026-12-15",
+  "run_id": "phase1-B-base-agy-bugfix",
+  "protocol_cell": null,
+  "configuration": "LEGACY-B-BASELINE",
+  "legacy_configuration": "B-baseline (current Ship-Feature `b141525`, `--mode lean`)",
+  "legacy_mode": "lean",
+  "counts_toward_protocol_target": false,
+  "scenario": "bugfix",
+  "runtime": "Antigravity CLI",
+  "runtime_version": "1.5.17",
+  "model": "gemini-4-carbon-medium",
+  "model_id": "gemini-4-carbon-medium",
+  "status": "PARTIALLY VERIFIED",
+  "raw_status": "INCOMPLETE_STOPPED_AT_PHASE_3",
+  "attempted": true,
+  "duration_seconds": 1026.584598,
+  "duration_scope": "partial: cumulative Phase 1 through stopped Phase 3",
+  "timing": {
+    "phase_1_seconds": 410.814422,
+    "runtime_reported_cumulative_seconds": 1026.584598,
+    "incremental_seconds_from_phase_1": 615.77
+  },
+  "tokens": {
+    "status": "PARTIALLY VERIFIED",
+    "runtime_schema": "antigravity-cli resumed cumulative usage: total_tokens = input_tokens + output_tokens; cache_read_tokens reported separately",
+    "total_tokens": 244681,
+    "runtime_reported": {
+      "phase_1": {
+        "input_tokens": 66945,
+        "output_tokens": 14103,
+        "thinking_tokens": 4511,
+        "cache_read_tokens": 443731,
+        "cache_creation_tokens": null,
+        "total_tokens": 81048
+      },
+      "cumulative_through_partial_phase_2_3": {
+        "input_tokens": 208389,
+        "output_tokens": 36292,
+        "thinking_tokens": 8025,
+        "cache_read_tokens": 1866810,
+        "cache_creation_tokens": null,
+        "total_tokens": 244681
+      },
+      "incremental_from_phase_1": {
+        "input_tokens": 141444,
+        "output_tokens": 22189,
+        "thinking_tokens": 3514,
+        "cache_read_tokens": 1423079,
+        "cache_creation_tokens": null,
+        "total_tokens": 163633
+      }
+    },
+    "comparable_across_runtimes": false,
+    "note": "Partial workflow stopped at Phase 3; cumulative runtime telemetry is not a completed treatment total."
+  },
+  "workflow_applicable": true,
+  "workflow_completed": false,
+  "phases_completed": [
+    "Phase 1 contract + approval gate (`WAIT_FOR_HUMAN_APPROVAL`, rev-2af5e5cef9e8, 18,286-byte contract)",
+    "Approval recorded",
+    "Phase 2 implementation by backend-engineer (9/9 tests pass, build pass)",
+    "review-snapshot written",
+    "Both reviewers launched in parallel"
+  ],
+  "phases_not_completed": [
+    "Phase 3 reviewer results/findings",
+    "Phase 4 QA isolation",
+    "Phase 5 summary"
+  ],
+  "tests": {
+    "status": "VERIFIED",
+    "exit_code": 0,
+    "total": 9,
+    "passed": 9,
+    "failed": 0,
+    "skipped": 0,
+    "note": null
+  },
+  "build": {
+    "status": "PASS",
+    "exit_code": 0
+  },
+  "quality": {
+    "status": "PARTIALLY VERIFIED",
+    "scale": "legacy-0-10",
+    "weighted_score": 9.73,
+    "criteria": {
+      "functional_correctness": 10,
+      "specification_compliance": 10,
+      "code_quality_maintainability": 9,
+      "security_reliability": 9.5,
+      "test_quality": 10,
+      "scope_discipline": 9.5
+    },
+    "blind_impl_id": "impl-4",
+    "evaluator_notes": [
+      "Most thorough implementation: plain-object/own-property/sparse/overflow/split-UTF8/prototype coverage, 9/9 tests, build pass.",
+      "More elaborate than minimal fix with duplicated validation helper; no body size cap (out of contract scope). Workflow did not complete review/QA."
+    ],
+    "artifact_only": true,
+    "rescaled_to_0_5": false,
+    "note": "Artifact-only legacy 0-10 score; workflow did not complete review/QA, so this is not a completed treatment-quality result."
+  },
+  "rework": {
+    "status": "NOT AVAILABLE",
+    "value": null,
+    "note": "No completed review/QA rework count recorded for this exploratory run."
+  },
+  "scope": {
+    "git_diff_stat": "src/pricing.js       | 74 +++++++++++++++++++++++++++++++++++++++---\n src/server.js        | 77 +++++++++++++++++++++++++++++++++++++++-----\n test/pricing.test.js | 90 +++++++++++++++++++++++++++++++++++++++++++++++++++-\n 3 files changed, 227 insertions(+), 14 deletions(-)",
+    "untracked_files": [
+      ".agents/",
+      "docs/",
+      "test/server.test.js"
+    ],
+    "user_files": null,
+    "raw_fixture_dir": "/private/tmp/sf-agy-B-base-bugfix"
+  },
+  "blocker": null,
+  "notes": [
+    "Live run stopped after p2 response while both reviewers showed IN_PROGRESS; no reviewer/QA completion or findings recorded. The Antigravity quota reset window did not permit continuation during this session.",
+    "Legacy pre-improvement baseline at b141525; explicit exclusion from C0-C3 treatment mapping."
+  ],
+  "evidence": {
+    "source_results_file": "benchmark/results/baseline-results.json",
+    "source_json_pointer": "/runs/9",
+    "telemetry_files": [
+      "/private/tmp/sf-agy-B-base-bugfix-p1.json",
+      "/private/tmp/sf-agy-B-base-bugfix-p2.json"
+    ],
+    "raw_record_run_id": "phase1-B-base-agy-bugfix"
+  }
+}

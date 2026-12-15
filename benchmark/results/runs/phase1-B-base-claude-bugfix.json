@@ -1,0 +1,113 @@
+{
+  "schema_version": 1,
+  "protocol_version": "C0-C3-pilot-12x3-v1",
+  "campaign": "historical-exploratory-2026-12-15",
+  "run_id": "phase1-B-base-claude-bugfix",
+  "protocol_cell": null,
+  "configuration": "LEGACY-B-BASELINE",
+  "legacy_configuration": "B-baseline (current Ship-Feature `b141525`, `--mode lean`)",
+  "legacy_mode": "lean",
+  "counts_toward_protocol_target": false,
+  "scenario": "bugfix",
+  "runtime": "Claude Code",
+  "runtime_version": "2.1.331",
+  "model": "claude-sonnet-5-5 (`--model sonnet`)",
+  "model_id": "claude-sonnet-5-5",
+  "status": "BLOCKED",
+  "raw_status": "INCOMPLETE_BLOCKED_QUOTA",
+  "attempted": true,
+  "duration_seconds": 65.918,
+  "duration_scope": "partial: Phase 1 only; workflow blocked before implementation",
+  "timing": {
+    "phase_1_seconds": 65.918,
+    "phase_2_attempt_seconds": 0.445,
+    "phase_2_attempt_http_status": 429
+  },
+  "tokens": {
+    "status": "NOT AVAILABLE",
+    "runtime_schema": "claude-code partial Phase 1 usage only (no completed-run total recorded)",
+    "total_tokens": null,
+    "runtime_reported": {
+      "phase_1_usage": {
+        "input_tokens": 14,
+        "output_tokens": 11776,
+        "thinking_tokens": 634,
+        "cache_read_tokens": 399068,
+        "cache_creation_tokens": 16738,
+        "total_tokens": null
+      },
+      "phase_1_model_usage": {
+        "input_tokens": 28,
+        "output_tokens": 21915,
+        "cache_read_input_tokens": 625133,
+        "cache_creation_input_tokens": 73094,
+        "thinking_tokens": 3311,
+        "cost_usd": 0.5589243
+      }
+    },
+    "comparable_across_runtimes": false,
+    "note": "Partial Phase 1 only; no completed-run total exists. Raw usage is retained without deriving a total."
+  },
+  "workflow_applicable": true,
+  "workflow_completed": false,
+  "phases_completed": [
+    "Phase 1 contract + approval gate (`AWAITING_APPROVAL`, rev-2af5e5cef9e8)"
+  ],
+  "phases_not_completed": [
+    "Phase 2 implementation (background backend-engineer subagent noted; quota error before completion)",
+    "Phase 3 reviewers",
+    "Phase 4 QA",
+    "Phase 5 summary"
+  ],
+  "tests": {
+    "status": "VERIFIED",
+    "exit_code": 124,
+    "total": 12,
+    "passed": 5,
+    "failed": 6,
+    "skipped": 0,
+    "note": "test/server.test.js hangs after its first two tests; the third test never resolves. Counts come from the timeout run summary; exit 124 is the timeout wrapper exit code."
+  },
+  "build": {
+    "status": "PASS",
+    "exit_code": 0
+  },
+  "quality": {
+    "status": "NOT RUN",
+    "scale": "legacy-0-10",
+    "weighted_score": null,
+    "criteria": null,
+    "blind_impl_id": null,
+    "evaluator_notes": [],
+    "artifact_only": false,
+    "rescaled_to_0_5": false,
+    "note": "NOT SCORED — incomplete (no source implementation; partial tests fail)"
+  },
+  "rework": {
+    "status": "NOT AVAILABLE",
+    "value": null,
+    "note": "No completed review/QA rework count recorded for this exploratory run."
+  },
+  "scope": {
+    "git_diff_stat": "test/pricing.test.js | 48 +++++++++++++++++++++++++++++++++++++++++++++++-\n 1 file changed, 47 insertions(+), 1 deletion(-)",
+    "untracked_files": [
+      "docs/",
+      "test/server.test.js"
+    ],
+    "user_files": null,
+    "raw_fixture_dir": "/private/tmp/sf-bench-B-base-bugfix"
+  },
+  "blocker": "Claude Code weekly account quota exhausted (HTTP 429 usage_limit_reached; resets Dec 17 at 7am Asia/Jakarta)",
+  "notes": [
+    "Legacy pre-improvement baseline at b141525; explicit exclusion from C0-C3 treatment mapping."
+  ],
+  "evidence": {
+    "source_results_file": "benchmark/results/baseline-results.json",
+    "source_json_pointer": "/runs/6",
+    "telemetry_files": [
+      "/private/tmp/sf-bench-B-base-bugfix-p1.json",
+      "/private/tmp/sf-bench-B-base-bugfix-p2.json"
+    ],
+    "raw_record_run_id": "phase1-B-base-claude-bugfix"
+  }
+}

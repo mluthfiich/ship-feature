@@ -1,0 +1,85 @@
+{
+  "schema_version": 1,
+  "protocol_version": "C0-C3-pilot-12x3-v1",
+  "campaign": "historical-exploratory-2026-12-15",
+  "run_id": "phase1-B-base-claude-greenfield",
+  "protocol_cell": null,
+  "configuration": "LEGACY-B-BASELINE",
+  "legacy_configuration": "B-baseline (current Ship-Feature `b141525`, `--mode standard`)",
+  "legacy_mode": "standard",
+  "counts_toward_protocol_target": false,
+  "scenario": "greenfield",
+  "runtime": "Claude Code",
+  "runtime_version": "2.1.331",
+  "model": "claude-sonnet-5-5 (`--model sonnet`)",
+  "model_id": "claude-sonnet-5-5",
+  "status": "BLOCKED",
+  "raw_status": "BLOCKED_CANCELLED_QUOTA",
+  "attempted": true,
+  "duration_seconds": null,
+  "duration_scope": "NOT AVAILABLE (process cancelled after >360 s without JSON telemetry)",
+  "timing": {
+    "note": "Stalled during Phase 1 without JSON output; cancelled after >360s when Claude Code weekly quota was exhausted (resets Dec 17 at 7am Asia/Jakarta). No telemetry captured."
+  },
+  "tokens": {
+    "status": "NOT AVAILABLE",
+    "runtime_schema": "NOT AVAILABLE",
+    "total_tokens": null,
+    "runtime_reported": null,
+    "comparable_across_runtimes": false,
+    "note": "No token telemetry recorded for this attempt."
+  },
+  "workflow_applicable": true,
+  "workflow_completed": false,
+  "phases_completed": [],
+  "phases_not_completed": [
+    "Phase 1 and later"
+  ],
+  "tests": {
+    "status": "VERIFIED",
+    "exit_code": 0,
+    "total": 1,
+    "passed": 1,
+    "failed": 0,
+    "skipped": 0,
+    "note": null
+  },
+  "build": {
+    "status": "PASS",
+    "exit_code": 0
+  },
+  "quality": {
+    "status": "NOT AVAILABLE",
+    "scale": "legacy-0-10",
+    "weighted_score": null,
+    "criteria": null,
+    "blind_impl_id": null,
+    "evaluator_notes": [],
+    "artifact_only": false,
+    "rescaled_to_0_5": false,
+    "note": "NOT AVAILABLE — no implementation"
+  },
+  "rework": {
+    "status": "NOT AVAILABLE",
+    "value": null,
+    "note": "No completed review/QA rework count recorded for this exploratory run."
+  },
+  "scope": {
+    "git_diff_stat": "",
+    "untracked_files": [],
+    "user_files": null,
+    "raw_fixture_dir": "/private/tmp/sf-bench-B-base-greenfield"
+  },
+  "blocker": "Stalled during Phase 1 without JSON output; cancelled after >360s when Claude Code weekly quota was exhausted (resets Dec 17 at 7am Asia/Jakarta). No telemetry captured.",
+  "notes": [
+    "Legacy pre-improvement baseline at b141525; explicit exclusion from C0-C3 treatment mapping."
+  ],
+  "evidence": {
+    "source_results_file": "benchmark/results/baseline-results.json",
+    "source_json_pointer": "/runs/8",
+    "telemetry_files": [
+      "/private/tmp/sf-bench-B-base-greenfield-p1.json (empty)"
+    ],
+    "raw_record_run_id": "phase1-B-base-claude-greenfield"
+  }
+}

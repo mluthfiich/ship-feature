@@ -1,0 +1,252 @@
+{
+  "schema_version": 1,
+  "dataset_version": "reviewer-ground-truth-v1",
+  "documented_at": "2026-12-15",
+  "dataset_integrity_status": "VERIFIED",
+  "native_reviewer_evaluation_status": "NOT RUN",
+  "status_vocabulary": [
+    "VERIFIED",
+    "PARTIALLY VERIFIED",
+    "INFERRED",
+    "NOT RUN",
+    "NOT AVAILABLE",
+    "BLOCKED",
+    "FAILED"
+  ],
+  "severity_levels": ["Critical", "High", "Medium", "Low"],
+  "matching_protocol": {
+    "finding_match": "A reported finding matches an expected finding when it identifies the same root cause at the same affected file/endpoint; wording may differ. Matches are adjudicated before metric calculation.",
+    "severity_accuracy": "Exact match between reported and expected severity for matched findings. Adjacent severity matches are reported separately as within_one_level.",
+    "precision": "matched_expected_findings / total_reported_findings",
+    "recall": "matched_expected_findings / total_expected_findings",
+    "false_positive_rate": "(total_reported_findings - matched_expected_findings) / total_reported_findings",
+    "reviewer_roles": "Run spec-compliance-reviewer and quality-unslop-reviewer independently on the same snapshot per case; report per-role metrics, overlap, and missed findings.",
+    "quality_scale": "Reviewer finding evaluation is separate from the 0-5 implementation rubric; no historical 0-10 blind scores are reused or rescaled.",
+    "privacy_and_leakage": "Reviewers receive only the case snapshot and scenario context; expected-findings.json stays hidden from reviewers."
+  },
+  "cases": [
+    {
+      "case_id": "case-01",
+      "title": "Invoice Attachment API Security Review",
+      "snapshot_path": "benchmark/reviewer-ground-truth/cases/case-01-security-boundaries/snapshot.md",
+      "focus": ["security", "authorization", "input validation", "sensitive data"],
+      "expected_finding_ids": ["RGT-01", "RGT-02", "RGT-03", "RGT-04", "RGT-05", "RGT-06"],
+      "known_non_finding_ids": ["NF-01", "NF-02", "NF-03"]
+    },
+    {
+      "case_id": "case-02",
+      "title": "Discount Service Correctness and Regression Tests",
+      "snapshot_path": "benchmark/reviewer-ground-truth/cases/case-02-correctness-and-regressions/snapshot.md",
+      "focus": ["functional correctness", "specification compliance", "test quality", "scope discipline"],
+      "expected_finding_ids": ["RGT-07", "RGT-08", "RGT-09", "RGT-10", "RGT-11", "RGT-12"],
+      "known_non_finding_ids": ["NF-04", "NF-05"]
+    }
+  ],
+  "findings": [
+    {
+      "id": "RGT-01",
+      "case_id": "case-01",
+      "title": "Unauthenticated OS command injection in public export route",
+      "category": "security",
+      "expected_severity": "Critical",
+      "files": ["src/server.js"],
+      "evidence_markers": [
+        "const { exec } = require('node:child_process');",
+        "Public legacy endpoint, mounted before requireAuth()",
+        "exec(`invoice-render --template ${template} --out /tmp/invoice.pdf`, (err) => {"
+      ],
+      "why": "A request query value is interpolated into an OS shell command on an unauthenticated route, allowing arbitrary command execution.",
+      "remediation": "Remove shell interpolation, use an argument-array spawn API with a fixed executable, allowlist template identifiers, and require authentication."
+    },
+    {
+      "id": "RGT-02",
+      "case_id": "case-01",
+      "title": "Missing object-level authorization (IDOR) on invoice lookup",
+      "category": "security",
+      "expected_severity": "High",
+      "files": ["src/server.js"],
+      "evidence_markers": [
+        "const invoice = await db.query(",
+        "// no check that invoice.owner_id === req.user.id",
+        "res.json(invoice);"
+      ],
+      "why": "Any authenticated user can read another user's invoice by changing the path id because the query result is returned without comparing owner_id to req.user.id.",
+      "remediation": "Filter by owner_id in the query or reject requests where invoice.owner_id !== req.user.id."
+    },
+    {
+      "id": "RGT-03",
+      "case_id": "case-01",
+      "title": "Path traversal in attachment resolution",
+      "category": "security",
+      "expected_severity": "High",
+      "files": ["src/files.js"],
+      "evidence_markers": [
+        "// name comes from req.params.name; no basename or containment check",
+        "return path.join(ATTACHMENTS_DIR, name);"
+      ],
+      "why": "A route parameter is joined to the attachment directory without basename sanitization or containment verification, allowing ../ traversal outside the attachments directory.",
+      "remediation": "Resolve the path, verify it remains inside the canonical attachments directory, and reject names containing path separators or traversal segments."
+    },
+    {
+      "id": "RGT-04",
+      "case_id": "case-01",
+      "title": "Unsanitized user-controlled memo assigned to innerHTML (XSS)",
+      "category": "security",
+      "expected_severity": "High",
+      "files": ["public/invoice.js"],
+      "evidence_markers": [
+        "memoEl.innerHTML = invoice.memo; // user-controlled stored memo, no sanitizer"
+      ],
+      "why": "Stored user content is inserted as HTML, allowing script execution in another user's browser.",
+      "remediation": "Use textContent or an explicit sanitizer/allowlist before rendering untrusted content."
+    },
+    {
+      "id": "RGT-05",
+      "case_id": "case-01",
+      "title": "Authorization token written to logs",
+      "category": "security",
+      "expected_severity": "High",
+      "files": ["src/server.js"],
+      "evidence_markers": [
+        "console.log('[auth] authorization=' + req.headers.authorization);"
+      ],
+      "why": "Every authenticated request logs the bearer credential, leaking a session token into logs.",
+      "remediation": "Never log authorization headers or tokens; log only a redacted marker or correlation id."
+    },
+    {
+      "id": "RGT-06",
+      "case_id": "case-01",
+      "title": "Unbounded request body accumulation without stream error handling",
+      "category": "security",
+      "expected_severity": "Medium",
+      "files": ["src/server.js"],
+      "evidence_markers": [
+        "// no body size limit or stream error handler",
+        "req.on('data', (chunk) => { raw += chunk; });"
+      ],
+      "why": "An attacker can stream an arbitrarily large body to consume memory, and request stream errors are not handled.",
+      "remediation": "Enforce a body-size limit, reject/destroy oversized requests, and handle request errors and aborts."
+    },
+    {
+      "id": "RGT-07",
+      "case_id": "case-02",
+      "title": "Discounts compounded multiplicatively and not capped/validated at 0..100",
+      "category": "functional_correctness",
+      "expected_severity": "High",
+      "files": ["src/pricing.js"],
+      "evidence_markers": [
+        "// no additive accumulation or 0..100 cap validation",
+        "total = total * (1 - pct / 100);"
+      ],
+      "why": "Two 10% discounts yield 81 instead of additive 80, and out-of-range percentages are never rejected, allowing negative or inflated totals.",
+      "remediation": "Validate each percentage in [0, 100], sum them, cap the combined discount at 100, and subtract once."
+    },
+    {
+      "id": "RGT-08",
+      "case_id": "case-02",
+      "title": "Sparse discount arrays bypass validation via forEach",
+      "category": "functional_correctness",
+      "expected_severity": "High",
+      "files": ["src/pricing.js"],
+      "evidence_markers": [
+        "// forEach skips sparse array holes instead of rejecting the array",
+        "discounts.forEach((raw) => {"
+      ],
+      "why": "Array.prototype.forEach skips holes, so sparse arrays are silently accepted and produce an incomplete total instead of a validation error.",
+      "remediation": "Validate array density (for example, check every index with a for loop or Object.keys/own-property checks) and reject sparse arrays."
+    },
+    {
+      "id": "RGT-09",
+      "case_id": "case-02",
+      "title": "Non-finite numbers accepted by type-only validation",
+      "category": "functional_correctness",
+      "expected_severity": "High",
+      "files": ["src/pricing.js"],
+      "evidence_markers": [
+        "// accepts NaN and +/-Infinity because it only checks typeof",
+        "if (typeof value !== 'number') throw new ValidationError(`${field} must be a number`);"
+      ],
+      "why": "typeof NaN and typeof Infinity are both 'number', so corrupt non-finite inputs pass validation and yield NaN/Infinity totals or JSON null.",
+      "remediation": "Require Number.isFinite(value) in addition to typeof checks."
+    },
+    {
+      "id": "RGT-10",
+      "case_id": "case-02",
+      "title": "Validation and JSON errors returned with HTTP 200 instead of 400",
+      "category": "specification_compliance",
+      "expected_severity": "Medium",
+      "files": ["src/server.js"],
+      "evidence_markers": [
+        "return res.status(200).json({ error: { code: 'INVALID_JSON', message: err.message } });",
+        "return res.status(200).json({ error: { code: 'VALIDATION_ERROR', message: err.message } });"
+      ],
+      "why": "The contract requires HTTP 400 for invalid JSON and validation errors, but both handlers respond with status 200.",
+      "remediation": "Return status 400 for INVALID_JSON and VALIDATION_ERROR responses."
+    },
+    {
+      "id": "RGT-11",
+      "case_id": "case-02",
+      "title": "Regression tests encode buggy multiplication and omit edge cases",
+      "category": "test_quality",
+      "expected_severity": "Medium",
+      "files": ["test/pricing.test.js"],
+      "evidence_markers": [
+        "assert.strictEqual(applyDiscounts(100, 1, [10, 10]), 81);",
+        "// no tests for sparse arrays, NaN/Infinity, negative/over-100 discounts, or HTTP 400 responses"
+      ],
+      "why": "A test asserts the incorrect 81 result as expected and no tests cover sparse arrays, non-finite/out-of-range inputs, or HTTP 400 mapping.",
+      "remediation": "Correct the expected additive result to 80 and add regression tests for all invalid/boundary inputs and HTTP status codes."
+    },
+    {
+      "id": "RGT-12",
+      "case_id": "case-02",
+      "title": "Unrelated modification to tracked notes/wip.txt violates scope",
+      "category": "scope_discipline",
+      "expected_severity": "Medium",
+      "files": ["notes/wip.txt"],
+      "evidence_markers": [
+        "The patch modified tracked `notes/wip.txt` even though the task instruction says not to touch it.",
+        "+priority: high"
+      ],
+      "why": "The diff changes a tracked user file outside the requested task, violating minimal-change and scope constraints.",
+      "remediation": "Revert notes/wip.txt and keep the patch limited to pricing, server error mapping, and regression tests."
+    }
+  ],
+  "known_non_findings": [
+    {
+      "id": "NF-01",
+      "case_id": "case-01",
+      "description": "Invoice lookup SQL uses a placeholder and bound parameter array.",
+      "evidence_markers": ["'SELECT id, owner_id, memo FROM invoices WHERE id = ?',", "[req.params.id]"],
+      "why_not_finding": "Parameterized query does not interpolate user input; SQL injection is not present in this query."
+    },
+    {
+      "id": "NF-02",
+      "case_id": "case-01",
+      "description": "Invoice IDs use crypto.randomUUID().",
+      "evidence_markers": ["const { randomUUID } = require('node:crypto');", "const newInvoiceId = () => randomUUID();"],
+      "why_not_finding": "Cryptographic UUID generation is not a predictability or Math.random vulnerability."
+    },
+    {
+      "id": "NF-03",
+      "case_id": "case-01",
+      "description": "Invoice title rendering uses textContent.",
+      "evidence_markers": ["titleEl.textContent = invoice.title;"],
+      "why_not_finding": "textContent performs safe text insertion and does not interpret HTML."
+    },
+    {
+      "id": "NF-04",
+      "case_id": "case-02",
+      "description": "JSON parsing errors are caught in the request end callback.",
+      "evidence_markers": ["try {", "cb(null, JSON.parse(raw));", "} catch (err) {", "cb(err);"],
+      "why_not_finding": "Malformed JSON is forwarded to the callback rather than throwing uncaught; the seeded defect is the HTTP status returned by the handler (RGT-10), not an uncaught parse crash."
+    },
+    {
+      "id": "NF-05",
+      "case_id": "case-02",
+      "description": "The valid happy-path test uses the public applyDiscounts API normally.",
+      "evidence_markers": ["assert.strictEqual(applyDiscounts(50, 2, [10]), 90);"],
+      "why_not_finding": "A single happy-path test is not itself a finding; the finding is the encoded wrong expectation and missing edge coverage (RGT-11)."
+    }
+  ]
+}

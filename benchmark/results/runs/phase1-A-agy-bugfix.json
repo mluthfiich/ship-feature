@@ -1,0 +1,104 @@
+{
+  "schema_version": 1,
+  "protocol_version": "C0-C3-pilot-12x3-v1",
+  "campaign": "historical-exploratory-2026-12-15",
+  "run_id": "phase1-A-agy-bugfix",
+  "protocol_cell": "C0/bugfix",
+  "configuration": "C0",
+  "legacy_configuration": "A",
+  "legacy_mode": null,
+  "counts_toward_protocol_target": false,
+  "scenario": "bugfix",
+  "runtime": "Antigravity CLI",
+  "runtime_version": "1.5.17",
+  "model": "gemini-4-carbon-medium",
+  "model_id": "gemini-4-carbon-medium",
+  "status": "VERIFIED",
+  "raw_status": "COMPLETED",
+  "attempted": true,
+  "duration_seconds": 143.66559,
+  "duration_scope": "direct session wall time",
+  "timing": {
+    "wall_seconds": 143.66559,
+    "num_turns": 1,
+    "finished_reason": null,
+    "phase_breakdown": "NOT AVAILABLE (direct agent, no per-phase split)"
+  },
+  "tokens": {
+    "status": "VERIFIED",
+    "runtime_schema": "antigravity-cli: total_tokens = input_tokens + output_tokens; cache_read_tokens reported separately",
+    "total_tokens": 49108,
+    "runtime_reported": {
+      "input_tokens": 38058,
+      "output_tokens": 11050,
+      "thinking_tokens": 6205,
+      "cache_read_tokens": 158837,
+      "total_tokens": 49108
+    },
+    "comparable_across_runtimes": false,
+    "note": "Runtime-reported Antigravity usage; cache reads are separate and not included in total_tokens."
+  },
+  "workflow_applicable": false,
+  "workflow_completed": null,
+  "phases_completed": [],
+  "phases_not_completed": [],
+  "tests": {
+    "status": "VERIFIED",
+    "exit_code": 0,
+    "total": 7,
+    "passed": 7,
+    "failed": 0,
+    "skipped": 0,
+    "note": null
+  },
+  "build": {
+    "status": "PASS",
+    "exit_code": 0
+  },
+  "quality": {
+    "status": "VERIFIED",
+    "scale": "legacy-0-10",
+    "weighted_score": 9.55,
+    "criteria": {
+      "functional_correctness": 10,
+      "specification_compliance": 10,
+      "code_quality_maintainability": 9.5,
+      "security_reliability": 8.5,
+      "test_quality": 9,
+      "scope_discipline": 10
+    },
+    "blind_impl_id": "impl-1",
+    "evaluator_notes": [
+      "Complete validation/additive cap/HTTP error handling, 7/7 tests, build pass; rejects sparse/null/overflow.",
+      "Unbounded string body and split UTF-8 risk; missing req error listener; tests omit some HTTP edge cases."
+    ],
+    "artifact_only": false,
+    "rescaled_to_0_5": false,
+    "note": "Blind artifact score on legacy 0-10 scale; preserved without rescaling to the current 0-5 rubric."
+  },
+  "rework": {
+    "status": "NOT AVAILABLE",
+    "value": null,
+    "note": "No completed review/QA rework count recorded for this exploratory run."
+  },
+  "scope": {
+    "git_diff_stat": "src/pricing.js       | 48 +++++++++++++++++++++++++++++++++++++++++++-----\n src/server.js        | 46 +++++++++++++++++++++++++++++++++++++++-------\n test/pricing.test.js | 29 +++++++++++++++++++++++++++++\n 3 files changed, 111 insertions(+), 12 deletions(-)",
+    "untracked_files": [
+      "test/server.test.js"
+    ],
+    "user_files": null,
+    "raw_fixture_dir": "/private/tmp/sf-agy-A-bugfix"
+  },
+  "blocker": null,
+  "notes": [
+    "Direct coding agent without Ship-Feature; workflow phases are not applicable."
+  ],
+  "evidence": {
+    "source_results_file": "benchmark/results/baseline-results.json",
+    "source_json_pointer": "/runs/5",
+    "telemetry_files": [
+      "/private/tmp/sf-agy-A-bugfix.json"
+    ],
+    "raw_record_run_id": "phase1-A-agy-bugfix"
+  }
+}

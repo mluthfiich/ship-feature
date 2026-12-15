@@ -1,0 +1,106 @@
+{
+  "schema_version": 1,
+  "protocol_version": "C0-C3-pilot-12x3-v1",
+  "campaign": "historical-exploratory-2026-12-15",
+  "run_id": "phase1-A-claude-bugfix",
+  "protocol_cell": "C0/bugfix",
+  "configuration": "C0",
+  "legacy_configuration": "A",
+  "legacy_mode": null,
+  "counts_toward_protocol_target": false,
+  "scenario": "bugfix",
+  "runtime": "Claude Code",
+  "runtime_version": "2.1.331",
+  "model": "claude-sonnet-5-5 (`--model sonnet`)",
+  "model_id": "claude-sonnet-5-5",
+  "status": "VERIFIED",
+  "raw_status": "COMPLETED",
+  "attempted": true,
+  "duration_seconds": 26.779,
+  "duration_scope": "direct session wall time",
+  "timing": {
+    "wall_seconds": 26.779,
+    "duration_ms": 26779,
+    "duration_api_ms": 25480,
+    "num_turns": 6,
+    "phase_breakdown": "NOT AVAILABLE (single direct agent session; per-phase timing not separated in CLI telemetry)"
+  },
+  "tokens": {
+    "status": "VERIFIED",
+    "runtime_schema": "claude-code: derived_total_context_tokens_model_usage (input + output + cache read + cache creation, including subagents)",
+    "total_tokens": 237157,
+    "runtime_reported": {
+      "input_tokens": 12,
+      "output_tokens": 3499,
+      "cache_read_input_tokens": 192800,
+      "cache_creation_input_tokens": 40846,
+      "thinking_tokens": 427,
+      "cost_usd": 0.217678
+    },
+    "comparable_across_runtimes": false,
+    "note": "Runtime-reported Claude Code usage including subagents; cache fields are not directly comparable with Antigravity total_tokens."
+  },
+  "workflow_applicable": false,
+  "workflow_completed": null,
+  "phases_completed": [],
+  "phases_not_completed": [],
+  "tests": {
+    "status": "VERIFIED",
+    "exit_code": 0,
+    "total": 6,
+    "passed": 6,
+    "failed": 0,
+    "skipped": 0,
+    "note": null
+  },
+  "build": {
+    "status": "PASS",
+    "exit_code": 0
+  },
+  "quality": {
+    "status": "VERIFIED",
+    "scale": "legacy-0-10",
+    "weighted_score": 6.88,
+    "criteria": {
+      "functional_correctness": 6,
+      "specification_compliance": 6.5,
+      "code_quality_maintainability": 7.5,
+      "security_reliability": 6,
+      "test_quality": 7,
+      "scope_discipline": 10
+    },
+    "blind_impl_id": "impl-7",
+    "evaluator_notes": [
+      "Explicit null items/discounts accepted as empty (200 instead of 400); overflow returns 200 {\"total\":null}; sparse arrays accepted (verified probes).",
+      "Rethrow inside event handler can crash; 6/6 tests pass but miss these edge cases; minimal diff."
+    ],
+    "artifact_only": false,
+    "rescaled_to_0_5": false,
+    "note": "Blind artifact score on legacy 0-10 scale; preserved without rescaling to the current 0-5 rubric."
+  },
+  "rework": {
+    "status": "NOT AVAILABLE",
+    "value": null,
+    "note": "No completed review/QA rework count recorded for this exploratory run."
+  },
+  "scope": {
+    "git_diff_stat": "src/pricing.js       | 26 +++++++++++++++++++-------\n src/server.js        | 23 ++++++++++++++++++-----\n test/pricing.test.js | 15 +++++++++++++++\n 3 files changed, 52 insertions(+), 12 deletions(-)",
+    "untracked_files": [
+      "test/server.test.js"
+    ],
+    "user_files": null,
+    "raw_fixture_dir": "/private/tmp/sf-bench-A-bugfix"
+  },
+  "blocker": null,
+  "notes": [
+    "Direct coding agent without Ship-Feature; workflow phases are not applicable."
+  ],
+  "evidence": {
+    "source_results_file": "benchmark/results/baseline-results.json",
+    "source_json_pointer": "/runs/2",
+    "telemetry_files": [
+      "/private/tmp/sf-bench-A-bugfix.json"
+    ],
+    "raw_record_run_id": "phase1-A-claude-bugfix"
+  }
+}

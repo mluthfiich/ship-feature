@@ -118,6 +118,47 @@ function realOrResolved(p) {
   try { return fs.realpathSync(p); } catch { return path.resolve(p); }
 }
 
+function ownershipMarkerPath(target) {
+  const tmpBase = realOrResolved(os.tmpdir());
+  return path.join(tmpBase, `.${path.basename(target)}.owner.json`);
+}
+
+function writeOwnershipMarker(target) {
+  const markerPath = ownershipMarkerPath(target);
+  const record = {
+    version: 1,
+    token: crypto.randomBytes(16).toString('hex'),
+    copyDir: target,
+    pid: process.pid,
+    createdAt: new Date().toISOString(),
+  };
+  fs.writeFileSync(markerPath, `${JSON.stringify(record)}\n`, { encoding: 'utf8', flag: 'wx', mode: 0o600 });
+  return markerPath;
+}
+
+function verifyOwnershipMarker(target) {
+  const markerPath = ownershipMarkerPath(target);
+  let stat;
+  try {
+    stat = fs.lstatSync(markerPath);
+  } catch {
+    return { ok: false, markerPath, reason: 'ownership marker is missing' };
+  }
+  if (!stat.isFile() || stat.size > 4096) {
+    return { ok: false, markerPath, reason: 'ownership marker is not a small regular file' };
+  }
+  let record;
+  try {
+    record = JSON.parse(fs.readFileSync(markerPath, 'utf8'));
+  } catch {
+    return { ok: false, markerPath, reason: 'ownership marker is unreadable JSON' };
+  }
+  if (!record || record.version !== 1 || typeof record.token !== 'string' || record.token.length < 16 || record.copyDir !== target) {
+    return { ok: false, markerPath, reason: 'ownership marker does not match this QA copy' };
+  }
+  return { ok: true, markerPath };
+}
+
 function hashFile(filePath) {
   const hash = crypto.createHash('sha256');
   const fd = fs.openSync(filePath, 'r');
@@ -271,6 +312,12 @@ function prepareCopy(workspaceDir, opts = {}) {
   const tmpBase = realOrResolved(os.tmpdir());
   const copyDir = fs.mkdtempSync(path.join(tmpBase, COPY_PREFIX));
   const copyReal = realOrResolved(copyDir);
+  try {
+    writeOwnershipMarker(copyReal);
+  } catch (err) {
+    try { fs.rmSync(copyReal, { recursive: true, force: true }); } catch { /* best effort */ }
+    throw err;
+  }
   const blockedSymlinks = [];
   const copiedSymlinks = [];
   const skippedSensitiveFiles = [];
@@ -343,7 +390,7 @@ function prepareCopy(workspaceDir, opts = {}) {
       }
     }
   } catch (err) {
-    safeCleanup(copyReal);
+    try { safeCleanup(copyReal); } catch (cleanupErr) { err.cleanupError = cleanupErr.message; }
     throw err;
   }
 
@@ -357,9 +404,26 @@ function safeCleanup(copyDir) {
   if (!isInside(tmpBase, target) || !path.basename(target).startsWith(COPY_PREFIX)) {
     throw new Error(`Refusing unsafe cleanup outside QA temp prefix: ${copyDir}`);
   }
-  if (!fs.existsSync(target)) return true;
+  const markerPath = ownershipMarkerPath(target);
+  if (!fs.existsSync(target)) {
+    if (fs.existsSync(markerPath)) {
+      const existing = verifyOwnershipMarker(target);
+      if (existing.ok) fs.rmSync(markerPath, { force: true });
+    }
+    return true;
+  }
+  const ownership = verifyOwnershipMarker(target);
+  if (!ownership.ok) {
+    throw new Error(`Refusing unsafe cleanup for ${copyDir}: ${ownership.reason}`);
+  }
   fs.rmSync(target, { recursive: true, force: true, maxRetries: 5, retryDelay: 50 });
-  return !fs.existsSync(target);
+  if (fs.existsSync(target)) return false;
+  try {
+    fs.rmSync(markerPath, { force: true });
+  } catch (err) {
+    throw new Error(`Removed QA copy but failed to remove ownership marker: ${err.message}`);
+  }
+  return true;
 }
 
 function snapshotCopyFiles(copyDir) {
@@ -436,6 +500,21 @@ function quoteForWindowsShell(value) {
   return `"${text.replace(/"/g, '""')}"`;
 }
 
+function allocateLogFile(logDir) {
+  for (let attempt = 0; attempt < 5; attempt += 1) {
+    const name = `qa-run-${Date.now()}-${crypto.randomBytes(6).toString('hex')}.log`;
+    const filePath = path.join(logDir, name);
+    try {
+      const fd = fs.openSync(filePath, 'wx', 0o600);
+      fs.closeSync(fd);
+      return filePath;
+    } catch (err) {
+      if (err.code !== 'EEXIST') throw err;
+    }
+  }
+  throw new Error(`Could not allocate a unique QA log file in ${logDir}`);
+}
+
 function runIsolated(workspaceDir, command, args = [], opts = {}) {
   return new Promise((resolve, reject) => {
     const startMs = Date.now();
@@ -452,13 +531,36 @@ function runIsolated(workspaceDir, command, args = [], opts = {}) {
       return;
     }
 
-    const initialCopy = snapshotCopyFiles(copyInfo.copyDir);
-    const logDir = opts.logDir
-      ? path.resolve(opts.logDir)
-      : fs.mkdtempSync(path.join(realOrResolved(os.tmpdir()), LOG_PREFIX));
-    fs.mkdirSync(logDir, { recursive: true });
-    const logFile = path.join(logDir, `qa-run-${Date.now()}.log`);
+    const cleanupPreparedCopy = () => {
+      let cleanedUp = false;
+      let cleanupError = null;
+      try {
+        cleanedUp = safeCleanup(copyInfo.copyDir);
+      } catch (err) {
+        cleanupError = err.message;
+      }
+      return { cleanedUp, cleanupError };
+    };
 
+    let initialCopy;
+    let logFile;
+    try {
+      initialCopy = snapshotCopyFiles(copyInfo.copyDir);
+      const logDir = opts.logDir
+        ? path.resolve(opts.logDir)
+        : fs.mkdtempSync(path.join(realOrResolved(os.tmpdir()), LOG_PREFIX));
+      fs.mkdirSync(logDir, { recursive: true });
+      logFile = allocateLogFile(logDir);
+    } catch (err) {
+      const cleanup = cleanupPreparedCopy();
+      reject(Object.assign(err, {
+        cleanedUp: cleanup.cleanedUp,
+        ...(cleanup.cleanupError ? { cleanupError: cleanup.cleanupError } : {}),
+      }));
+      return;
+    }
+
+    const usesProcessGroup = process.platform !== 'win32';
     let stdout = '';
     let stderr = '';
     let timedOut = false;
@@ -474,24 +576,50 @@ function runIsolated(workspaceDir, command, args = [], opts = {}) {
         shell: useShell,
         stdio: ['ignore', 'pipe', 'pipe'],
         env: buildChildEnv(process.env, opts.extraEnvNames),
+        detached: usesProcessGroup,
       });
     } catch (err) {
-      const cleanedUp = safeCleanup(copyInfo.copyDir);
-      reject(Object.assign(err, { cleanedUp }));
+      const cleanup = cleanupPreparedCopy();
+      reject(Object.assign(err, {
+        cleanedUp: cleanup.cleanedUp,
+        ...(cleanup.cleanupError ? { cleanupError: cleanup.cleanupError } : {}),
+      }));
       return;
     }
 
     let timer = null;
-    const killChild = (sig = 'SIGTERM') => {
+    let killTimer = null;
+
+    const killTree = (sig = 'SIGTERM') => {
+      if (!child || !child.pid) return;
+      if (process.platform === 'win32') {
+        try { child.kill(sig); } catch { /* already exited */ }
+        spawnSync('taskkill', ['/pid', String(child.pid), '/T', '/F'], { stdio: 'ignore', windowsHide: true });
+        return;
+      }
+      if (usesProcessGroup) {
+        try {
+          process.kill(-child.pid, sig);
+          return;
+        } catch { /* group may already be gone; fall back to direct child */ }
+      }
       try { child.kill(sig); } catch { /* already exited */ }
-      setTimeout(() => {
-        try { if (child.exitCode === null) child.kill('SIGKILL'); } catch { /* exited */ }
-      }, 2000).unref();
+    };
+
+    const requestStop = (sig) => {
+      killTree(sig);
+      if (!killTimer) {
+        killTimer = setTimeout(() => {
+          killTimer = null;
+          if (!finished) killTree('SIGKILL');
+        }, 2000);
+        killTimer.unref();
+      }
     };
 
     const onSignal = (sig) => {
       interrupted = true;
-      killChild(sig);
+      requestStop(sig);
     };
     process.once('SIGINT', onSignal);
     process.once('SIGTERM', onSignal);
@@ -499,9 +627,8 @@ function runIsolated(workspaceDir, command, args = [], opts = {}) {
     if (opts.timeoutMs && opts.timeoutMs > 0) {
       timer = setTimeout(() => {
         timedOut = true;
-        killChild('SIGTERM');
+        requestStop('SIGTERM');
       }, opts.timeoutMs);
-      timer.unref();
     }
 
     child.stdout.on('data', (chunk) => { stdout += chunk.toString('utf8'); });
@@ -511,82 +638,121 @@ function runIsolated(workspaceDir, command, args = [], opts = {}) {
       if (finished) return;
       finished = true;
       if (timer) clearTimeout(timer);
+      if (killTimer) clearTimeout(killTimer);
       process.removeListener('SIGINT', onSignal);
       process.removeListener('SIGTERM', onSignal);
 
-      const durationMs = Date.now() - startMs;
-      let generatedArtifacts = [];
-      let cleanedUp = false;
       try {
-        if (fs.existsSync(copyInfo.copyDir)) {
-          generatedArtifacts = diffCopyArtifacts(initialCopy, snapshotCopyFiles(copyInfo.copyDir));
+        // Reap any lingering children in the QA process group before removing the copy.
+        if (usesProcessGroup) killTree('SIGKILL');
+        else if (timedOut || interrupted || signal || spawnError || child.exitCode === null) killTree('SIGKILL');
+
+        const durationMs = Date.now() - startMs;
+        let generatedArtifacts = [];
+        let artifactSnapshotError = null;
+        try {
+          if (fs.existsSync(copyInfo.copyDir)) {
+            generatedArtifacts = diffCopyArtifacts(initialCopy, snapshotCopyFiles(copyInfo.copyDir));
+          }
+        } catch (err) {
+          artifactSnapshotError = err.message;
         }
-      } finally {
-        cleanedUp = safeCleanup(copyInfo.copyDir);
+
+        let diff = { ok: false, changes: [] };
+        let fingerprintError = null;
+        try {
+          const after = fingerprint(workspaceDir, {
+            skipNodeModules: opts.skipNodeModules !== false,
+            ignorePaths: opts.ignorePaths || [],
+          });
+          diff = compareFingerprints(before, after);
+        } catch (err) {
+          fingerprintError = err.message;
+          diff = { ok: false, changes: [{ kind: 'fingerprint_error', detail: err.message }] };
+        }
+
+        const { cleanedUp, cleanupError } = cleanupPreparedCopy();
+
+        const secretValues = sensitiveEnvValues(process.env, opts.extraEnvNames);
+        const safeStdout = redactSensitive(stdout, secretValues);
+        const safeStderr = redactSensitive(stderr, secretValues);
+        const safeCommand = redactSensitive([command, ...args].join(' ').trim(), secretValues);
+
+        const logContent = [
+          `# ship-feature QA isolated execution log`,
+          `workspace: ${before.workspaceRoot}`,
+          `copyDir: ${copyInfo.copyDir}`,
+          `command: ${safeCommand}`,
+          `exitCode: ${exitCode}`,
+          `signal: ${signal || 'none'}`,
+          `timedOut: ${timedOut}`,
+          `interrupted: ${interrupted}`,
+          `durationMs: ${durationMs}`,
+          `fingerprintMatch: ${diff.ok}`,
+          `cleanedUp: ${cleanedUp}`,
+          artifactSnapshotError ? `artifactSnapshotError: ${artifactSnapshotError}` : '',
+          fingerprintError ? `fingerprintError: ${fingerprintError}` : '',
+          cleanupError ? `cleanupError: ${cleanupError}` : '',
+          `envPolicy: allowlist (${SAFE_ENV_ALLOWLIST.size} names${opts.extraEnvNames && opts.extraEnvNames.length ? ` + ${opts.extraEnvNames.length} explicit` : ''})`,
+          `--- STDOUT ---`,
+          safeStdout,
+          `--- STDERR ---`,
+          safeStderr,
+          spawnError ? `--- ERROR ---\n${redactSensitive(spawnError.message, secretValues)}\n` : '',
+        ].filter((line) => line !== '').join('\n');
+
+        let logWriteError = null;
+        try {
+          fs.writeFileSync(logFile, logContent, 'utf8');
+        } catch (err) {
+          logWriteError = err.message;
+        }
+
+        let status;
+        if (!diff.ok || fingerprintError || !cleanedUp || cleanupError || artifactSnapshotError || spawnError || logWriteError) {
+          status = 'BLOCKED';
+        } else if (timedOut || interrupted || signal) {
+          status = 'INTERRUPTED';
+        } else if (exitCode === 0) {
+          status = 'PASS';
+        } else {
+          status = 'FAIL';
+        }
+
+        resolve({
+          status,
+          exitCode,
+          signal: signal || null,
+          timedOut,
+          interrupted,
+          durationMs,
+          stdout: safeStdout,
+          stderr: safeStderr,
+          logFile,
+          generatedArtifacts,
+          ...(artifactSnapshotError ? { artifactSnapshotError } : {}),
+          ...(fingerprintError ? { fingerprintError } : {}),
+          ...(cleanupError ? { cleanupError } : {}),
+          ...(logWriteError ? { logWriteError } : {}),
+          isolation: {
+            copyDir: copyInfo.copyDir,
+            cleanedUp,
+            blockedSymlinks: copyInfo.blockedSymlinks,
+            skippedSensitiveFiles: copyInfo.skippedSensitiveFiles,
+            envPolicy: 'allowlist',
+            envNames: Object.keys(buildChildEnv(process.env, opts.extraEnvNames)),
+            fingerprintMatch: diff.ok,
+            workspaceChanges: diff.changes,
+            limitationNote: 'Disposable copy without .git or credential files, secret-free environment allowlist, symlink-escape blocking, and before/after fingerprint verification. Not a kernel/OS sandbox and does not isolate the network unless combined with OS sandboxing (e.g., Antigravity commandExecutionPolicy: sandbox).',
+          },
+        });
+      } catch (err) {
+        const cleanup = cleanupPreparedCopy();
+        reject(Object.assign(err, {
+          cleanedUp: cleanup.cleanedUp,
+          ...(cleanup.cleanupError ? { cleanupError: cleanup.cleanupError } : {}),
+        }));
       }
-
-      const after = fingerprint(workspaceDir, {
-        skipNodeModules: opts.skipNodeModules !== false,
-        ignorePaths: opts.ignorePaths || [],
-      });
-      const diff = compareFingerprints(before, after);
-
-      const secretValues = sensitiveEnvValues(process.env, opts.extraEnvNames);
-      const safeStdout = redactSensitive(stdout, secretValues);
-      const safeStderr = redactSensitive(stderr, secretValues);
-      const safeCommand = redactSensitive([command, ...args].join(' ').trim(), secretValues);
-
-      const logContent = [
-        `# ship-feature QA isolated execution log`,
-        `workspace: ${before.workspaceRoot}`,
-        `copyDir: ${copyInfo.copyDir}`,
-        `command: ${safeCommand}`,
-        `exitCode: ${exitCode}`,
-        `signal: ${signal || 'none'}`,
-        `timedOut: ${timedOut}`,
-        `interrupted: ${interrupted}`,
-        `durationMs: ${durationMs}`,
-        `fingerprintMatch: ${diff.ok}`,
-        `cleanedUp: ${cleanedUp}`,
-        `envPolicy: allowlist (${SAFE_ENV_ALLOWLIST.size} names${opts.extraEnvNames && opts.extraEnvNames.length ? ` + ${opts.extraEnvNames.length} explicit` : ''})`,
-        `--- STDOUT ---`,
-        safeStdout,
-        `--- STDERR ---`,
-        safeStderr,
-        spawnError ? `--- ERROR ---\n${redactSensitive(spawnError.message, secretValues)}\n` : '',
-      ].join('\n');
-      fs.writeFileSync(logFile, logContent, 'utf8');
-
-      let status;
-      if (!diff.ok) status = 'BLOCKED';
-      else if (spawnError) status = 'BLOCKED';
-      else if (timedOut || interrupted || signal) status = 'INTERRUPTED';
-      else if (exitCode === 0) status = 'PASS';
-      else status = 'FAIL';
-
-      resolve({
-        status,
-        exitCode,
-        signal: signal || null,
-        timedOut,
-        interrupted,
-        durationMs,
-        stdout: safeStdout,
-        stderr: safeStderr,
-        logFile,
-        generatedArtifacts,
-        isolation: {
-          copyDir: copyInfo.copyDir,
-          cleanedUp,
-          blockedSymlinks: copyInfo.blockedSymlinks,
-          skippedSensitiveFiles: copyInfo.skippedSensitiveFiles,
-          envPolicy: 'allowlist',
-          envNames: Object.keys(buildChildEnv(process.env, opts.extraEnvNames)),
-          fingerprintMatch: diff.ok,
-          workspaceChanges: diff.changes,
-          limitationNote: 'Disposable copy without .git or credential files, secret-free environment allowlist, symlink-escape blocking, and before/after fingerprint verification. Not a kernel/OS sandbox and does not isolate the network unless combined with OS sandboxing (e.g., Antigravity commandExecutionPolicy: sandbox).',
-        },
-      });
     };
 
     child.on('error', (err) => finalize(null, null, err));
@@ -614,13 +780,17 @@ async function main(argv) {
   }
 
   if (cmd === 'fingerprint') {
-    const dir = rest[0] || process.cwd();
-    console.log(JSON.stringify(fingerprint(dir), null, 2));
+    if (!rest[0]) { console.error('Usage: fingerprint <workspaceDir>'); return 1; }
+    console.log(JSON.stringify(fingerprint(rest[0]), null, 2));
     return 0;
   }
   if (cmd === 'verify') {
     const [bPath, aPath] = rest;
     if (!bPath || !aPath) { console.error('Usage: verify <before.json> <after.json>'); return 1; }
+    if (!fs.existsSync(bPath) || !fs.existsSync(aPath)) {
+      console.error(`Fingerprint file not found: ${!fs.existsSync(bPath) ? bPath : aPath}`);
+      return 1;
+    }
     const diff = compareFingerprints(
       JSON.parse(fs.readFileSync(bPath, 'utf8')),
       JSON.parse(fs.readFileSync(aPath, 'utf8')),
@@ -629,11 +799,12 @@ async function main(argv) {
     return diff.ok ? 0 : 1;
   }
   if (cmd === 'prepare') {
-    const dir = rest[0] || process.cwd();
-    console.log(JSON.stringify(prepareCopy(dir), null, 2));
+    if (!rest[0]) { console.error('Usage: prepare <workspaceDir>'); return 1; }
+    console.log(JSON.stringify(prepareCopy(rest[0]), null, 2));
     return 0;
   }
   if (cmd === 'cleanup') {
+    if (!rest[0]) { console.error('Usage: cleanup <copyDir>'); return 1; }
     const ok = safeCleanup(rest[0]);
     console.log(JSON.stringify({ cleanedUp: ok }));
     return ok ? 0 : 1;

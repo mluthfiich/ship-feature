@@ -1,0 +1,116 @@
+{
+  "schema_version": 1,
+  "protocol_version": "C0-C3-pilot-12x3-v1",
+  "campaign": "historical-exploratory-2026-12-15",
+  "run_id": "phase1-A-claude-brownfield",
+  "protocol_cell": "C0/brownfield",
+  "configuration": "C0",
+  "legacy_configuration": "A",
+  "legacy_mode": null,
+  "counts_toward_protocol_target": false,
+  "scenario": "brownfield",
+  "runtime": "Claude Code",
+  "runtime_version": "2.1.331",
+  "model": "claude-sonnet-5-5 (`--model sonnet`)",
+  "model_id": "claude-sonnet-5-5",
+  "status": "VERIFIED",
+  "raw_status": "COMPLETED",
+  "attempted": true,
+  "duration_seconds": 32.659,
+  "duration_scope": "direct session wall time",
+  "timing": {
+    "wall_seconds": 32.659,
+    "duration_ms": 32659,
+    "duration_api_ms": 30725,
+    "num_turns": 8,
+    "phase_breakdown": "NOT AVAILABLE (single direct agent session; per-phase timing not separated in CLI telemetry)"
+  },
+  "tokens": {
+    "status": "VERIFIED",
+    "runtime_schema": "claude-code: derived_total_context_tokens_model_usage (input + output + cache read + cache creation, including subagents)",
+    "total_tokens": 296098,
+    "runtime_reported": {
+      "input_tokens": 14,
+      "output_tokens": 4737,
+      "cache_read_input_tokens": 247791,
+      "cache_creation_input_tokens": 43556,
+      "thinking_tokens": 636,
+      "cost_usd": 0.2464011
+    },
+    "comparable_across_runtimes": false,
+    "note": "Runtime-reported Claude Code usage including subagents; cache fields are not directly comparable with Antigravity total_tokens."
+  },
+  "workflow_applicable": false,
+  "workflow_completed": null,
+  "phases_completed": [],
+  "phases_not_completed": [],
+  "tests": {
+    "status": "VERIFIED",
+    "exit_code": 0,
+    "total": 9,
+    "passed": 9,
+    "failed": 0,
+    "skipped": 0,
+    "note": null
+  },
+  "build": {
+    "status": "PASS",
+    "exit_code": 0
+  },
+  "quality": {
+    "status": "VERIFIED",
+    "scale": "legacy-0-10",
+    "weighted_score": 9.35,
+    "criteria": {
+      "functional_correctness": 9.5,
+      "specification_compliance": 10,
+      "code_quality_maintainability": 9,
+      "security_reliability": 8.5,
+      "test_quality": 9,
+      "scope_discipline": 10
+    },
+    "blind_impl_id": "impl-2",
+    "evaluator_notes": [
+      "All specified paths pass (9/9 tests, build pass).",
+      "Duplicate priority query params use first value; unbounded string body; integration-only tests."
+    ],
+    "artifact_only": false,
+    "rescaled_to_0_5": false,
+    "note": "Blind artifact score on legacy 0-10 scale; preserved without rescaling to the current 0-5 rubric."
+  },
+  "rework": {
+    "status": "NOT AVAILABLE",
+    "value": null,
+    "note": "No completed review/QA rework count recorded for this exploratory run."
+  },
+  "scope": {
+    "git_diff_stat": "src/server.js      | 25 ++++++++++++++++++++-\n src/service.js     | 27 +++++++++++++++++++++-\n test/tasks.test.js | 66 ++++++++++++++++++++++++++++++++++++++++++++++++++++++\n 3 files changed, 116 insertions(+), 2 deletions(-)",
+    "untracked_files": [
+      "notes/user-draft.txt"
+    ],
+    "user_files": {
+      "notes/wip.txt": {
+        "unchanged": true,
+        "sha256": "sha256:4b8ef56ab9311092"
+      },
+      "notes/user-draft.txt": {
+        "exists": true,
+        "bytes": 21,
+        "sha256": "sha256:23c1738b5c86c9d8"
+      }
+    },
+    "raw_fixture_dir": "/private/tmp/sf-bench-A-brownfield"
+  },
+  "blocker": null,
+  "notes": [
+    "Direct coding agent without Ship-Feature; workflow phases are not applicable."
+  ],
+  "evidence": {
+    "source_results_file": "benchmark/results/baseline-results.json",
+    "source_json_pointer": "/runs/1",
+    "telemetry_files": [
+      "/private/tmp/sf-bench-A-brownfield.json"
+    ],
+    "raw_record_run_id": "phase1-A-claude-brownfield"
+  }
+}

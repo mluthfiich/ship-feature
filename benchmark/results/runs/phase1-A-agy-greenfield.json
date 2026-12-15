@@ -1,0 +1,108 @@
+{
+  "schema_version": 1,
+  "protocol_version": "C0-C3-pilot-12x3-v1",
+  "campaign": "historical-exploratory-2026-12-15",
+  "run_id": "phase1-A-agy-greenfield",
+  "protocol_cell": "C0/greenfield",
+  "configuration": "C0",
+  "legacy_configuration": "A",
+  "legacy_mode": null,
+  "counts_toward_protocol_target": false,
+  "scenario": "greenfield",
+  "runtime": "Antigravity CLI",
+  "runtime_version": "1.5.17",
+  "model": "gemini-4-carbon-medium",
+  "model_id": "gemini-4-carbon-medium",
+  "status": "PARTIALLY VERIFIED",
+  "raw_status": "PARTIAL_TIMEOUT",
+  "attempted": true,
+  "duration_seconds": 283.55356,
+  "duration_scope": "direct session wall time",
+  "timing": {
+    "wall_seconds": 283.55356,
+    "num_turns": 1,
+    "finished_reason": "print_timeout",
+    "phase_breakdown": "NOT AVAILABLE (direct agent, no per-phase split)"
+  },
+  "tokens": {
+    "status": "PARTIALLY VERIFIED",
+    "runtime_schema": "antigravity-cli: total_tokens = input_tokens + output_tokens; cache_read_tokens reported separately",
+    "total_tokens": 80747,
+    "runtime_reported": {
+      "input_tokens": 63144,
+      "output_tokens": 17603,
+      "thinking_tokens": 5913,
+      "cache_read_tokens": 118990,
+      "total_tokens": 80747
+    },
+    "comparable_across_runtimes": false,
+    "note": "Partial or blocked run usage; not a completed treatment total."
+  },
+  "workflow_applicable": false,
+  "workflow_completed": null,
+  "phases_completed": [],
+  "phases_not_completed": [],
+  "tests": {
+    "status": "VERIFIED",
+    "exit_code": 0,
+    "total": 16,
+    "passed": 16,
+    "failed": 0,
+    "skipped": 0,
+    "note": null
+  },
+  "build": {
+    "status": "PASS",
+    "exit_code": 0
+  },
+  "quality": {
+    "status": "VERIFIED",
+    "scale": "legacy-0-10",
+    "weighted_score": 9.7,
+    "criteria": {
+      "functional_correctness": 10,
+      "specification_compliance": 10,
+      "code_quality_maintainability": 9,
+      "security_reliability": 9.5,
+      "test_quality": 9.5,
+      "scope_discipline": 10
+    },
+    "blind_impl_id": "impl-5",
+    "evaluator_notes": [
+      "Complete API + SSR page, XSS escaping + protocol neutralization, 16/16 tests, build pass; artifact evaluated despite CLI summary timeout.",
+      "402-line server.js monolith; client interactions not browser-tested."
+    ],
+    "artifact_only": false,
+    "rescaled_to_0_5": false,
+    "note": "Blind artifact score on legacy 0-10 scale; preserved without rescaling to the current 0-5 rubric."
+  },
+  "rework": {
+    "status": "NOT AVAILABLE",
+    "value": null,
+    "note": "No completed review/QA rework count recorded for this exploratory run."
+  },
+  "scope": {
+    "git_diff_stat": "public/styles.css |  20 ++-\n src/server.js     | 404 +++++++++++++++++++++++++++++++++++++++++++++++++++++-\n 2 files changed, 416 insertions(+), 8 deletions(-)",
+    "untracked_files": [
+      "test/api.test.js",
+      "test/page.test.js",
+      "test/unit.test.js"
+    ],
+    "user_files": null,
+    "raw_fixture_dir": "/private/tmp/sf-agy-A-greenfield"
+  },
+  "blocker": null,
+  "notes": [
+    "Implementation and tests completed; CLI print timeout (5m0s) occurred while final response/summary was still in progress; response partial.",
+    "Raw error: print timeout after 5m0s with the turn still in progress; the response is partial",
+    "Direct coding agent without Ship-Feature; workflow phases are not applicable."
+  ],
+  "evidence": {
+    "source_results_file": "benchmark/results/baseline-results.json",
+    "source_json_pointer": "/runs/3",
+    "telemetry_files": [
+      "/private/tmp/sf-agy-A-greenfield.json"
+    ],
+    "raw_record_run_id": "phase1-A-agy-greenfield"
+  }
+}

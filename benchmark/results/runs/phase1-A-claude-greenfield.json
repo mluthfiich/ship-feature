@@ -1,0 +1,109 @@
+{
+  "schema_version": 1,
+  "protocol_version": "C0-C3-pilot-12x3-v1",
+  "campaign": "historical-exploratory-2026-12-15",
+  "run_id": "phase1-A-claude-greenfield",
+  "protocol_cell": "C0/greenfield",
+  "configuration": "C0",
+  "legacy_configuration": "A",
+  "legacy_mode": null,
+  "counts_toward_protocol_target": false,
+  "scenario": "greenfield",
+  "runtime": "Claude Code",
+  "runtime_version": "2.1.331",
+  "model": "claude-sonnet-5-5 (`--model sonnet`)",
+  "model_id": "claude-sonnet-5-5",
+  "status": "VERIFIED",
+  "raw_status": "COMPLETED",
+  "attempted": true,
+  "duration_seconds": 61.918,
+  "duration_scope": "direct session wall time",
+  "timing": {
+    "wall_seconds": 61.918,
+    "duration_ms": 61918,
+    "duration_api_ms": 58881,
+    "num_turns": 9,
+    "phase_breakdown": "NOT AVAILABLE (single direct agent session; per-phase timing not separated in CLI telemetry)"
+  },
+  "tokens": {
+    "status": "VERIFIED",
+    "runtime_schema": "claude-code: derived_total_context_tokens_model_usage (input + output + cache read + cache creation, including subagents)",
+    "total_tokens": 450002,
+    "runtime_reported": {
+      "input_tokens": 18,
+      "output_tokens": 9200,
+      "cache_read_input_tokens": 395432,
+      "cache_creation_input_tokens": 45352,
+      "thinking_tokens": 1551,
+      "cost_usd": 0.31298719999999997
+    },
+    "comparable_across_runtimes": false,
+    "note": "Runtime-reported Claude Code usage including subagents; cache fields are not directly comparable with Antigravity total_tokens."
+  },
+  "workflow_applicable": false,
+  "workflow_completed": null,
+  "phases_completed": [],
+  "phases_not_completed": [],
+  "tests": {
+    "status": "VERIFIED",
+    "exit_code": 0,
+    "total": 7,
+    "passed": 7,
+    "failed": 0,
+    "skipped": 0,
+    "note": null
+  },
+  "build": {
+    "status": "PASS",
+    "exit_code": 0
+  },
+  "quality": {
+    "status": "VERIFIED",
+    "scale": "legacy-0-10",
+    "weighted_score": 6.8,
+    "criteria": {
+      "functional_correctness": 6,
+      "specification_compliance": 6.5,
+      "code_quality_maintainability": 8,
+      "security_reliability": 5,
+      "test_quality": 7,
+      "scope_discipline": 10
+    },
+    "blind_impl_id": "impl-6",
+    "evaluator_notes": [
+      "Uncaught URIError on DELETE /api/bookmarks/%E0%A4%A crashes process (verified).",
+      "POST /health returns 404 instead of 405.",
+      "GET /bookmarks serves static client-rendered page; not SSR; XSS safety not exercised by tests.",
+      "Core API happy paths/tests pass (7/7), build pass."
+    ],
+    "artifact_only": false,
+    "rescaled_to_0_5": false,
+    "note": "Blind artifact score on legacy 0-10 scale; preserved without rescaling to the current 0-5 rubric."
+  },
+  "rework": {
+    "status": "NOT AVAILABLE",
+    "value": null,
+    "note": "No completed review/QA rework count recorded for this exploratory run."
+  },
+  "scope": {
+    "git_diff_stat": "src/server.js | 100 ++++++++++++++++++++++++++++++++++++++++++++++++++++++----\n 1 file changed, 93 insertions(+), 7 deletions(-)",
+    "untracked_files": [
+      "public/bookmarks.html",
+      "test/bookmarks.test.js"
+    ],
+    "user_files": null,
+    "raw_fixture_dir": "/private/tmp/sf-bench-A-greenfield"
+  },
+  "blocker": null,
+  "notes": [
+    "Direct coding agent without Ship-Feature; workflow phases are not applicable."
+  ],
+  "evidence": {
+    "source_results_file": "benchmark/results/baseline-results.json",
+    "source_json_pointer": "/runs/0",
+    "telemetry_files": [
+      "/private/tmp/sf-bench-A-greenfield.json"
+    ],
+    "raw_record_run_id": "phase1-A-claude-greenfield"
+  }
+}

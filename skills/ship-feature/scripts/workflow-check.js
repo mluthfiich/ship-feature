@@ -3525,6 +3525,32 @@ function computeResumeAction(workspaceDir) {
   return { action: 'BLOCKED_ASK_USER', reason: `Workflow is ${state.phase || 'UNKNOWN'}`, completedSteps, state };
 }
 
+const VALID_ARTIFACT_KINDS = new Set(['research-report', 'ui-ux-spec', 'seo-spec', 'task-contract']);
+
+function readCliTextFile(filePath, usage) {
+  if (!filePath) {
+    console.error(usage);
+    return null;
+  }
+  let stat;
+  try {
+    stat = fs.statSync(filePath);
+  } catch {
+    console.error(`File not found: ${filePath}`);
+    return null;
+  }
+  if (!stat.isFile()) {
+    console.error(`Not a file: ${filePath}`);
+    return null;
+  }
+  try {
+    return fs.readFileSync(filePath, 'utf8');
+  } catch (err) {
+    console.error(`Cannot read ${filePath}: ${err.message}`);
+    return null;
+  }
+}
+
 function main(argv) {
   const [cmd, target] = argv;
   if (!cmd || cmd === '-h' || cmd === '--help') {
@@ -3549,23 +3575,43 @@ function main(argv) {
     return res.ok ? 0 : 1;
   }
   if (cmd === 'hash') {
-    if (!target || !fs.existsSync(target)) {
-      console.error('Usage: node workflow-check.js hash <file>');
-      return 1;
-    }
-    console.log(`sha256:${sha256Short(fs.readFileSync(target, 'utf8'))}`);
+    const text = readCliTextFile(target, 'Usage: node workflow-check.js hash <file>');
+    if (text === null) return 1;
+    console.log(`sha256:${sha256Short(text)}`);
     return 0;
   }
   if (cmd === 'revision') {
-    console.log(computeContractRevision(fs.readFileSync(target, 'utf8')));
+    if (argv.length > 2) {
+      console.error('Usage: node workflow-check.js revision <task-contract.md>');
+      return 1;
+    }
+    const text = readCliTextFile(target, 'Usage: node workflow-check.js revision <task-contract.md>');
+    if (text === null) return 1;
+    console.log(computeContractRevision(text));
     return 0;
   }
   if (cmd === 'validate') {
+    const validateUsage = 'Usage: node workflow-check.js validate <research-report|ui-ux-spec|seo-spec|task-contract> <file.md> [--compact]';
+    const unknownFlag = argv.slice(1).find((a) => a.startsWith('-') && a !== '--compact');
+    if (unknownFlag) {
+      console.error(`Unknown option for validate: ${unknownFlag}\n${validateUsage}`);
+      return 1;
+    }
     const compact = argv.includes('--compact');
     const posArgs = argv.slice(1).filter((a) => a !== '--compact');
     const kind = posArgs[0];
     const file = posArgs[1];
-    const res = validateArtifact(kind, fs.readFileSync(file, 'utf8'));
+    if (!kind || !file || posArgs.length > 2) {
+      console.error(validateUsage);
+      return 1;
+    }
+    if (!VALID_ARTIFACT_KINDS.has(kind)) {
+      console.error(`Unknown artifact kind: ${kind}. Expected: ${[...VALID_ARTIFACT_KINDS].join(', ')}`);
+      return 1;
+    }
+    const artifactText = readCliTextFile(file, validateUsage);
+    if (artifactText === null) return 1;
+    const res = validateArtifact(kind, artifactText);
     if (compact) {
       const summary = res.ok
         ? { ok: true, notApplicable: Boolean(res.notApplicable), sha256: res.sha256 || null, acCount: (res.acIds || []).length, warnings: res.warnings || [] }
@@ -3693,14 +3739,22 @@ function main(argv) {
     return result.decision === 'BLOCKED' ? 1 : 0;
   }
   if (cmd === 'timing') {
-    const compact = argv.includes('--compact');
-    const posArgs = argv.slice(1).filter((a) => a !== '--compact');
-    const file = posArgs[0];
-    if (!file || !fs.existsSync(file)) {
-      console.error('Usage: node workflow-check.js timing <task-contract.md> [--compact]');
+    const timingUsage = 'Usage: node workflow-check.js timing <task-contract.md> [--compact]';
+    const unknownFlag = argv.slice(1).find((a) => a.startsWith('-') && a !== '--compact');
+    if (unknownFlag) {
+      console.error(`Unknown option for timing: ${unknownFlag}\n${timingUsage}`);
       return 1;
     }
-    const st = parseWorkflowState(fs.readFileSync(file, 'utf8'));
+    const compact = argv.includes('--compact');
+    const posArgs = argv.slice(1).filter((a) => a !== '--compact');
+    if (posArgs.length > 1) {
+      console.error(timingUsage);
+      return 1;
+    }
+    const file = posArgs[0];
+    const contractText = readCliTextFile(file, timingUsage);
+    if (contractText === null) return 1;
+    const st = parseWorkflowState(contractText);
     const result = computeTiming(st);
     if (compact) {
       console.log(JSON.stringify({

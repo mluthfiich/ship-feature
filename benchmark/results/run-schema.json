@@ -1,0 +1,144 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "$id": "ship-feature/benchmark-run.schema.json",
+  "title": "Ship-Feature benchmark per-run record",
+  "description": "Normalized record for one attempted benchmark run. One file per attempted run under benchmark/results/runs/. Required fields are present on every record even when the value is null or a status token such as NOT AVAILABLE or NOT RUN.",
+  "type": "object",
+  "additionalProperties": true,
+  "required": [
+    "schema_version",
+    "protocol_version",
+    "run_id",
+    "configuration",
+    "legacy_configuration",
+    "scenario",
+    "runtime",
+    "model",
+    "status",
+    "raw_status",
+    "attempted",
+    "duration_seconds",
+    "duration_scope",
+    "tokens",
+    "workflow_completed",
+    "phases_completed",
+    "phases_not_completed",
+    "tests",
+    "build",
+    "quality",
+    "rework",
+    "evidence",
+    "blocker",
+    "notes"
+  ],
+  "properties": {
+    "schema_version": { "const": 1 },
+    "protocol_version": { "const": "C0-C3-pilot-12x3-v1" },
+    "run_id": { "type": "string", "minLength": 1 },
+    "protocol_cell": {
+      "type": ["string", "null"],
+      "pattern": "^(C[0-3]|LEGACY-B-BASELINE)/(greenfield|brownfield|bugfix)$"
+    },
+    "configuration": {
+      "enum": ["C0", "C1", "C2", "C3", "LEGACY-B-BASELINE"]
+    },
+    "legacy_configuration": { "type": "string" },
+    "legacy_mode": { "enum": [null, "lean", "standard", "full"] },
+    "counts_toward_protocol_target": { "type": "boolean" },
+    "scenario": { "enum": ["greenfield", "brownfield", "bugfix"] },
+    "runtime": { "enum": ["Claude Code", "Antigravity CLI"] },
+    "runtime_version": { "type": ["string", "null"] },
+    "model": { "type": "string" },
+    "model_id": { "type": ["string", "null"] },
+    "status": {
+      "enum": [
+        "VERIFIED",
+        "PARTIALLY VERIFIED",
+        "INFERRED",
+        "NOT RUN",
+        "NOT AVAILABLE",
+        "BLOCKED",
+        "FAILED"
+      ]
+    },
+    "raw_status": { "type": "string" },
+    "attempted": { "type": "boolean" },
+    "duration_seconds": { "type": ["number", "null"] },
+    "duration_scope": { "type": "string" },
+    "timing": { "type": "object" },
+    "tokens": {
+      "type": "object",
+      "required": ["status", "runtime_schema", "total_tokens", "runtime_reported", "comparable_across_runtimes", "note"],
+      "properties": {
+        "status": { "enum": ["VERIFIED", "PARTIALLY VERIFIED", "NOT RUN", "NOT AVAILABLE", "BLOCKED", "FAILED", "INFERRED"] },
+        "runtime_schema": { "type": "string" },
+        "total_tokens": { "type": ["number", "null"] },
+        "runtime_reported": { "type": ["object", "null"] },
+        "comparable_across_runtimes": { "const": false },
+        "note": { "type": "string" }
+      }
+    },
+    "workflow_applicable": { "type": "boolean" },
+    "workflow_completed": { "type": ["boolean", "null"] },
+    "phases_completed": { "type": "array", "items": { "type": "string" } },
+    "phases_not_completed": { "type": "array", "items": { "type": "string" } },
+    "tests": {
+      "type": "object",
+      "required": ["status", "exit_code", "total", "passed", "failed", "skipped", "note"],
+      "properties": {
+        "status": { "enum": ["VERIFIED", "PARTIALLY VERIFIED", "NOT RUN", "NOT AVAILABLE", "BLOCKED", "FAILED", "INFERRED"] },
+        "exit_code": { "type": ["integer", "null"] },
+        "total": { "type": ["integer", "null"] },
+        "passed": { "type": ["integer", "null"] },
+        "failed": { "type": ["integer", "null"] },
+        "skipped": { "type": ["integer", "null"] },
+        "note": { "type": ["string", "null"] }
+      }
+    },
+    "build": {
+      "type": "object",
+      "required": ["status", "exit_code"],
+      "properties": {
+        "status": { "type": "string" },
+        "exit_code": { "type": ["integer", "null"] }
+      }
+    },
+    "quality": {
+      "type": "object",
+      "required": ["status", "scale", "weighted_score", "criteria", "artifact_only", "rescaled_to_0_5", "note"],
+      "properties": {
+        "status": { "enum": ["VERIFIED", "PARTIALLY VERIFIED", "NOT RUN", "NOT AVAILABLE", "BLOCKED", "FAILED", "INFERRED"] },
+        "scale": { "enum": ["legacy-0-10", "0-5"] },
+        "weighted_score": { "type": ["number", "null"] },
+        "criteria": { "type": ["object", "null"] },
+        "blind_impl_id": { "type": ["string", "null"] },
+        "evaluator_notes": { "type": "array", "items": { "type": "string" } },
+        "artifact_only": { "type": "boolean" },
+        "rescaled_to_0_5": { "const": false },
+        "note": { "type": "string" }
+      }
+    },
+    "rework": {
+      "type": "object",
+      "required": ["status", "value", "note"],
+      "properties": {
+        "status": { "enum": ["VERIFIED", "PARTIALLY VERIFIED", "NOT RUN", "NOT AVAILABLE", "BLOCKED", "FAILED", "INFERRED"] },
+        "value": { "type": ["number", "null"] },
+        "note": { "type": "string" }
+      }
+    },
+    "scope": { "type": "object" },
+    "blocker": { "type": ["string", "null"] },
+    "notes": { "type": "array", "items": { "type": "string" } },
+    "evidence": {
+      "type": "object",
+      "required": ["source_results_file", "source_json_pointer", "telemetry_files", "raw_record_run_id"],
+      "properties": {
+        "source_results_file": { "type": "string" },
+        "source_json_pointer": { "type": "string" },
+        "telemetry_files": { "type": "array", "items": { "type": "string" } },
+        "raw_record_run_id": { "type": "string" }
+      }
+    }
+  }
+}

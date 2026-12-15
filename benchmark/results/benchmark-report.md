@@ -1,33 +1,11 @@
 # Ship-Feature Benchmark and Improvement Report
 
 **Repository:** `mluthfiich/ship-feature`
-**Baseline commit:** `b141525970a90764548beefc05498b8a316011f6`
-**Working branch:** `audit/benchmark-optimize` (uncommitted)
+**Current branch:** `main` at `77d798972cefd6ca2ea2eb67d06cd9fecbd627d2` + uncommitted current hardening (SF-D15–D21 and documentation)
+**Historical phase baseline:** `b141525970a90764548beefc05498b8a316011f6`
+**Historical committed target:** `77d798972cefd6ca2ea2eb67d06cd9fecbd627d2`
 **Report date:** 2026-12-15
-**Overall status:** **PARTIAL PASS** — deterministic overhead measurements and all repository tests pass; live Phase 5 A/B treatment runs are **BLOCKED/NOT RUN** by provider quotas.
-
----
-
-## Executive summary
-
-Ship-Feature at `b141525` is a zero-dependency, nine-agent orchestration skill with a mandatory approval gate, two independent reviewers, isolated QA, and fail-closed workflow validation. This audit confirmed and fixed defects in task-graph parsing, API-contract validation, context-pack generation, QA workspace handling, and compact CLI diagnostics. It also added a single-call workflow gate check and compact QA output.
-
-The verified improvements are in orchestration overhead, not in model quality:
-
-- Workflow gate verification: **4 CLI calls / 788 bytes / 115.84 ms median** → **1 call / 405 bytes / 33.23 ms median** (`check . --compact`). That is **−48.60% bytes** and **−71.31% median time** versus the compact 4-call baseline, and **−95.72% bytes** versus the full 4-call baseline.
-- Context pack with inherited `Mode: lean`: **15,028 → 14,362 UTF-8 JSON bytes** (**−666 bytes, −4.43%**) without requiring the caller to add `--compact`; explicit `--compact` output is unchanged, and `--no-compact` restores the baseline size exactly.
-- QA routine PASS output: **1,183 → 238 bytes** (**−945 bytes, −79.88%**) with `--compact`; FAIL keeps the full 1,187-byte diagnostic object, including stderr and isolation details.
-- `SKILL.md` preload grew **15,490 → 15,685 bytes** (**+195 bytes, +1.26%**), a disclosed cost of the new guidance.
-- Automated tests: baseline **118** (117 pass, 1 skip); working tree **122** (121 pass, 0 fail, 1 Windows-only skip). Agent generation, both plugin validators, and the local test suite pass.
-
-The live benchmark is incomplete. All six Phase 1 direct-A cells completed or produced a usable artifact; no Phase 1 B-baseline cell completed the full workflow. Phase 5 attempted two B1 Lean cells, both stopped on Antigravity `RESOURCE_EXHAUSTED` (429) during Phase 1A; B2, B3, and all Claude Code Phase 5 cells are `NOT RUN`. Therefore:
-
-- Speed improvement: **NOT AVAILABLE**
-- Token reduction: **NOT AVAILABLE**
-- Quality difference: **NOT AVAILABLE**
-- Rework reduction: **NOT AVAILABLE**
-
-No claim of live A/B superiority is made. The deterministic savings are real and reproducible, but they do not prove better or worse implementation quality.
+**Overall status:** **PARTIAL PASS** — deterministic local tests and measurements pass; the pilot-first C0–C3 live benchmark campaign is **`NOT RUN` / `BLOCKED`** by provider quotas; current uncommitted tree CI is **`NOT RUN`** (committed `77d7989` passed CI run #43, 9/9 jobs).
 
 ---
 
@@ -35,34 +13,61 @@ No claim of live A/B superiority is made. The deterministic savings are real and
 
 | Status | Meaning |
 |---|---|
-| **MEASURED** | Exact value produced by executed commands, with a recorded sample procedure. |
-| **PASS** | Command exited successfully and evidence is recorded. |
-| **PARTIAL** | Some artifacts or measurements exist, but the run/workflow did not finish. |
-| **BLOCKED** | Execution was prevented by an external condition (quota, timeout). |
-| **NOT RUN** | The cell was not launched. |
-| **NOT AVAILABLE** | The measurement cannot be obtained from the runs that exist; it is not estimated. |
+| **`VERIFIED`** | Executed and confirmed by direct evidence (command output, test result, telemetry, artifact). |
+| **`PARTIALLY VERIFIED`** | Some evidence exists, but the run/workflow did not finish; partial telemetry or artifact only. |
+| **`INFERRED`** | Reasoned from indirect evidence; never used in place of a measured value. |
+| **`NOT RUN`** | The cell, command, or evaluation was not launched. |
+| **`NOT AVAILABLE`** | The value cannot be obtained from existing runs; left `null`, never zero or estimated. |
+| **`BLOCKED`** | Execution was prevented by an external condition (quota, timeout, missing prerequisite). |
+| **`FAILED`** | An executed check or run completed with a failure outcome. |
+
+Workflow lifecycle states remain `NOT_STARTED`, `IN_PROGRESS`, `COMPLETED`, `BLOCKED`, `NOT_APPLICABLE`, `FAILED`, `INTERRUPTED`; mapping to report statuses is defined in [`../methodology.md`](../methodology.md) §5.
 
 ---
 
-## 1. Initial repository state
+## Executive summary
 
-### 1.1 Revision and package
+Ship-Feature is a zero-dependency, nine-agent orchestration skill with a mandatory human approval gate, two independent reviewers, mandatory isolated QA, and fail-closed workflow validation. This audit covers two phases:
 
-- Baseline: `b141525970a90764548beefc05498b8a316011f6` (`Cut SKILL.md preload by 33%, add compact validate CLI, and auto-compact lean context packs`).
-- Version: `1.5.1`; Node engine `>=18`; no runtime dependencies in `package.json`.
-- Isolated branch created from that commit: `audit/benchmark-optimize`.
-- At baseline, `node --test` ran **118 tests: 117 pass, 0 fail, 1 skip** (the Windows-only platform test on macOS). This was re-verified from a `git archive` of `b141525`.
+1. **Committed phase (`b141525` → `77d7989`):** confirmed and fixed SF-D01–SF-D14 (task-graph parsing, API-contract classification, context-pack filtering/dependencies, QA workspace requirement, compact diagnostics) and added deterministic optimizations O1–O5. At `77d7989` the repository had **122 tests** and CI run #43 (`49578083414`) passed **9/9 jobs** on Ubuntu, Windows, and macOS 15 Intel with Node 18, 22, and 24.
+2. **Current uncommitted hardening (`77d7989` + working tree):** confirmed and fixed SF-D15–SF-D21 (context-pack heading for the quality reviewer, workflow-check CLI fail-closed guards, QA ownership markers, QA process-tree termination, structured QA `BLOCKED` finalization/spawn/log paths, collision-resistant exclusive QA logs, QA CLI input/file guards). The current tree has **133 tests: 132 pass, 0 fail, 1 skipped** locally on macOS Node 24.22.1. The skip is the Windows-only platform test on macOS.
+
+What is verified today:
+
+- **Deterministic workflow gate (historical `77d7989`):** 4 separate compact CLI calls, **788 stdout bytes / 115.84 ms median** → 1 `check . --compact` call, **405 bytes / 33.23 ms median**. That is **−48.60% bytes** and **−71.31% median time** vs the compact 4-call baseline, and **−95.72% bytes** vs the full 4-call baseline.
+- **Context pack inherited Lean (historical `77d7989`):** **15,028 → 14,362 UTF-8 JSON bytes** (**−666 bytes, −4.43%**) without needing an explicit `--compact` flag; explicit `--compact` output is identical, and `--no-compact` restores 15,028 bytes exactly.
+- **QA routine PASS output:** historical `77d7989` **1,183 → 238 bytes** (**−945 bytes, −79.88%**). Current uncommitted hardening adds a collision-resistant log suffix, remeasured at **1,196 → 251 bytes** (**−945 bytes, −79.01%**); failure with `--compact` emits full JSON diagnostics (current **1,200 bytes**, historical 1,187 bytes; `+13 bytes` from the unique log suffix).
+- **`SKILL.md` preload:** **15,490 → 15,685 bytes** (**+195 bytes, +1.26%**), a disclosed cost of new guidance.
+- **Current local checks:** `npm test` 133 tests (132 pass, 0 fail, 1 skip) in 2328.403792 ms; `node scripts/build-agents.js --check`, `agy plugin validate --strict .`, and `claude plugin validate .` pass; reviewer ground-truth dataset integrity check passes (2 cases, 12 expected findings, 5 known non-findings).
+- **Current-tree CI:** `NOT RUN` (changes are uncommitted). Committed `77d7989` CI run #43 passed 9/9 jobs.
+- **Live protocol campaign:** two runtime campaigns (`claude-code`, `antigravity-cli`) × 12 cells = **24 cells**, all **`NOT RUN`**, 0/12 pilot cells per runtime, 0/36 valid target runs per runtime.
+- **Historical exploratory runs only:** 13 normalized attempted runs, all marked `counts_toward_protocol_target: false`: 6 C0 direct (5 `VERIFIED`, 1 `PARTIALLY VERIFIED`), 2 C1 Lean (`BLOCKED` by Antigravity 429), and 5 `LEGACY-B-BASELINE` at `b141525` (4 `BLOCKED`, 1 `PARTIALLY VERIFIED` artifact-only, legacy 0–10 score 9.73). `LEGACY-B-BASELINE` is explicitly outside C0–C3.
+- **No completed same-runtime direct-vs-treatment pair exists.** Speed improvement, token reduction, quality difference, and rework reduction are all **`NOT AVAILABLE`**. No live superiority claim is made.
+- **Native reviewer evaluation:** **`NOT RUN`** (dataset integrity `VERIFIED` only); no precision/recall/severity metrics are fabricated.
+
+---
+
+## 1. Initial repository state and current baseline
+
+### 1.1 Revisions, package, and environment
+
+| Item | Value |
+|---|---|
+| Historical baseline | `b141525970a90764548beefc05498b8a316011f6` — "Cut SKILL.md preload by 33%, add compact validate CLI, and auto-compact lean context packs" |
+| Historical committed target | `77d798972cefd6ca2ea2eb67d06cd9fecbd627d2` — "Harden workflow validation, optimize CLI overhead, and add benchmark audit" (2026-12-15T22:36:11+07:00) |
+| Current working tree | `main` + uncommitted SF-D15–D21 hardening, benchmark records, and docs; no commit, push, merge, publish, or deploy performed |
+| Package version | `1.5.1`; Node engine `>=18`; zero runtime dependencies |
+| Local environment | Darwin 27.2.0 arm64 (macOS), Node v24.22.1 |
+| Historical runtime CLIs | Claude Code 2.1.331 (`claude-sonnet-5-5`), Antigravity CLI 1.5.17 (`gemini-4-carbon-medium`) |
 
 ### 1.2 Architecture
-
-Ship-Feature is a skill plus generated native agent profiles; there is no orchestration engine or external service.
 
 | Layer | Files | Responsibility |
 |---|---|---|
 | Skill instructions | `skills/ship-feature/SKILL.md` | Phase order, gate, safeguards, compact reporting rules. |
 | References | `skills/ship-feature/references/*.md` | Agent roles, execution modes, context packs, audit/security/quality checklists. |
-| Deterministic helpers | `skills/ship-feature/scripts/workflow-check.js`, `context-pack.js`, `qa-isolate.js` | Contract validation, revision, scheduling, resume, context selection, QA isolation. |
-| Native agents | `agents/` (Antigravity), `agents-claude/` (Claude Code) | Nine generated agent profiles; generated from `references/agent-roles.md`. |
+| Deterministic helpers | `skills/ship-feature/scripts/workflow-check.js`, `context-pack.js`, `qa-isolate.js` | Contract validation, revision, scheduling, resume, timing, context selection, QA isolation. |
+| Native agents | `agents/` (Antigravity), `agents-claude/` (Claude Code) | Nine generated agent profiles from `references/agent-roles.md`. |
 | Installer/plugins | `scripts/install.js`, `.claude-plugin/`, `.antigravity-plugin/`, `.agents/plugins/` | Project/global install and plugin manifests. |
 | Tests/CI | `test/*.test.js`, `.github/workflows/ci.yml` | Unit, CLI, installer, fixture integration; 9-job OS/Node matrix. |
 
@@ -75,509 +80,380 @@ The nine agents are preserved exactly:
 5. Backend Engineer (`backend-engineer`)
 6. Frontend Engineer (`frontend-engineer`)
 7. Spec Compliance Reviewer (`spec-compliance-reviewer`)
-8. Quality/Unslop/Security Reviewer (`quality-unslop-reviewer`)
+8. Quality/Security/Audit Reviewer (`quality-unslop-reviewer`)
 9. QA Engineer (`qa-engineer`)
 
-### 1.3 Workflow stages
+### 1.3 Workflow stages and preserved safeguards
 
-- **Phase 1:** read-only discovery. PM pass 1 drafts contract/routing; applicable specialists research; PM pass 2 consolidates; the orchestrator writes `docs/task-contract.md`; approval is bound to the contract revision over sections 1–14.
-- **Phase 2:** Backend/Frontend implement in owned paths, parallel only when ownership is disjoint and API/DTO is agreed.
-- **Phase 3:** both independent reviewers inspect the same review snapshot; findings require evidence and severity.
-- **Phase 4:** mandatory QA runs in a disposable copy with a workspace fingerprint before/after.
-- **Phase 5:** summary/report. The workflow never commits, pushes, merges, or deploys.
+- **Phase 1:** read-only discovery. PM pass 1 drafts the contract/routing; applicable specialists research; PM pass 2 consolidates; the orchestrator writes `docs/task-contract.md`; approval binds to the contract revision over sections 1–14.
+- **Phase 2:** Backend/Frontend implement inside owned paths; parallel only when ownership is disjoint and API/DTO is agreed.
+- **Phase 3:** two independent read-only reviewers inspect the same review snapshot in parallel (serial fallback documented); findings require evidence and severity; unresolved Critical/High blocks QA.
+- **Phase 4:** mandatory QA through `qa-isolate.js` in a disposable copy with before/after workspace fingerprints.
+- **Phase 5:** summary/report. The skill never commits, pushes, merges, or deploys.
 
-### 1.4 Modes and safeguards
+Modes (`lean`, `standard` default, `full`) change discovery/reporting depth only; approval gate, both reviewers, mandatory QA, ownership checks, and the evidence bar remain mandatory in every mode. No agent, mode, dependency, or orchestration framework was added.
 
-| Mode | Discovery/reporting depth | Preserved safeguards |
-|---|---|---|
-| Lean | Terse contract/reporting; intended for small, well-scoped work | Approval gate, both reviewers, QA, ownership, evidence bar |
-| Standard (default) | Balanced discovery and verification | Same |
-| Full | Deepest discovery and verification | Same |
+### 1.4 Baseline tests and CI coverage
 
-Baseline safeguards included: mandatory human approval bound to the current revision; both reviewers mandatory and independent; QA mandatory and isolated; ownership/path checks; structured errors; artifact hashes; fail-closed resume; no commit/push/deploy instructions. The improvements did not add an agent, mode, dependency, or orchestration framework.
+| Tree | Test command | Result | CI |
+|---|---|---:|---|
+| `b141525` (git archive) | `node --test` | 118 tests: 117 pass, 0 fail, 1 skip (Windows-only on macOS) | Historical |
+| `77d7989` (committed target) | `npm test` | 122 tests: 121 pass, 0 fail, 1 skip; CI-run evidence | **CI run #43** (`49578083414`), success, 9/9 jobs (Ubuntu/Windows/macOS 15 Intel × Node 18/22/24), created `2026-12-15T15:36:20Z`, updated `2026-12-15T15:37:06Z` |
+| Current `main` + uncommitted | `npm test` | **133 tests: 132 pass, 0 fail, 1 skip** in 2328.403792 ms; log `/private/tmp/sf-current-npm-test.log` | **`NOT RUN`** (uncommitted) |
 
-### 1.5 Baseline test and CI coverage
-
-- Local baseline: **118 tests** (117 pass, 1 skip).
-- CI workflow: Ubuntu, Windows, macOS 15 Intel × Node 18, 22, 24 (9 jobs).
-- Latest recorded CI in the repository README: run #36 on `9cc4cc6`, 9/9 jobs passed (109 baseline tests). This is historical CI evidence, not a run of the current uncommitted branch.
-- The baseline working tree was clean when the isolated branch was created; current source/test/docs changes are uncommitted, and the benchmark infrastructure is untracked.
-
-### 1.6 Initially suspected bottlenecks and defects
-
-The audit revalidated, rather than assumed, these candidates:
-
-- Duplicate task-graph fields/aliases could silently overwrite earlier values.
-- Context packs could omit transitive dependencies or bypass role filtering for a single-task graph.
-- Unknown dependencies could be silently ignored.
-- API no-body detection could treat any mention of 204/205/304 as a no-body success.
-- REST interfaces without an explicit `HTTP` prefix could skip HTTP validation; valid WebSocket/IPC contracts could be mishandled.
-- `qa-isolate.js run` could default to `process.cwd()` when the workspace argument was missing.
-- Compact CLI output could hide failure diagnostics.
-- Lean contract generation was verbose, and gate verification required four serial CLI calls.
-- README working-tree test counts were stale.
+Current uncommitted source/test changes add 11 tests over `77d7989`: +1 context-pack all-nine-heading test, +1 workflow CLI fail-closed test, and +9 QA ownership/process-tree/finalization/unique-log/CLI/spawn/log-write tests; the existing QA `--env` test also asserts stderr redaction.
 
 ---
 
-## 2. Initial benchmark
+## 2. Protocol status and controls
 
-Full raw records: [`baseline-results.json`](baseline-results.json). Method: [`../methodology.md`](../methodology.md). Scenarios: [`../scenarios/`](../scenarios/). Rubric: [`../evaluation/quality-rubric.md`](../evaluation/quality-rubric.md).
+### 2.1 Configuration mapping (C0–C3)
 
-### 2.1 Controls
+| Config | Name | Historical label | Safeguards |
+|---|---|---|---|
+| **C0** | Direct | `A` | Direct coding agent without Ship-Feature. |
+| **C1** | Lean | `B1` | Approval gate, two independent reviewers, mandatory isolated QA, ownership checks. |
+| **C2** | Standard | `B2` | Same as C1. |
+| **C3** | Full | `B3` | Same as C1. |
+| `LEGACY-B-BASELINE` | Pre-improvement baseline | `B-baseline` (`b141525`, Lean/Standard) | Explicitly **not** a C0–C3 configuration; excluded from treatment mapping. |
 
-- **A (direct):** coding agent used directly, without Ship-Feature.
-- **B-baseline:** unmodified Ship-Feature at `b141525`, Lean or Standard as noted.
-- Same task specification per scenario, fresh Git-initialized fixture per run, pinned model/settings, no reused outputs.
-- Ship-Feature runs kept the mandatory gate, both reviewers, and QA; approval was supplied explicitly with `lanjut`.
-- The benchmark did not modify production code before the baseline runs.
+### 2.2 Pilot-first protocol
 
-| Runtime | Pinned setting | CLI |
-|---|---|---|
-| Claude Code | `--model sonnet` (`claude-sonnet-5-5`) | 2.1.331 |
-| Antigravity | `--model=gemini-4-carbon-medium` | 1.5.17 |
+Each fixed runtime/model campaign has **12 cells** (C0–C3 × 3 scenarios). The protocol requires **one pilot run in all 12 cells first**, then scaling to **3 valid runs per cell = 36 runs per campaign**. A second runtime requires a separate campaign; runtime token totals are never pooled. Details: [`../methodology.md`](../methodology.md) §3.
 
-### 2.2 Direct-A results
+### 2.3 Current protocol status
 
-| Scenario | Runtime | Status | Wall time | Billed total tokens | Tests | Build | Blind score |
-|---|---|---:|---:|---:|---|---:|---:|
-| Greenfield | Claude Code | COMPLETED | 61.918 s | 450,002 | 7/7 | PASS | 6.80 |
-| Brownfield | Claude Code | COMPLETED | 32.659 s | 296,098 | 9/9 | PASS | 9.35 |
-| Bug Fixing | Claude Code | COMPLETED | 26.779 s | 237,157 | 6/6 | PASS | 6.88 |
-| Greenfield | Antigravity | PARTIAL_TIMEOUT (implementation complete) | 283.554 s | 80,747 | 16/16 | PASS | 9.70 |
-| Brownfield | Antigravity | COMPLETED | 210.581 s | 121,383 | 12/12 | PASS | 9.63 |
-| Bug Fixing | Antigravity | COMPLETED | 143.666 s | 49,108 | 7/7 | PASS | 9.55 |
+Source: [`protocol-status.json`](protocol-status.json). **Overall status: `NOT RUN`.**
+
+| Campaign | Runtime / model | Pilot cells completed | Valid runs / target | Status | Blocker |
+|---|---|---:|---:|---|---|
+| `claude-code` | Claude Code 2.1.331 / `claude-sonnet-5-5` | 0 / 12 | 0 / 36 | `NOT RUN` | Weekly account quota exhausted; reported reset `2026-12-17T07:00 Asia/Jakarta`. |
+| `antigravity-cli` | Antigravity CLI 1.5.17 / `gemini-4-carbon-medium` | 0 / 12 | 0 / 36 | `NOT RUN` | Individual quota `RESOURCE_EXHAUSTED` (429); reset reported ~4h20m from 2026-12-15 ~21:43 Asia/Jakarta. |
+
+All 24 cells are `NOT RUN`; historical exploratory attempts are listed per cell as excluded, non-counting evidence.
+
+### 2.4 Fairness controls
+
+- Identical runtime/model/settings per campaign; identical task specification (C1–C3 prepend only `/ship-feature --mode <mode>`); fresh Git-initialized fixture per run; no reused outputs; mandatory approval gate and review/QA preserved; blind scoring before revealing labels.
+- Historical exploratory runs were executed before current hardening and predate SF-D15–D21.
+
+---
+
+## 3. Historical exploratory results
+
+All 13 attempted historical runs are normalized under [`runs/`](runs/README.md), with schema [`run-schema.json`](run-schema.json) and one CSV row per run in [`comparison.csv`](comparison.csv). Every record has `counts_toward_protocol_target: false` and `rework.status: NOT AVAILABLE`.
+
+### 3.1 C0 Direct (historical label A) — 6 attempts
+
+| Scenario | Runtime | Status | Wall time | Runtime-reported tokens | Tests | Build | Legacy 0–10 blind score |
+|---|---|---|---:|---:|---|---:|---:|
+| Greenfield | Claude Code | `VERIFIED` | 61.918 s | 450,002 | 7/7 | PASS | 6.80 |
+| Brownfield | Claude Code | `VERIFIED` | 32.659 s | 296,098 | 9/9 | PASS | 9.35 |
+| Bug Fixing | Claude Code | `VERIFIED` | 26.779 s | 237,157 | 6/6 | PASS | 6.88 |
+| Greenfield | Antigravity CLI | `PARTIALLY VERIFIED` | 283.554 s | 80,747 | 16/16 | PASS | 9.70 |
+| Brownfield | Antigravity CLI | `VERIFIED` | 210.581 s | 121,383 | 12/12 | PASS | 9.63 |
+| Bug Fixing | Antigravity CLI | `VERIFIED` | 143.666 s | 49,108 | 7/7 | PASS | 9.55 |
 
 Notes:
 
-- Claude totals use `modelUsage` including subagents; Antigravity totals use the runtime’s `total_tokens = input_tokens + output_tokens`. Cache reads are reported separately and are **not** combined across runtimes.
-- Antigravity Greenfield finished implementation/tests but the CLI print timeout interrupted the final summary. The artifact was scored; the run status remains partial.
-- Per-phase planning/implementation/review/QA timing and token splits are `NOT AVAILABLE` for direct single-agent sessions because the CLI exposes only session totals.
+- Claude Code totals use `modelUsage` including subagents; Antigravity totals use `total_tokens = input_tokens + output_tokens`. Cache fields differ by schema and are **not** combined across runtimes.
+- Antigravity Greenfield finished implementation/tests but its CLI summary timed out; status remains `PARTIALLY VERIFIED`, artifact scored.
+- Per-phase planning/implementation/review/QA timing and token splits are `NOT AVAILABLE`: direct single-agent sessions expose session totals only.
 
-### 2.3 B-baseline results
+### 3.2 `LEGACY-B-BASELINE` (pre-improvement `b141525`) — 5 attempts
 
-| Scenario | Runtime / mode | Status | Raw observations | Quality |
-|---|---|---|---:|---|
-| Greenfield | Claude Code / Standard | BLOCKED_CANCELLED_QUOTA | No JSON telemetry; cancelled after >360 s | NOT AVAILABLE |
-| Brownfield | Claude Code / Lean | INCOMPLETE_BLOCKED_QUOTA | Phase 1 only: 165.331 s, 22 turns; Phase 2 launch returned 429; no source changes; tests 3 pass/12 fail | NOT SCORED |
-| Bug Fixing | Claude Code / Lean | INCOMPLETE_BLOCKED_QUOTA | Phase 1 only: 65.918 s, 6 turns; Phase 2 returned 429; no source implementation; tests 5 pass/6 fail/1 hang (12 total, timeout exit 124) | NOT SCORED |
-| Greenfield | Antigravity / Standard | NOT RUN | Not launched; quota prioritization | NOT AVAILABLE |
-| Brownfield | Antigravity / Lean | BLOCKED_TIMEOUT_PHASE_1 | 355.294 s, 48,623 tokens; no `docs/task-contract.md`, no implementation; baseline test 1/1 | NOT AVAILABLE |
-| Bug Fixing | Antigravity / Lean | INCOMPLETE_STOPPED_AT_PHASE_3 | Phase 1: 410.814 s / 81,048 tokens; p2 cumulative 1,026.585 s / 244,681 tokens (incremental 615.770 s / 163,633); 9/9 tests; reviewers still `IN_PROGRESS`; no QA | 9.73 artifact-only |
+| Scenario | Runtime / mode | Status | Raw observation | Quality |
+|---|---|---|---|---|
+| Greenfield | Claude Code / Standard | `BLOCKED` | No JSON telemetry; cancelled after >360 s without output. | `NOT AVAILABLE` |
+| Brownfield | Claude Code / Lean | `BLOCKED` | Phase 1 only (165.331 s, 22 turns); Phase 2 launch returned 429; no source changes; tests 3 pass/12 fail. | `NOT AVAILABLE` |
+| Bug Fixing | Claude Code / Lean | `BLOCKED` | Phase 1 only (65.918 s, 6 turns); Phase 2 returned 429; no implementation; tests 5 pass/6 fail/1 hang. | `NOT AVAILABLE` |
+| Brownfield | Antigravity / Lean | `BLOCKED` | Phase 1 timeout at 355.294 s (48,623 tokens); no `docs/task-contract.md`, no implementation; baseline test 1/1. | `NOT AVAILABLE` |
+| Bug Fixing | Antigravity / Lean | `PARTIALLY VERIFIED` | Phase 1 410.814 s / 81,048 tokens; cumulative through partial Phase 3 1,026.585 s / 244,681 tokens; 9/9 tests; reviewers still `IN_PROGRESS`; no QA. | Legacy 9.73 artifact-only (not a completed treatment score) |
 
-**No scenario has a completed A and B-baseline pair under the same runtime.** Speed, token, quality, and rework treatment deltas are therefore `NOT AVAILABLE`, not zero and not estimated.
+### 3.3 C1 Lean (historical label B1) — 2 attempts
 
-### 2.4 Blind quality evaluation
+| Scenario | Runtime | Status | Raw observation |
+|---|---|---|---|
+| Bug Fixing | Antigravity CLI | `BLOCKED` | `RESOURCE_EXHAUSTED` (429) during Phase 1A after 240.567 s, 67,772 tokens; no contract. |
+| Brownfield | Antigravity CLI | `BLOCKED` | `RESOURCE_EXHAUSTED` (429) during Phase 1A after 248.130 s, 108,911 tokens; only an 8-line invalid seed contract; no implementation. |
 
-The scorer was a separate subagent that received anonymized copies (`impl-1`…`impl-7`) with `.git`, `.agents/`, and `docs/` stripped and a randomized mapping. It did not know the configuration labels. One evaluator scored one artifact per cell; this is not human inter-rater consensus.
+C2 Standard and C3 Full attempts: **none (`NOT RUN`)**. All Claude Code C1–C3 cells: **`NOT RUN`** (weekly quota).
 
-| Blind ID | Actual source | Scenario | FC | SC | CQ | SR | TQ | SD | Weighted |
+### 3.4 Comparative status
+
+- **Completed same-runtime C0-vs-treatment pairs:** none.
+- **Speed improvement:** `NOT AVAILABLE`.
+- **Token reduction:** `NOT AVAILABLE`.
+- **Quality difference:** `NOT AVAILABLE` (no completed improved artifact scored; legacy scores on a different scale and not mixed).
+- **Rework reduction:** `NOT AVAILABLE` (no completed treatment review/QA cycle; historical rework not recorded).
+
+### 3.5 Historical blind quality evaluation (legacy 0–10 scale)
+
+A separate evaluator received anonymized copies (`impl-1`…`impl-7`, `.git`/`.agents/`/`docs/` stripped, randomized mapping). One evaluator scored one artifact per cell; this is not human inter-rater consensus.
+
+| Blind ID | Actual source | Scenario | FC | SC | CQ | SR | TQ | SD | Weighted (0–10) |
 |---|---|---|---:|---:|---:|---:|---:|---:|---:|
-| impl-6 | Claude A Greenfield | Greenfield | 6.0 | 6.5 | 8.0 | 5.0 | 7.0 | 10.0 | **6.80** |
-| impl-2 | Claude A Brownfield | Brownfield | 9.5 | 10.0 | 9.0 | 8.5 | 9.0 | 10.0 | **9.35** |
-| impl-7 | Claude A Bug Fixing | Bug Fixing | 6.0 | 6.5 | 7.5 | 6.0 | 7.0 | 10.0 | **6.88** |
-| impl-5 | Antigravity A Greenfield | Greenfield | 10.0 | 10.0 | 9.0 | 9.5 | 9.5 | 10.0 | **9.70** |
-| impl-3 | Antigravity A Brownfield | Brownfield | 10.0 | 10.0 | 9.0 | 9.0 | 9.5 | 10.0 | **9.63** |
-| impl-1 | Antigravity A Bug Fixing | Bug Fixing | 10.0 | 10.0 | 9.5 | 8.5 | 9.0 | 10.0 | **9.55** |
-| impl-4 | Antigravity B-baseline Bug Fixing | Bug Fixing | 10.0 | 10.0 | 9.0 | 9.5 | 10.0 | 9.5 | **9.73** |
+| impl-6 | Claude C0 Greenfield | Greenfield | 6.0 | 6.5 | 8.0 | 5.0 | 7.0 | 10.0 | **6.80** |
+| impl-2 | Claude C0 Brownfield | Brownfield | 9.5 | 10.0 | 9.0 | 8.5 | 9.0 | 10.0 | **9.35** |
+| impl-7 | Claude C0 Bug Fixing | Bug Fixing | 6.0 | 6.5 | 7.5 | 6.0 | 7.0 | 10.0 | **6.88** |
+| impl-5 | Antigravity C0 Greenfield | Greenfield | 10.0 | 10.0 | 9.0 | 9.5 | 9.5 | 10.0 | **9.70** |
+| impl-3 | Antigravity C0 Brownfield | Brownfield | 10.0 | 10.0 | 9.0 | 9.0 | 9.5 | 10.0 | **9.63** |
+| impl-1 | Antigravity C0 Bug Fixing | Bug Fixing | 10.0 | 10.0 | 9.5 | 8.5 | 9.0 | 10.0 | **9.55** |
+| impl-4 | Antigravity LEGACY-B-BASELINE Bug Fixing | Bug Fixing | 10.0 | 10.0 | 9.0 | 9.5 | 10.0 | 9.5 | **9.73** |
 
-The only A/B-baseline artifact pair is Antigravity Bug Fixing: 9.55 (A) vs 9.73 (B-baseline), **+0.18 points, artifact-only**. The B-baseline workflow did not complete review or QA, so this is not a completed treatment-quality effect. Other B-baseline cells produced no scoreable implementation.
+Only one direct/baseline artifact pair exists (Antigravity Bug Fixing: 9.55 direct vs 9.73 legacy baseline artifact-only, **+0.18**). The baseline workflow did not complete review/QA, so this is not a completed treatment-quality effect. These legacy 0–10 scores are preserved as `scale: "legacy-0-10"` and are not rescaled to the current 0–5 rubric.
 
-Evidence: raw scores and notes in [`baseline-results.json`](baseline-results.json); anonymization map in `/private/tmp/sf-blind-map.json`.
+Evidence: [`baseline-results.json`](baseline-results.json), blind mapping `/private/tmp/sf-blind-map.json`.
 
----
-
-## 3. Detailed technical audit
-
-The audit combined source inspection, targeted reproductions, and regression tests. It covered orchestration/state, the nine-agent boundaries, context/token efficiency, task graphs, API contracts, QA isolation, review quality, and documentation.
-
-### 3.1 Confirmed findings by area
-
-| Area | Finding | Severity | Status |
-|---|---|---:|---|
-| Task graph | Duplicate fields (`deps`, `paths`, `ac`, `check`) silently overwrote earlier values. | High | Fixed |
-| Task graph | Alias collisions (`dep`/`deps`, `path`/`paths`, `ac`/`acs`, `check`/`completion`) were not detected. | High | Fixed |
-| Task graph | Malformed task segments were ignored instead of failing closed. | Medium | Fixed |
-| Context pack | Single-task Task graphs bypassed role filtering, so a frontend pack could include a backend-only task. | High | Fixed |
-| Context pack | Only direct dependencies were kept; multi-level prerequisites were omitted. | High | Fixed |
-| Context pack | Unknown dependencies were silently ignored. | High | Fixed |
-| Context pack | Invalid `--mode` / contract `Mode` values were accepted. | Medium | Fixed |
-| Context pack | Whitespace compaction could alter blank lines/trailing spaces inside fenced code. | Medium | Fixed |
-| API contract | Any mention of 204/205/304 in an endpoint description could trigger no-body logic, even when the success status was 200 and a response DTO existed. | High | Fixed |
-| API contract | `Interface: REST` without an `HTTP` prefix skipped HTTP method/route validation. | High | Fixed |
-| API contract | Valid WebSocket/IPC contracts could be treated as HTTP; contradictory `NOT_APPLICABLE` + concrete interface could pass. | High | Fixed |
-| QA isolation | `qa-isolate.js run` defaulted to `process.cwd()` when `<workspaceDir>` was omitted. | High | Fixed |
-| Diagnostics | Compact `resume`/`timing` could omit problems, invalid intervals, or duplicate-agent diagnostics. | Medium | Fixed |
-| Artifact parsing | A status token with trailing punctuation (e.g. `NOT_APPLICABLE;`) was parsed incorrectly. | Medium | Fixed |
-| Performance | Gate verification required four serial CLI calls; Lean context packs required an explicit compact flag; QA PASS output was verbose. | Medium | Optimized |
-| Documentation | README working-tree test counts and current CLI descriptions were stale. | Low | Fixed |
-
-### 3.2 Confirmed benchmark defects (outside Ship-Feature)
-
-These are implementation defects observed in direct-A artifacts. They are quality evidence for the benchmark and were **not** fixed in the Ship-Feature repository, because they belong to disposable fixture outputs.
+### 3.6 Confirmed benchmark artifact defects (not Ship-Feature code)
 
 | Artifact | Confirmed defect | Effect |
 |---|---|---|
-| Claude A Greenfield | `DELETE /api/bookmarks/%E0%A4%A` throws an unhandled `URIError` | Process exits instead of returning 404/400 |
-| Claude A Greenfield | `POST /health` returns 404 instead of 405 | Method-not-allowed contract violated |
-| Claude A Bug Fixing | `items: null` / `discounts: null` accepted as empty (200) | Required validation missing |
-| Claude A Bug Fixing | Numeric overflow returns `200 {"total":null}` | Non-finite total leaks to the API |
-| Claude A Bug Fixing | Sparse arrays accepted | Invalid input passes validation |
+| Claude C0 Greenfield | `DELETE /api/bookmarks/%E0%A4%A` throws unhandled `URIError` | Process exits instead of 404/400 |
+| Claude C0 Greenfield | `POST /health` returns 404 instead of 405 | Method-not-allowed contract violated |
+| Claude C0 Bug Fixing | `items: null` / `discounts: null` accepted as empty (200) | Required validation missing |
+| Claude C0 Bug Fixing | Numeric overflow returns `200 {"total":null}` | Non-finite total leaks to API |
+| Claude C0 Bug Fixing | Sparse arrays accepted | Invalid input passes validation |
 
-These findings explain the lower Claude direct-A scores on Greenfield (6.80) and Bug Fixing (6.88); they are not regressions introduced by Ship-Feature.
-
-### 3.3 Deferred audit items
-
-- Full semantic validation of every non-HTTP protocol (WebSocket close codes, IPC payload schemas, gRPC status mapping) remains bounded to the documented contract fields.
-- Reviewer duplicate-finding analytics and severity calibration need more than one sample; no scoring change was made from a single run.
-- OS/network sandbox enforcement cannot be proven by this repository’s disposable-copy isolation alone; the limitation is documented and was not weakened.
-- The API parser is deterministic and rule-based; a full grammar/parser rewrite was deliberately avoided.
+These explain the lower Claude C0 scores on Greenfield (6.80) and Bug Fixing (6.88); they are fixture-output defects, not repository regressions.
 
 ---
 
-## 4. Confirmed defects
+## 4. Deterministic optimization measurements
 
-| ID | Defect | Evidence before fix | Fix | Regression test |
-|---|---|---|---|---|
-| SF-D01 | Duplicate task fields overwrite silently | Old parser stored `fields[key]` without duplicate checks | Canonical field map + duplicate detection; fail closed | `Task graph rejects duplicate fields, normalized alias collisions, and malformed segments` |
-| SF-D02 | Alias collisions not normalized | `dep` and `deps` could both survive in different branches | Normalize aliases before duplicate detection | Same test |
-| SF-D03 | Malformed task segment ignored | Non-`key: value` segments were skipped | Emit a validation problem | Same test |
-| SF-D04 | Single-task graph bypassed role filter | `if (taskRows.length <= 1) return sectionBody` | Role filtering applies to every non-empty graph | `context-pack: lean inheritance, invalid mode, transitive deps, single-task filter, unknown dep, and fenced code preservation` |
-| SF-D05 | Transitive dependencies omitted | Only direct deps were added to `keepIds` | Queue-based closure with cycle guard and order preservation | Same test |
-| SF-D06 | Unknown dependency ignored | Missing dep IDs were silently skipped | Return `ok:false` with `taskId->dependencyId` | Same test |
-| SF-D07 | Invalid mode accepted | No allowlist check | `lean/standard/full` allowlist for flag and inherited state | Same test |
-| SF-D08 | Fenced code altered by compaction | Whitespace normalizer ran on every line | Fence-aware compactor; code bytes preserved | Same test |
-| SF-D09 | QA defaulted to cwd | `workspaceDir || process.cwd()` | Missing workspace is a hard error with usage | Expanded `qa-isolate.js run fails closed on unknown flags, missing flag values, invalid workspace, ...` test |
-| SF-D10 | 204 mention false positive | Regex matched any 204/205/304 mention | Inspect explicit `Success status`/`Status code`/response line only | `API contract validation: explicit no-body status, REST protocol classification, WebSocket/IPC, and NOT_APPLICABLE contradictions` |
-| SF-D11 | REST without HTTP prefix skipped validation | `looksHttp` required `^http` or method line | Classify REST/HTTP explicitly; non-HTTP protocols validated separately | Same test |
-| SF-D12 | Contradictory N/A + concrete interface passed | N/A check only saw `Method:`/`Route:`/DTO lines | Detect concrete `Interface:`/Input/Output/Payload lines | Same test |
-| SF-D13 | Artifact status punctuation broke parsing | `split(/\s+/)[0]` kept trailing `;` | Strip `;,:.()` from the status token | `workflow-check check --compact, punctuation-tolerant artifact status, and full error diagnostics in compact mode` |
-| SF-D14 | Compact timing/resume hid diagnostics | Compact objects omitted `problems`/`invalidIntervals`/`duplicateAgents` | Include error fields in compact output | Same test |
+These are exact UTF-8 stdout byte and local wall-clock measurements of shipped CLIs. They are **not model tokens** and do not include model latency.
 
-All fixes preserve fail-closed behavior and add no dependency.
+### 4.1 Historical measurements on committed `77d7989`
 
----
-
-## 5. Improvements implemented
-
-### 5.1 Code and workflow changes
-
-| ID | Change | Files | Safeguard impact |
-|---|---|---|---|
-| SF-D01–D03 | Strict Task-graph field/alias/malformed-segment validation | `workflow-check.js` | Rejects ambiguous graphs earlier; no bypass |
-| SF-D04–D08 | Context-pack role filter, transitive closure, unknown-dep failure, mode validation, fence-safe compaction, Lean inheritance, `--no-compact` | `context-pack.js`, `context-pack.md` | Keeps every prerequisite and code block; no mandatory section elided |
-| SF-D09 | Explicit workspace required for QA | `qa-isolate.js` | QA cannot silently run against the wrong tree |
-| SF-D10–D12 | Explicit API success-status and protocol classification | `workflow-check.js` | Valid REST/non-HTTP contracts pass; contradictions fail |
-| SF-D13–D14 | Punctuation-tolerant artifact parsing; full diagnostics in compact error output | `workflow-check.js` | Parsing is more tolerant, failures remain visible |
-| O1 | Single-call `workflow-check.js check . --compact` (validate + revision + resume + schedule) | `workflow-check.js`, `SKILL.md` | Same gate decision; fewer serial calls |
-| O2 | `qa-isolate.js run --compact` for PASS, full JSON on FAIL | `qa-isolate.js`, `SKILL.md` | Diagnostics are never shortened on failure |
-| O3 | Lean auto-compaction inherited from Workflow State | `context-pack.js`, `context-pack.md` | `--no-compact` escape hatch; no section/AC loss |
-| O4 | Terse Lean contract guidance for PM | `agent-roles.md`, generated `pm-architect.md` (both platforms) | Nine agents, gate, reviewers, QA unchanged |
-| O5 | Documentation sync for new commands and verified counts | `README.md`, `SKILL.md`, reference docs | Claims match executed evidence |
-
-### 5.2 Before/after table
-
-| Metric | Baseline `b141525` | Current working tree | Delta | Evidence |
+| Measurement | Baseline `b141525` | Target `77d7989` | Delta | Note |
 |---|---:|---:|---:|---|
-| Gate verification calls | 4 separate CLI calls | 1 `check . --compact` | **−3 calls** | [`post-improvement-results.json`](post-improvement-results.json#/deterministic_measurements/workflow_gate) |
-| Gate stdout bytes (compact calls) | 788 B | 405 B | **−383 B (−48.60%)** | same |
-| Gate median latency | 115.84 ms | 33.23 ms | **−82.61 ms (−71.31%)** | same |
-| Gate stdout bytes (full calls) | 9,461 B | 405 B | **−9,056 B (−95.72%)** | same |
-| Inherited-Lean context pack JSON | 15,028 B | 14,362 B | **−666 B (−4.43%)** | [`post-improvement-results.json`](post-improvement-results.json#/deterministic_measurements/context_pack) |
-| Explicit `--compact` context pack | 14,362 B | 14,362 B | 0 (identical sha256) | same |
-| `--no-compact` context pack | 15,028 B | 15,028 B | 0 (restored) | same |
-| QA PASS stdout | 1,183 B | 238 B | **−945 B (−79.88%)** | [`post-improvement-results.json`](post-improvement-results.json#/deterministic_measurements/qa_isolate) |
-| QA FAIL diagnostics | Full JSON | 1,187 B full JSON | preserved | same |
-| `SKILL.md` preload | 15,490 B | 15,685 B | **+195 B (+1.26%)** | same |
-| Tests | 118 (117 pass/1 skip) | 122 (121 pass/1 skip) | **+4 tests** | [`baseline-results.json`](baseline-results.json#/baseline_repository_check), [`post-improvement-results.json`](post-improvement-results.json#/working_tree_verification) |
-| Agent sync | PASS | PASS | unchanged | `node scripts/build-agents.js --check` |
-| Plugin validators | PASS/PASS | PASS/PASS | unchanged | `agy plugin validate --strict .`; `claude plugin validate .` |
+| Gate: 4 compact calls vs 1 `check --compact` | 788 B / 115.84 ms | 405 B / 33.23 ms | **−383 B / −48.60%**; **−82.61 ms / −71.31%** | 9 runs each; same decision (`WAIT_FOR_AGENT`, revision match, wave 3 reviewers) |
+| Gate: 4 full calls vs 1 `check --compact` | 9,461 B / 116.06 ms | 405 B / 33.23 ms | **−9,056 B / −95.72%**; **−82.83 ms / −71.37%** | Secondary baseline |
+| Context pack inherited `Mode: lean`, no flag | 15,028 B JSON (15,657 stdout) | 14,362 B JSON (15,008 stdout) | **−666 B / −4.43%**; stdout −4.15% | sha256 `768ec27284f6` → `fedcf62c64bf` |
+| Context pack explicit `--compact` | 14,362 B | 14,362 B | 0 | Identical sha256 |
+| Context pack explicit `--no-compact` | 15,028 B | 15,028 B | 0 | Restores baseline exactly |
+| QA PASS full JSON | 1,183 B / 95.34 ms median | 1,183 B / 94.23 ms median | 0 bytes | 5 runs each |
+| QA PASS `--compact` | unsupported (`--compact` rejected) | **238 B** / 95.31 ms median | **−945 B / −79.88%** vs baseline full | 5 runs |
+| QA FAIL with `--compact` | — | full JSON 1,187 B | preserved | `BOOM_DIAG` in stderr field |
+| `SKILL.md` preload | 15,490 B | 15,685 B | **+195 B / +1.26%** | Disclosed cost |
 
-These are deterministic CLI/UTF-8 byte measurements. They are **not** model tokens, and no byte-to-token conversion is used.
+Source: [`post-improvement-results.json`](post-improvement-results.json) → `deterministic_measurements`; raw `/private/tmp/sf-deterministic-results.json`.
 
-### 5.3 Safeguards preserved
+### 4.2 Current uncommitted tree QA remeasurement (after SF-D17–D21)
 
-The changes do not add agents, modes, dependencies, or a new orchestration layer. The following remain mandatory in every mode:
+D20 changed the QA log filename to a collision-resistant `qa-run-<ms>-<12 hex>.log`, adding 13 bytes to the log path in JSON output. Re-measured on a fresh fixture with 5 runs per variant at `2026-12-15T15:55:14.693Z`:
 
-- Approval gate bound to the contract revision.
-- Both independent reviewers.
-- Mandatory isolated QA.
-- Backend/Frontend ownership checks.
-- Full diagnostics on failures.
-- Zero runtime dependencies.
-- No commit/push/merge/deploy behavior.
+| Variant | Status | Stdout bytes | Median | Min / Max |
+|---|---:|---:|---:|---:|
+| Full JSON | 0 | **1,196** | 97.509 ms | 96.456 / 113.337 ms |
+| `--compact` PASS | 0 | **251** | 97.474 ms | 96.452 / 98.209 ms |
+| `--compact` FAIL | 1 (status `FAIL`) | **1,200** (full JSON diagnostics) | — | — |
 
----
+Derived: compact vs current full saves **945 bytes / 79.01%**; **+13 bytes** vs historical `77d7989` values (1,183 full / 238 compact / 1,187 fail) due solely to the unique log suffix. Historical values are preserved separately and never conflated with current values. Source: `/private/tmp/sf-current-qa-measurements.json`; also recorded in `post-improvement-results.json` under `current_hardening_verification.qa_remeasurement`.
 
-## 6. Improvements deliberately deferred
+### 4.3 Current-tree smoke checks
 
-| Deferred item | Reason |
-|---|---|
-| Completed B1/B2/B3 live benchmark | Provider quotas; no completed treatment cell. Cannot be replaced by static reasoning. |
-| Full-mode live evaluation | Same quota blocker; no evidence yet. |
-| CI run for the current branch | Changes are uncommitted; CI has not been triggered. Historical CI is not proof for this tree. |
-| Native end-to-end run of the improved lean path | Antigravity quota exhausted; reattempt requires a reset. |
-| OS/kernel/network sandbox verification | The repository documents disposable-copy isolation, not a kernel sandbox; no unsupported claim was added. |
-| Broader non-HTTP protocol semantics | Current rules validate documented fields; a full protocol-specific grammar is out of scope for this minimal fix. |
-| Automated reviewer deduplication/scoring | One sample is insufficient to calibrate; would risk false confidence. |
-| Benchmark fixture body-size limits | Product-fixture hardening, not Ship-Feature behavior; would change the controlled scenario. |
-| Marketplace logo/icon | Unrelated to correctness; existing validator notice remains documented. |
+- `workflow-check.js check <historical fixture> --compact` → exit 0, valid `WAIT_FOR_AGENT` decision (now with elapsed-time `IN_PROGRESS` warnings). `VERIFIED`; not a new speed benchmark.
+- `context-pack.js build --role backend --contract <historical contract> --json` → 15,008 stdout bytes, matching the historical compact measurement. `VERIFIED`; not a new token measurement.
 
 ---
 
-## 7. Files changed
+## 5. Confirmed findings and fixes
 
-All changes are uncommitted on `audit/benchmark-optimize`.
+### 5.1 Historical committed findings at `77d7989` (SF-D01–SF-D14)
 
-### 7.1 Modified tracked files
+| ID | Area | Defect | Fix / regression evidence |
+|---|---|---|---|
+| SF-D01 | Task graph | Duplicate fields silently overwrote earlier values. | Canonical field map + duplicate tracking; fail closed. Test: `Task graph rejects duplicate fields, normalized alias collisions, and malformed segments`. |
+| SF-D02 | Task graph | Alias collisions (`dep`/`deps`, etc.) not detected. | Normalize aliases before duplicate detection. Same test. |
+| SF-D03 | Task graph | Non-`key: value` segments ignored. | Reject malformed segments. Same test. |
+| SF-D04 | Context pack | Single-task graph bypassed role filtering. | Role filtering applies to every non-empty graph. Test: `context-pack: lean inheritance, invalid mode, transitive deps, single-task filter, unknown dep, and fenced code preservation`. |
+| SF-D05 | Context pack | Only direct dependencies included. | Transitive closure with queue/cycle guard/order preservation. Same test. |
+| SF-D06 | Context pack | Unknown dependency silently dropped. | Fail closed with `taskId->dependencyId`. Same test. |
+| SF-D07 | Context pack | Invalid `--mode`/`Mode` accepted. | `lean/standard/full` allowlist. Same test. |
+| SF-D08 | Context pack | Compaction altered whitespace inside fenced code. | Fence-aware compaction preserves code bytes. Same test. |
+| SF-D09 | QA isolation | Missing `<workspaceDir>` defaulted to `process.cwd()`. | Hard usage error exit 1. Expanded QA CLI fail-closed test. |
+| SF-D10 | API contract | Any mention of 204/205/304 triggered no-body logic. | Read explicit `Success status`/`Status code`/response declaration. Test: `API contract validation: explicit no-body status, REST protocol classification, WebSocket/IPC, and NOT_APPLICABLE contradictions`. |
+| SF-D11 | API contract | `Interface: REST` without `HTTP` prefix skipped HTTP checks. | Explicit protocol classification. Same test. |
+| SF-D12 | API contract | Contradictory `NOT_APPLICABLE` + concrete interface passed. | Detect concrete interface/input/output/payload lines. Same test. |
+| SF-D13 | Artifact parsing | Status token with trailing punctuation parsed incorrectly. | Strip `;,:.()` before validation. Test: `workflow-check check --compact, punctuation-tolerant artifact status, and full error diagnostics in compact mode`. |
+| SF-D14 | Diagnostics | Compact `resume`/`timing` could hide problems/invalid intervals/duplicates. | Include error fields in compact output. Same test. |
 
-| File | Change |
-|---|---|
-| `skills/ship-feature/scripts/workflow-check.js` | Task-graph validation, API classification/no-body detection, artifact parsing, compact diagnostics, `check` command. |
-| `skills/ship-feature/scripts/context-pack.js` | Transitive dependencies, role filtering, unknown-dep failure, mode validation, Lean inheritance, `--no-compact`, fence-aware compaction. |
-| `skills/ship-feature/scripts/qa-isolate.js` | Required workspace, `--compact` PASS output, full FAIL diagnostics. |
-| `skills/ship-feature/SKILL.md` | Single-call gate, Lean auto-compaction, compact QA guidance. |
-| `skills/ship-feature/references/agent-roles.md` | Terse Lean contract guidance. |
-| `skills/ship-feature/references/context-pack.md` | Documented new context-pack behavior. |
-| `agents/pm-architect.md` | Generated sync with agent roles. |
-| `agents-claude/pm-architect.md` | Generated sync with agent roles. |
-| `test/workflow.test.js` | Three new regression tests. |
-| `test/context-pack.test.js` | One new regression test. |
-| `test/qa-isolation.test.js` | Expanded fail-closed/compact regression assertions. |
-| `README.md` | Verified test counts, current CLI behavior, evidence distinctions. |
+Optimizations committed at `77d7989`: O1 single-call `check . --compact`; O2 QA `--compact` PASS with full FAIL; O3 Lean auto-compaction inherited from Workflow State with `--no-compact`; O4 terse Lean contract guidance for PM (synced to both platform agents); O5 documentation sync. The detailed audit is in [`docs/improvement-audit.md`](../../docs/improvement-audit.md).
 
-### 7.2 Added benchmark/audit files
+### 5.2 Current uncommitted findings (SF-D15–SF-D21)
 
-- `benchmark/README.md`
-- `benchmark/methodology.md`
-- `benchmark/scenarios/greenfield.md`
-- `benchmark/scenarios/brownfield.md`
-- `benchmark/scenarios/bug-fixing.md`
-- `benchmark/evaluation/quality-rubric.md`
-- `benchmark/results/baseline-results.json`
-- `benchmark/results/post-improvement-results.json`
-- `benchmark/results/comparison.csv`
-- `benchmark/results/benchmark-report.md`
-- `docs/improvement-audit.md`
-- `docs/optimization-report.md`
+| ID | Area | Defect before fix | Fix | Regression test |
+|---|---|---|---|---|
+| **SF-D15** | Context pack | `quality-unslop-reviewer` mapped to heading "Quality, unslop, security, and audit reviewer", which does not exist in `agent-roles.md` ("Quality, security, and audit reviewer"); single-profile extraction for that agent failed. | Canonical heading corrected. | `every canonical agent heading resolves for single-profile extraction` (`test/context-pack.test.js`) checks all nine headings and CLI profile extraction. |
+| **SF-D16** | workflow-check CLI | `hash`, `revision`, `validate`, and `timing` could throw raw stack traces on missing/non-file/unreadable inputs, ignore unknown flags, or accept excess positional arguments. | Fail-closed usage/not-found/not-file/read-error messages, artifact-kind allowlist, unknown-flag rejection, exit 1. | `workflow-check CLI fails closed with clear errors instead of stack traces for missing or invalid inputs` (`test/workflow.test.js`). |
+| **SF-D17** | QA cleanup | `safeCleanup` checked only temp-prefix path and basename prefix; an unrelated directory matching the prefix could be deleted without ownership proof. | Exclusive ownership marker (`.qa-*.owner.json`, `wx`, mode `0600`, random 16-byte token, bound to `copyDir`); cleanup verifies marker file type/size/token/copyDir before deletion; marker removed after copy; `prepareCopy` cleans up on marker failure. | `prepareCopy creates an ownership marker and safeCleanup removes both copy and marker`; `safeCleanup requires a matching ownership marker and leaves unowned prefix directories untouched`; `runIsolated returns structured BLOCKED when ownership-marker cleanup refusal occurs` (`test/qa-isolation.test.js`). |
+| **SF-D18** | QA timeout/signals | Timeout/signal killed only the direct child; background descendants could keep running after QA returned. | POSIX: detached process group and `process.kill(-pid, sig)` with 2 s SIGKILL escalation; Windows: `taskkill /pid <pid> /T /F` path; finalize reaps lingering group members before cleanup. | `timeout terminates the QA child process tree, including a background grandchild` (POSIX, skips on win32) plus existing timeout/interruption tests. Windows path **`NOT RUN` locally**. |
+| **SF-D19** | QA finalization | Errors during artifact snapshot, fingerprinting, cleanup, spawn, or log write could escape/reject without a structured record or leave finalization inconsistent. | Finalize wraps snapshot/fingerprint/cleanup/log write; any failure yields structured `BLOCKED` with diagnostic fields (`artifactSnapshotError`, `fingerprintError`, `cleanupError`, `logWriteError`); spawn errors reject with `cleanedUp`/`cleanupError`; marker-write failure cleans up. | `runIsolated returns structured BLOCKED when ownership-marker cleanup refusal occurs`; `... when the post-run workspace fingerprint fails`; `... when the QA command cannot be spawned`; `... when writing the QA log fails` (`test/qa-isolation.test.js`). |
+| **SF-D20** | QA logs | `qa-run-${Date.now()}.log` collided for concurrent runs in the same millisecond. | Exclusive unique log allocation `qa-run-<ms>-<12 hex>.log` with `wx`, mode `0600`, up to 5 attempts. Adds 13 bytes to JSON `logFile`. | `concurrent QA runs allocate distinct log files even with a fixed clock` (`test/qa-isolation.test.js`). |
+| **SF-D21** | QA CLI | `fingerprint`/`prepare` defaulted to `process.cwd()`; `verify` threw stack traces on missing fingerprint files; `cleanup` lacked an argument guard. | Explicit workspace argument required; `verify` checks both files exist with clear error; `cleanup` requires `<copyDir>`; all exit 1. | `qa-isolate.js CLI fails closed on missing or invalid fingerprint, verify, prepare, and cleanup arguments` (`test/qa-isolation.test.js`). |
 
-`package.json` and dependency manifests are unchanged; no lockfile was added.
-
----
-
-## 8. Regression tests added
-
-Baseline had 118 tests; the working tree has **122 tests: 121 pass, 0 fail, 1 skipped**.
-
-| Test | File | Covers |
-|---|---|---|
-| `Task graph rejects duplicate fields, normalized alias collisions, and malformed segments` | `test/workflow.test.js` | SF-D01–D03 |
-| `API contract validation: explicit no-body status, REST protocol classification, WebSocket/IPC, and NOT_APPLICABLE contradictions` | `test/workflow.test.js` | SF-D10–D12 |
-| `workflow-check check --compact, punctuation-tolerant artifact status, and full error diagnostics in compact mode` | `test/workflow.test.js` | SF-D13–D14, O1 |
-| `context-pack: lean inheritance, invalid mode, transitive deps, single-task filter, unknown dep, and fenced code preservation` | `test/context-pack.test.js` | SF-D04–D08, O3 |
-| `qa-isolate.js run fails closed on unknown flags, missing flag values, invalid workspace, ...` (expanded) | `test/qa-isolation.test.js` | SF-D09, O2 |
-
-Exact command and result:
-
-```text
-npm test
-tests 122 | pass 121 | fail 0 | skipped 1 | duration_ms 1202.981583
-node scripts/build-agents.js --check  -> agent files are up to date
-agy plugin validate --strict .         -> Validation passed
-claude plugin validate .               -> Validation passed
-```
-
-The skip is the Windows-only platform test on macOS.
+All fixes preserve fail-closed behavior and add no dependency, agent, mode, or framework. Current source edits are limited to `skills/ship-feature/scripts/context-pack.js`, `workflow-check.js`, `qa-isolate.js`, and their test files.
 
 ---
 
-## 9. CI results
+## 6. Current hardening verification
 
 | Check | Result | Evidence |
 |---|---|---|
-| Baseline commit tests (`git archive b141525`) | PASS — 118 tests, 117 pass, 1 skip | `/private/tmp/sf-base-118-test.log` |
-| Current working-tree tests | PASS — 122 tests, 121 pass, 1 skip | `/private/tmp/sf-final-npm-test-now.log` |
-| Agent generation consistency | PASS | `node scripts/build-agents.js --check` |
-| Antigravity plugin validation | PASS | `/private/tmp/sf-final-agy-validate-now.log` |
-| Claude Code plugin validation | PASS | `/private/tmp/sf-final-claude-validate-now.log` |
-| CI matrix for this branch | **NOT RUN** | Uncommitted changes; no push/CI trigger |
-| Last recorded CI evidence | 9/9 jobs on `9cc4cc6`, run #36 (109 baseline tests) | Repository README historical row |
+| `npm test` (current uncommitted tree, macOS Node 24.22.1) | **PASS — 133 tests: 132 pass, 0 fail, 1 skip** (Windows-only platform test on macOS); duration 2328.403792 ms | `/private/tmp/sf-current-npm-test.log` |
+| `node scripts/build-agents.js --check` | **PASS** — "agent files are up to date" | `/private/tmp/sf-current-agent-check.log` |
+| `agy plugin validate --strict .` | **PASS** — generic plugin icon note only; 1 skill, 9 agents | `/private/tmp/sf-current-agy-validate.log` |
+| `claude plugin validate .` | **PASS** — marketplace manifest and plugin structure valid; icon warning only | `/private/tmp/sf-current-claude-validate.log` |
+| `node benchmark/reviewer-ground-truth/check-dataset.js` | **PASS (`VERIFIED`)** — 2 cases, 12 expected findings, 5 known non-findings; deterministic integrity only | `/private/tmp/sf-reviewer-ground-truth-check.log` |
+| QA remeasurement records | **VERIFIED** — 5 runs each variant | `/private/tmp/sf-current-qa-measurements.json` |
+| Current-tree CI | **`NOT RUN`** (uncommitted) | — |
+| Committed `77d7989` CI | **PASS** — run #43 (`49578083414`), 9/9 jobs, `2026-12-15T15:36:20Z`–`15:37:06Z` | GitHub Actions |
+| Windows execution of new QA process-tree/`taskkill` path | **`NOT RUN` locally** — POSIX path verified; Windows-only npm shim test skipped on macOS | `test/qa-isolation.test.js` |
+| Native runtime E2E on current uncommitted tree | **`NOT RUN` / `BLOCKED`** by provider quota; historical E2E runs predate these edits | — |
 
-The current tree was exercised only on macOS Node 24.22.1. No claim is made that Node 18/22 or Windows/Linux CI passed for the new changes.
+Relevant detailed reports:
 
----
-
-## 10. Post-improvement benchmark
-
-Raw records: [`post-improvement-results.json`](post-improvement-results.json). Machine-readable rows: [`comparison.csv`](comparison.csv).
-
-### 10.1 Live Phase 5 matrix
-
-| Configuration | Runtime | Scenario | Status | Raw observation |
-|---|---|---|---:|---|
-| B1 Lean | Antigravity | Bug Fixing | **BLOCKED_QUOTA_429** | 240.567 s, 67,772 tokens; preflight/PM delegation only; no contract |
-| B1 Lean | Antigravity | Brownfield | **BLOCKED_QUOTA_429** | 248.130 s, 108,911 tokens; 8-line invalid seed contract; no implementation |
-| B1 Lean | Antigravity | Greenfield | **NOT RUN** | Not launched after quota exhaustion |
-| B2 Standard | Antigravity | All three | **NOT RUN** | Not launched |
-| B3 Full | Antigravity | All three | **NOT RUN** | Not launched |
-| B1/B2/B3 | Claude Code | All three each | **NOT RUN** | Weekly quota exhausted; resets 2026-12-17 07:00 Asia/Jakarta |
-
-- Attempted treatment cells: **2**.
-- Completed treatment cells: **0**.
-- Not-run treatment cells: **16**.
-- Both B1 attempts hit `RESOURCE_EXHAUSTED (429)` during Phase 1A; the quota reset was reported as ~4h20m from 2026-12-15 ~21:43 Asia/Jakarta.
-- The Brownfield artifact check confirmed no implementation: `docs/task-contract.md` was 8 lines with only section 15/Workflow State, and `workflow-check.js validate` failed on all 14 missing section headers.
-
-### 10.2 Deterministic post-improvement evidence
-
-The executed, reproducible measurements are in §5.2 and in the JSON. They show lower CLI/context overhead. They do **not** substitute for a completed model run.
-
-<a id="comparisons-and-formulas"></a>
-
-### 10.3 What cannot be computed
-
-| Formula | Result | Reason |
-|---|---:|---|
-| Speed improvement | **NOT AVAILABLE** | No completed same-runtime A/B treatment pair. |
-| Token reduction | **NOT AVAILABLE** | No completed treatment token total; byte counts are not tokens. |
-| Quality difference | **NOT AVAILABLE** | No completed improved implementation artifact was blind-scored. |
-| Rework reduction | **NOT AVAILABLE** | No completed treatment review/QA cycle. |
+- Runtime reliability: [`docs/runtime-reliability-report.md`](../../docs/runtime-reliability-report.md)
+- Security hardening: [`docs/security-hardening-report.md`](../../docs/security-hardening-report.md)
+- Reviewer evaluation: [`docs/reviewer-evaluation.md`](../../docs/reviewer-evaluation.md)
 
 ---
 
-## 11. Token efficiency comparison
+## 7. Runtime reliability summary
 
-### 11.1 Deterministic overhead (exact bytes)
+Detailed in [`docs/runtime-reliability-report.md`](../../docs/runtime-reliability-report.md). Key verified points:
 
-| Measurement | Baseline | Improved | Delta | Note |
-|---|---:|---:|---:|---|
-| Gate stdout, compact 4 calls vs 1 check | 788 B | 405 B | −383 B / −48.60% | 9 runs; status 0 |
-| Gate stdout, full 4 calls vs 1 check | 9,461 B | 405 B | −9,056 B / −95.72% | Full baseline comparison |
-| Gate median latency | 115.84 ms | 33.23 ms | −82.61 ms / −71.31% | 9 runs |
-| Inherited-Lean pack JSON | 15,028 B | 14,362 B | −666 B / −4.43% | No explicit flag required |
-| Explicit `--compact` pack | 14,362 B | 14,362 B | 0 | Identical sha256 |
-| `--no-compact` pack | 15,028 B | 15,028 B | 0 | Bytes restored |
-| QA PASS output | 1,183 B | 238 B | −945 B / −79.88% | Compact only on PASS |
-| QA FAIL output | full JSON | 1,187 B full JSON | preserved | `BOOM_DIAG` present |
-| `SKILL.md` preload | 15,490 B | 15,685 B | +195 B / +1.26% | Disclosed cost |
-
-**No token estimate is derived from these bytes.** Input-token usage depends on tokenizer, runtime framing, cache behavior, and conversation history; none of that is exposed by these CLI invocations.
-
-### 11.2 Runtime token observations (not a treatment comparison)
-
-| Run | Runtime | Token total | Comparable? |
-|---|---|---:|---|
-| Direct A Greenfield | Claude Code | 450,002 | Reference only |
-| Direct A Brownfield | Claude Code | 296,098 | Reference only |
-| Direct A Bug Fixing | Claude Code | 237,157 | Reference only |
-| Direct A Greenfield | Antigravity | 80,747 | Reference only |
-| Direct A Brownfield | Antigravity | 121,383 | Reference only |
-| Direct A Bug Fixing | Antigravity | 49,108 | Reference only |
-| B1 Lean Bug Fixing (partial) | Antigravity | 67,772 | **No** — preflight only, no contract/implementation |
-| B1 Lean Brownfield (partial) | Antigravity | 108,911 | **No** — seed contract only |
-
-Claude Code totals include cache-read and cache-creation fields in its schema; Antigravity reports `total_tokens = input + output` and cache reads separately. The two are not combined or compared. Resumed Antigravity telemetry is cumulative; the JSON labels incremental p2−p1 values explicitly.
+- Lifecycle vocabulary remains unchanged (`NOT_STARTED`, `IN_PROGRESS`, `COMPLETED`, `BLOCKED`, `NOT_APPLICABLE`, `FAILED`, `INTERRUPTED`) and is mapped to report statuses without renaming.
+- CLI validation fails closed for missing/invalid inputs (SF-D16, SF-D21); context-pack profile extraction covers all nine agents (SF-D15).
+- QA cleanup requires ownership proof (SF-D17); timeout/signals terminate the child process tree on POSIX (SF-D18; Windows path not locally verified); finalize errors become structured `BLOCKED` results (SF-D19); concurrent runs get unique exclusive log files (SF-D20).
+- QA isolation is filesystem copy isolation with fingerprint verification — **not** a kernel/network sandbox. Windows process-tree behavior and current-tree native runtime E2E are `NOT RUN` locally / `BLOCKED`.
 
 ---
 
-## 12. Runtime comparison
+## 8. Security and QA summary
 
-| Scenario | Runtime | Direct A wall time | B-baseline | B1 improved | Status |
-|---|---|---:|---|---:|---|
-| Greenfield | Claude Code | 61.918 s | cancelled, no telemetry | NOT RUN | No pair |
-| Brownfield | Claude Code | 32.659 s | Phase 1 only, 165.331 s | NOT RUN | No pair |
-| Bug Fixing | Claude Code | 26.779 s | Phase 1 only, 65.918 s | NOT RUN | No pair |
-| Greenfield | Antigravity | 283.554 s (partial summary) | NOT RUN | NOT RUN | No pair |
-| Brownfield | Antigravity | 210.581 s | timeout, 355.294 s | 248.130 s (blocked before contract) | No pair |
-| Bug Fixing | Antigravity | 143.666 s | partial through Phase 3, 1,026.585 s cumulative | 240.567 s (blocked before contract) | No pair |
+Detailed in [`docs/security-hardening-report.md`](../../docs/security-hardening-report.md). Key points:
 
-The only executed latency improvement is the deterministic gate path: **115.84 → 33.23 ms median** for four compact calls versus one `check --compact` call. This is CLI overhead, not end-to-end feature delivery time. End-to-end speed improvement is `NOT AVAILABLE`.
+- Preserved controls: read-only agent tool lists, orchestrator-only contract writes, approval bound to contract revision, two independent reviewers, mandatory isolated QA, backend/frontend ownership checks, fail-closed validators, zero dependencies, no commit/push/deploy.
+- QA isolation: disposable copy outside the repo omitting `.git` and credential files, symlink-escape blocking, allowlisted environment, secret redaction, logs outside copy, before/after fingerprints. Current hardening adds ownership markers, process-tree termination, unique `0600` log files, and structured failure paths.
+- **Explicit non-claims:** ownership markers are deletion-safety/provenance checks, not a hostile same-user security boundary; QA is not a kernel/network sandbox; no penetration test or external audit was performed; Windows process-tree execution is not locally verified; Antigravity `commandExecutionPolicy: sandbox` runtime effect is not verified.
 
 ---
 
-## 13. Quality comparison
+## 9. Reviewer evaluation summary
 
-### 13.1 Blind rubric results
+Detailed in [`docs/reviewer-evaluation.md`](../../docs/reviewer-evaluation.md).
 
-| Source | Scenario | Weighted score | Notes |
-|---|---|---:|---|
-| Claude A | Greenfield | 6.80 | Unhandled `URIError`; wrong 405; XSS not exercised |
-| Claude A | Brownfield | 9.35 | All specified paths; duplicate query params first-value; integration-only tests |
-| Claude A | Bug Fixing | 6.88 | Null/overflow/sparse inputs accepted; tests miss edges |
-| Antigravity A | Greenfield | 9.70 | Complete API+SSR; XSS/protocol handling; 16/16; summary timeout |
-| Antigravity A | Brownfield | 9.63 | 12/12; duplicate priority rejected; no body cap |
-| Antigravity A | Bug Fixing | 9.55 | 7/7; thorough edge cases; unbounded string body |
-| Antigravity B-baseline | Bug Fixing | 9.73 | Artifact-only; 9/9; workflow stopped at Phase 3 |
-
-- Only one A vs B-baseline artifact pair exists: **+0.18** for B-baseline Bug Fixing. It is **not** a completed workflow quality effect.
-- No B1/B2/B3 implementation was completed, so improved-configuration quality is **NOT AVAILABLE**.
-- The 9.73 B-baseline artifact score must not be read as a final treatment score: review findings and QA were never recorded, and workflow completion is a mandatory part of Ship-Feature’s quality definition.
-- The evaluation is one blind evaluator, one sample per cell. It is evidence, not statistical proof or human consensus.
-
-### 13.2 Quality safeguards
-
-Both reviewers and mandatory QA remain in the workflow definitions. No change removed approval, review, ownership, or isolation. The deterministic tests exercise fail-closed behavior; the missing live evidence is exactly the review/QA completion data that quotas prevented.
+- **Dataset integrity:** `VERIFIED` — `benchmark/reviewer-ground-truth/` contains 2 inert snapshot cases (`case-01-security-boundaries`, `case-02-correctness-and-regressions`), 12 expected findings (`RGT-01`–`RGT-12`) with categories/severities/files/evidence markers, and 5 known non-findings (`NF-01`–`NF-05`). Checker exited 0; log `/private/tmp/sf-reviewer-ground-truth-check.log`.
+- **Native reviewer evaluation:** **`NOT RUN`** due to provider quotas. `evaluation-status.json` records `precision`, `recall`, `false_positive_rate`, `severity_accuracy`, `within_one_level_severity`, `missed_findings`, `reviewer_overlap`, and `spec_vs_quality_attribution` all as `NOT RUN` with `null` values.
+- **Historical blind quality scoring** (legacy 0–10) is implementation-artifact quality scoring by one evaluator, not reviewer finding precision/recall; see §3.5.
 
 ---
 
-## 14. Remaining limitations
+## 10. Testing and CI
 
-1. **No completed treatment run.** Quotas blocked every B1/B2/B3 cell; no same-runtime A/B pair exists.
-2. **No live quality score for improvements.** Scoring a preflight or truncated artifact would fabricate a result.
-3. **Token schemas differ by runtime.** Cross-runtime totals are not comparable; cache fields are not normalized.
-4. **Byte measurements are not tokens.** They measure deterministic CLI/context overhead only.
-5. **Single evaluator, single sample.** Blind scores have no inter-rater variance estimate.
-6. **Some raw evidence lives in `/private/tmp`.** The JSON results embed the values and source paths; the temp files are not durable repository artifacts.
-7. **Uncommitted branch, no CI.** Local macOS Node 24.22.1 checks pass; the 9-job matrix was not run for these changes.
-8. **No native E2E of the improved Lean path.** Antigravity quota reset is required; historical native runs do not prove the new code path.
-9. **Isolation is not a kernel sandbox.** Disposable-copy integrity, allowlisted environment, symlink blocking, and fingerprints are real; OS/network isolation is not claimed.
-10. **One-shot benchmark fixtures.** Small controlled scenarios do not establish performance on large repositories or long conversations.
-11. **Full mode untested live.** Its safeguards are preserved in code/docs, but no Full-mode run was completed.
+| Check | Scope | Result | Evidence |
+|---|---|---|---|
+| `b141525` `node --test` (git archive) | Historical baseline | PASS — 118 tests (117 pass, 1 skip) | `/private/tmp/sf-base-118-test.log` |
+| `77d7989` `npm test` + CI | Committed target | CI **PASS** run #43 (`49578083414`), 9/9 jobs (Ubuntu/Windows/macOS 15 Intel × Node 18/22/24); committed test count 122 | GitHub Actions |
+| Current tree `npm test` | `main` + uncommitted | PASS — 133 tests (132 pass, 0 fail, 1 Windows-only skip) | `/private/tmp/sf-current-npm-test.log` |
+| Agent generation check | Current tree | PASS | `/private/tmp/sf-current-agent-check.log` |
+| Antigravity validator | Current tree | PASS (icon note) | `/private/tmp/sf-current-agy-validate.log` |
+| Claude Code validator | Current tree | PASS (icon warning) | `/private/tmp/sf-current-claude-validate.log` |
+| Reviewer dataset integrity | Current tree | PASS (`VERIFIED`) | `/private/tmp/sf-reviewer-ground-truth-check.log` |
+| Current-tree CI matrix | Uncommitted tree | **`NOT RUN`** | No commit/push |
+| Windows local execution | Current tree | **`NOT RUN`** (only macOS Node 24.22.1 locally) | — |
+| Native E2E current tree | Current tree | **`NOT RUN` / `BLOCKED`** (quota) | — |
+| Native protocol campaign | 2 runtimes × 12 cells | **`NOT RUN`** — 0 pilot cells, 0/36 valid runs per campaign | [`protocol-status.json`](protocol-status.json) |
 
 ---
 
-## 15. Final recommendations
+## 11. Improvements deliberately deferred
 
-### Immediate (when quotas reset)
+| Deferred item | Reason |
+|---|---|
+| Completing C0–C3 pilot cells and 36-run target | Provider quotas (`RESOURCE_EXHAUSTED` 429; Claude Code weekly quota). No result is fabricated. |
+| Native reviewer precision/recall/severity evaluation | Same quota blockers; dataset integrity only. |
+| CI matrix for current uncommitted tree | Changes are uncommitted/unpushed; no CI trigger. |
+| Native E2E of current uncommitted hardening | Quota blocked; historical E2E runs predate current edits. |
+| OS/kernel/network sandbox verification | Out of repository control; isolation limitations documented, not weakened or overclaimed. |
+| Broader non-HTTP protocol grammar | Minimal deterministic classification covers confirmed cases; avoid speculative parser rewrite. |
+| Reviewer duplicate-finding automation | Insufficient samples; single run is not a basis for calibration. |
+| Benchmark fixture body-size limits / product hardening | Outside Ship-Feature scope and would alter controlled scenario specs. |
+| Marketplace logo/icon | Unrelated to correctness; existing validator notices documented. |
 
-1. Rerun Phase 5 with a fixed protocol: same fixtures, same prompts, pinned `gemini-4-carbon-medium` and `claude-sonnet-5-5`, same permissions.
-2. Complete at least B1 Lean for all three scenarios under one runtime before comparing; add B2 Standard and B3 Full where quota allows.
-3. Capture per-phase timing and token fields from runtime telemetry; leave splits `NOT AVAILABLE` when the runtime does not expose them.
-4. Blind-score only completed implementation artifacts; keep the mapping hidden until scores are recorded.
-5. Run the 9-job CI matrix after the branch is committed/pushed, with explicit authorization.
+---
+
+## 12. Remaining limitations
+
+1. **No completed protocol treatment run.** 24 protocol cells are `NOT RUN`; no same-runtime C0-vs-C1/C2/C3 pair exists.
+2. **No live quality score for improved configurations.** Scoring a preflight/truncated run would fabricate quality.
+3. **Historical runs are exploratory only.** They predate current hardening, are single samples, and are excluded from the 12-cell/36-run protocol target.
+4. **Token schemas differ by runtime.** Claude Code cache fields differ from Antigravity `total_tokens`; totals are not combined.
+5. **Byte measurements are not tokens.** They measure deterministic CLI/context overhead only.
+6. **Single evaluator, small sample.** Blind implementation scores and the 2-case/12-finding reviewer dataset have no inter-rater variance estimate.
+7. **Some raw evidence lives in `/private/tmp`.** Values are embedded in the repository JSON, but temp logs are not durable repository artifacts.
+8. **Current tree is uncommitted.** Local macOS Node 24.22.1 verification passes (133 tests); current-tree CI is `NOT RUN`; committed `77d7989` passed run #43 9/9.
+9. **Native E2E and reviewer evaluation are blocked.** Quota prevented exercising current uncommitted changes in native runtimes.
+10. **Isolation is not a kernel/network sandbox.** Ownership markers are deletion-safety provenance, not a hostile same-user security boundary; Windows process-tree path is not locally verified.
+11. **One-shot small fixtures.** Scenarios do not establish performance on large repositories or long conversations.
+12. **Full mode untested live.** Its safeguards are preserved in code/docs, but no C3 run completed.
+
+---
+
+## 13. Next priorities
+
+### Immediate (when quotas allow)
+
+1. Launch the **pilot-first 12-cell campaign** for one fixed runtime/model: one run in every C0–C3 × scenario cell; record every attempt in normalized per-run JSON and `protocol-status.json`.
+2. Once all 12 pilot cells are complete, scale each cell to **3 valid runs (36 total)** before treating any result as a campaign outcome.
+3. Repeat a separate 12-cell/36-run campaign for the second runtime; never pool runtime token totals.
+4. Record null/`NOT AVAILABLE` for missing telemetry; grade completed artifacts only on the 0–5 rubric while preserving legacy 0–10 scores separately.
+5. Run the independent reviewer evaluation on the ground-truth snapshots for both reviewers and compute the predefined metrics only from real runs.
+6. After authorized commit/push, run the 9-job CI matrix for the current hardening.
 
 ### Engineering follow-up
 
-6. Keep the `check . --compact` path as the default gate verification; retain full output on failure and for debugging.
-7. Keep Lean auto-compaction, but watch contract size and PM behavior in live runs; `--no-compact` remains the escape hatch.
-8. Extend non-HTTP contract tests only with concrete protocol requirements, not a speculative parser rewrite.
-9. Revisit reviewer deduplication only with multiple samples and evidence of repeated root causes.
-10. Keep the isolation limitation explicit; do not trade security for benchmark speed.
-
-### Bottom line
-
-The working tree is faster and stricter in deterministic, testable ways, and all local repository checks pass. The live claim that Ship-Feature is faster, cheaper, or higher-quality than direct execution is **not established** by the available evidence. Complete the blocked Phase 5 cells before making that claim.
+7. Keep `check . --compact` as the routine gate path; retain full output for debugging and failure diagnostics.
+8. Monitor Lean contract sizes and QA output in live runs; `--no-compact` remains the escape hatch.
+9. Verify the Windows QA process-tree path and rerun the Windows-only shim test on Windows/CI.
+10. Extend non-HTTP contract tests only with concrete protocol requirements.
+11. Revisit reviewer de-duplication only with multiple samples showing repeated root causes.
+12. Keep isolation and non-claims explicit; never trade security/safeguards for benchmark speed.
 
 ---
 
-## Evidence index
+## 14. Evidence index
 
 | Evidence | Location |
 |---|---|
-| Baseline raw runs, fixture metrics, rubric scores | [`benchmark/results/baseline-results.json`](baseline-results.json) |
-| Post-improvement deterministic measurements, partial B1 runs, blocked cells | [`benchmark/results/post-improvement-results.json`](post-improvement-results.json) |
-| Machine-readable comparison rows | [`benchmark/results/comparison.csv`](comparison.csv) |
-| Benchmark design and formulas | [`benchmark/methodology.md`](../methodology.md) |
+| Baseline raw historical runs, fixture metrics, legacy blind scores | [`benchmark/results/baseline-results.json`](baseline-results.json) |
+| Deterministic measurements, current hardening verification, historical exploratory live attempts | [`benchmark/results/post-improvement-results.json`](post-improvement-results.json) |
+| Normalized per-run records (13 historical exploratory runs) | [`benchmark/results/runs/`](runs/README.md) |
+| Per-run required-field schema | [`benchmark/results/run-schema.json`](run-schema.json) |
+| Machine-readable rows (one per attempted run) | [`benchmark/results/comparison.csv`](comparison.csv) |
+| Protocol campaign matrix (2 campaigns × 12 cells, all `NOT RUN`) | [`benchmark/results/protocol-status.json`](protocol-status.json) |
+| Benchmark methodology, mapping, protocol, formulas | [`benchmark/methodology.md`](../methodology.md) |
 | Scenario specifications | [`benchmark/scenarios/`](../scenarios/) |
-| Quality rubric and weights | [`benchmark/evaluation/quality-rubric.md`](../evaluation/quality-rubric.md) |
-| Confirmed defect/fix audit | [`docs/improvement-audit.md`](../../docs/improvement-audit.md) |
-| Optimization analysis | [`docs/optimization-report.md`](../../docs/optimization-report.md) |
-| Task-graph/API/compact regression tests | [`test/workflow.test.js`](../../test/workflow.test.js) |
+| Quality rubric (current 0–5; legacy 0–10 preserved) | [`benchmark/evaluation/quality-rubric.md`](../evaluation/quality-rubric.md) |
+| Reviewer ground-truth dataset and status | [`benchmark/reviewer-ground-truth/`](../reviewer-ground-truth/) |
+| Defect/fix audit (SF-D01–D21) | [`docs/improvement-audit.md`](../../docs/improvement-audit.md) |
+| Optimization analysis and measurement boundaries | [`docs/optimization-report.md`](../../docs/optimization-report.md) |
+| Runtime reliability report | [`docs/runtime-reliability-report.md`](../../docs/runtime-reliability-report.md) |
+| Security hardening report | [`docs/security-hardening-report.md`](../../docs/security-hardening-report.md) |
+| Reviewer evaluation report | [`docs/reviewer-evaluation.md`](../../docs/reviewer-evaluation.md) |
+| Workflow/CLI regression tests | [`test/workflow.test.js`](../../test/workflow.test.js) |
 | Context-pack regression tests | [`test/context-pack.test.js`](../../test/context-pack.test.js) |
 | QA isolation regression tests | [`test/qa-isolation.test.js`](../../test/qa-isolation.test.js) |
-| Baseline commit | `b141525970a90764548beefc05498b8a316011f6` |
-| Baseline test log | `/private/tmp/sf-base-118-test.log` |
-| Current test log | `/private/tmp/sf-final-npm-test-now.log` |
-| Plugin validation logs | `/private/tmp/sf-final-agy-validate-now.log`, `/private/tmp/sf-final-claude-validate-now.log` |
+| Historical baseline commit | `b141525970a90764548beefc05498b8a316011f6` |
+| Historical committed target | `77d798972cefd6ca2ea2eb67d06cd9fecbd627d2` |
+| Committed target CI | GitHub Actions run #43, id `49578083414`, 9/9 jobs |
+| Current test log | `/private/tmp/sf-current-npm-test.log` |
+| Current validator logs | `/private/tmp/sf-current-agent-check.log`, `/private/tmp/sf-current-agy-validate.log`, `/private/tmp/sf-current-claude-validate.log` |
+| Reviewer dataset integrity log | `/private/tmp/sf-reviewer-ground-truth-check.log` |
+| Current QA remeasurement | `/private/tmp/sf-current-qa-measurements.json` |
+| Historical deterministic source | `/private/tmp/sf-deterministic-results.json` |
+| Historical baseline test log | `/private/tmp/sf-base-118-test.log` |
 | Blind anonymization map | `/private/tmp/sf-blind-map.json` |
-| Deterministic measurement source | `/private/tmp/sf-deterministic-results.json` |
-| B1 quota attempts | `/private/tmp/sf-agy-B-opt-bugfix-p1.json`, `/private/tmp/sf-agy-B-opt-brownfield-p1.json` |
+| Historical quota-blocked C1 attempts | `/private/tmp/sf-agy-B-opt-bugfix-p1.json`, `/private/tmp/sf-agy-B-opt-brownfield-p1.json` |

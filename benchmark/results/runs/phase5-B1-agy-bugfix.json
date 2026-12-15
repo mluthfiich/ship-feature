@@ -1,0 +1,108 @@
+{
+  "schema_version": 1,
+  "protocol_version": "C0-C3-pilot-12x3-v1",
+  "campaign": "historical-exploratory-2026-12-15",
+  "run_id": "phase5-B1-agy-bugfix",
+  "protocol_cell": "C1/bugfix",
+  "configuration": "C1",
+  "legacy_configuration": "B1 improved Ship-Feature Lean",
+  "legacy_mode": "lean",
+  "counts_toward_protocol_target": false,
+  "scenario": "bugfix",
+  "runtime": "Antigravity CLI",
+  "runtime_version": "1.5.17",
+  "model": "gemini-4-carbon-medium",
+  "model_id": "gemini-4-carbon-medium",
+  "status": "BLOCKED",
+  "raw_status": "BLOCKED_QUOTA_429",
+  "attempted": true,
+  "duration_seconds": 240.566687,
+  "duration_scope": "partial: Phase 1 preflight/PM attempt; blocked by quota before contract",
+  "timing": {
+    "wall_seconds": 240.566687,
+    "num_turns": 1,
+    "finished_reason": "error"
+  },
+  "tokens": {
+    "status": "PARTIALLY VERIFIED",
+    "runtime_schema": "antigravity-cli: total_tokens = input_tokens + output_tokens; cache_read_tokens reported separately",
+    "total_tokens": 67772,
+    "runtime_reported": {
+      "input_tokens": 61844,
+      "output_tokens": 5928,
+      "thinking_tokens": 3758,
+      "cache_read_tokens": 109812,
+      "total_tokens": 67772
+    },
+    "comparable_across_runtimes": false,
+    "note": "Partial or blocked run usage; not a completed treatment total."
+  },
+  "workflow_applicable": true,
+  "workflow_completed": false,
+  "phases_completed": [
+    "Mode/preflight parsing; started Phase 1A pm-architect delegation"
+  ],
+  "phases_not_completed": [
+    "Phase 1 contract/approval",
+    "Phase 2 implementation",
+    "Phase 3 reviewers",
+    "Phase 4 QA",
+    "Phase 5 summary"
+  ],
+  "tests": {
+    "status": "NOT AVAILABLE",
+    "exit_code": null,
+    "total": null,
+    "passed": null,
+    "failed": null,
+    "skipped": null,
+    "note": "No test command recorded for this blocked attempt."
+  },
+  "build": {
+    "status": "NOT AVAILABLE",
+    "exit_code": null
+  },
+  "quality": {
+    "status": "NOT AVAILABLE",
+    "scale": "legacy-0-10",
+    "weighted_score": null,
+    "criteria": null,
+    "blind_impl_id": null,
+    "evaluator_notes": [],
+    "artifact_only": false,
+    "rescaled_to_0_5": false,
+    "note": "NOT AVAILABLE — no contract or implementation artifact"
+  },
+  "rework": {
+    "status": "NOT AVAILABLE",
+    "value": null,
+    "note": "No completed review/QA rework count recorded; quota blocked before implementation."
+  },
+  "scope": {
+    "git_diff_stat": null,
+    "untracked_files": null,
+    "user_files": null,
+    "raw_fixture_dir": null,
+    "fixture_observation": {
+      "git_status_porcelain": [
+        "?? .agents/"
+      ],
+      "docs_dir": "absent",
+      "source_changes": "none"
+    }
+  },
+  "blocker": "RESOURCE_EXHAUSTED (429): Individual quota reached. Resets in 4h20m26s. (response may be truncated)",
+  "notes": [
+    "Exploratory historical attempt; blocked by provider quota and not a valid protocol run.",
+    "Raw error: RESOURCE_EXHAUSTED (429): Individual quota reached. Resets in 4h20m26s. (response may be truncated)"
+  ],
+  "evidence": {
+    "source_results_file": "benchmark/results/post-improvement-results.json",
+    "source_json_pointer": "/live_benchmark/runs/0",
+    "telemetry_files": [
+      "/private/tmp/sf-agy-B-opt-bugfix-p1.json",
+      "/private/tmp/sf-agy-B-opt-bugfix-p1.err"
+    ],
+    "raw_record_run_id": "phase5-B1-agy-bugfix"
+  }
+}

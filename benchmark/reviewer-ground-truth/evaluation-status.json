@@ -1,0 +1,37 @@
+{
+  "schema_version": 1,
+  "dataset_version": "reviewer-ground-truth-v1",
+  "documented_at": "2026-12-15",
+  "expected_findings_ref": "benchmark/reviewer-ground-truth/expected-findings.json",
+  "status": "NOT RUN",
+  "reason": "Native reviewer evaluation was not run because provider quotas blocked native runtime execution (Antigravity RESOURCE_EXHAUSTED 429; Claude Code weekly quota exhausted). No precision, recall, severity-accuracy, or overlap metric is fabricated.",
+  "run_environment": {
+    "current_repository_head": "77d798972cefd6ca2ea2eb67d06cd9fecbd627d2",
+    "current_tree": "77d7989 plus uncommitted SF-D15-D21 hardening; no native runtime execution",
+    "runtime_blockers": [
+      "Antigravity CLI 1.5.17: RESOURCE_EXHAUSTED (429) individual quota reached during benchmark attempts",
+      "Claude Code 2.1.331: weekly account quota exhausted; reported reset 2026-12-17 07:00 Asia/Jakarta"
+    ]
+  },
+  "dataset_integrity": {
+    "status": "VERIFIED",
+    "check_command": "node benchmark/reviewer-ground-truth/check-dataset.js",
+    "verification_scope": "Deterministic file/schema/reference/evidence-marker checks only; does not execute reviewers or validate reviewer-quality metrics.",
+    "log": "/private/tmp/sf-reviewer-ground-truth-check.log"
+  },
+  "runs": [],
+  "metrics": {
+    "precision": { "status": "NOT RUN", "value": null },
+    "recall": { "status": "NOT RUN", "value": null },
+    "false_positive_rate": { "status": "NOT RUN", "value": null },
+    "severity_accuracy": { "status": "NOT RUN", "value": null },
+    "within_one_level_severity": { "status": "NOT RUN", "value": null },
+    "missed_findings": { "status": "NOT RUN", "value": null },
+    "reviewer_overlap": { "status": "NOT RUN", "value": null },
+    "spec_vs_quality_attribution": { "status": "NOT RUN", "value": null }
+  },
+  "historical_evidence_not_substitute": {
+    "blind_artifact_quality_evaluation": "7 blinded artifacts scored by one evaluator on legacy 0-10 scale (see docs/reviewer-evaluation.md and baseline-results.json). That is implementation quality scoring, not reviewer finding precision/recall.",
+    "native_reviewer_boundary_evidence": "Historical E2E runs on earlier commits observed reviewers executing in parallel with read-only tools; they do not provide a quantitative reviewer finding benchmark and predate current uncommitted changes."
+  }
+}

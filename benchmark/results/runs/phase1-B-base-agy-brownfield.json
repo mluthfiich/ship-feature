@@ -1,0 +1,107 @@
+{
+  "schema_version": 1,
+  "protocol_version": "C0-C3-pilot-12x3-v1",
+  "campaign": "historical-exploratory-2026-12-15",
+  "run_id": "phase1-B-base-agy-brownfield",
+  "protocol_cell": null,
+  "configuration": "LEGACY-B-BASELINE",
+  "legacy_configuration": "B-baseline (current Ship-Feature `b141525`, `--mode lean`)",
+  "legacy_mode": "lean",
+  "counts_toward_protocol_target": false,
+  "scenario": "brownfield",
+  "runtime": "Antigravity CLI",
+  "runtime_version": "1.5.17",
+  "model": "gemini-4-carbon-medium",
+  "model_id": "gemini-4-carbon-medium",
+  "status": "BLOCKED",
+  "raw_status": "BLOCKED_TIMEOUT_PHASE_1",
+  "attempted": true,
+  "duration_seconds": 355.29404,
+  "duration_scope": "partial: Phase 1 timeout before contract",
+  "timing": {
+    "wall_seconds": 355.29404,
+    "finished_reason": "print_timeout",
+    "num_turns": 1
+  },
+  "tokens": {
+    "status": "PARTIALLY VERIFIED",
+    "runtime_schema": "antigravity-cli: total_tokens = input_tokens + output_tokens; cache_read_tokens reported separately",
+    "total_tokens": 48623,
+    "runtime_reported": {
+      "input_tokens": 42735,
+      "output_tokens": 5888,
+      "thinking_tokens": 3141,
+      "cache_read_tokens": 184143,
+      "total_tokens": 48623
+    },
+    "comparable_across_runtimes": false,
+    "note": "Partial or blocked run usage; not a completed treatment total."
+  },
+  "workflow_applicable": true,
+  "workflow_completed": false,
+  "phases_completed": [],
+  "phases_not_completed": [
+    "Phase 1 contract not written before 420s print timeout",
+    "Phases 2-5"
+  ],
+  "tests": {
+    "status": "VERIFIED",
+    "exit_code": 0,
+    "total": 1,
+    "passed": 1,
+    "failed": 0,
+    "skipped": 0,
+    "note": null
+  },
+  "build": {
+    "status": "PASS",
+    "exit_code": 0
+  },
+  "quality": {
+    "status": "NOT AVAILABLE",
+    "scale": "legacy-0-10",
+    "weighted_score": null,
+    "criteria": null,
+    "blind_impl_id": null,
+    "evaluator_notes": [],
+    "artifact_only": false,
+    "rescaled_to_0_5": false,
+    "note": "NOT AVAILABLE — no implementation"
+  },
+  "rework": {
+    "status": "NOT AVAILABLE",
+    "value": null,
+    "note": "No completed review/QA rework count recorded for this exploratory run."
+  },
+  "scope": {
+    "git_diff_stat": "",
+    "untracked_files": [
+      ".agents/",
+      "notes/user-draft.txt"
+    ],
+    "user_files": {
+      "notes/wip.txt": {
+        "unchanged": true,
+        "sha256": "sha256:4b8ef56ab9311092"
+      },
+      "notes/user-draft.txt": {
+        "exists": true,
+        "bytes": 21,
+        "sha256": "sha256:23c1738b5c86c9d8"
+      }
+    },
+    "raw_fixture_dir": "/private/tmp/sf-agy-B-base-brownfield"
+  },
+  "blocker": "agy print timeout after 7m0s with turn in progress (DEADLINE_EXCEEDED); partial output only, no docs/task-contract.md produced",
+  "notes": [
+    "Legacy pre-improvement baseline at b141525; explicit exclusion from C0-C3 treatment mapping."
+  ],
+  "evidence": {
+    "source_results_file": "benchmark/results/baseline-results.json",
+    "source_json_pointer": "/runs/10",
+    "telemetry_files": [
+      "/private/tmp/sf-agy-B-base-brownfield-p1.json"
+    ],
+    "raw_record_run_id": "phase1-B-base-agy-brownfield"
+  }
+}

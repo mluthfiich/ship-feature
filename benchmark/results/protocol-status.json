@@ -1,0 +1,360 @@
+{
+  "schema_version": 1,
+  "protocol_version": "C0-C3-pilot-12x3-v1",
+  "documented_at": "2026-12-15",
+  "overall_status": "NOT RUN",
+  "protocol_rule": "For each fixed runtime/model campaign, run one pilot in all 12 cells (C0-C3 x 3 scenarios) first; then scale each cell to 3 valid runs (36 total per campaign). Repeat a separate campaign for another runtime; never pool runtime token totals.",
+  "quota_blockers": {
+    "antigravity": "RESOURCE_EXHAUSTED (429) during two C1 Lean historical attempts; reported reset ~4h20m from 2026-12-15 ~21:43 Asia/Jakarta.",
+    "claude_code": "Weekly account quota exhausted; reported reset 2026-12-17 07:00 Asia/Jakarta."
+  },
+  "campaigns": [
+    {
+      "campaign_id": "claude-code",
+      "runtime": "Claude Code",
+      "runtime_version": "2.1.331",
+      "model": "claude-sonnet-5-5 (`--model sonnet`)",
+      "status": "NOT RUN",
+      "pilot_started": false,
+      "pilot_cells_total": 12,
+      "pilot_cells_completed": 0,
+      "target_runs_per_cell": 3,
+      "target_total_runs": 36,
+      "valid_completed_runs": 0,
+      "blocker": "Claude Code weekly quota exhausted before protocol campaign; no pilot cell launched.",
+      "cells": [
+        {
+          "cell_id": "C0/greenfield",
+          "configuration": "C0",
+          "configuration_name": "Direct",
+          "scenario": "greenfield",
+          "protocol_status": "NOT RUN",
+          "pilot_run_completed": false,
+          "valid_runs": 0,
+          "target_runs": 3,
+          "historical_exploratory_run_ids": [
+            "phase1-A-claude-greenfield"
+          ],
+          "note": "Historical exploratory attempts do not satisfy the pilot-first protocol."
+        },
+        {
+          "cell_id": "C0/brownfield",
+          "configuration": "C0",
+          "configuration_name": "Direct",
+          "scenario": "brownfield",
+          "protocol_status": "NOT RUN",
+          "pilot_run_completed": false,
+          "valid_runs": 0,
+          "target_runs": 3,
+          "historical_exploratory_run_ids": [
+            "phase1-A-claude-brownfield"
+          ],
+          "note": "Historical exploratory attempts do not satisfy the pilot-first protocol."
+        },
+        {
+          "cell_id": "C0/bugfix",
+          "configuration": "C0",
+          "configuration_name": "Direct",
+          "scenario": "bugfix",
+          "protocol_status": "NOT RUN",
+          "pilot_run_completed": false,
+          "valid_runs": 0,
+          "target_runs": 3,
+          "historical_exploratory_run_ids": [
+            "phase1-A-claude-bugfix"
+          ],
+          "note": "Historical exploratory attempts do not satisfy the pilot-first protocol."
+        },
+        {
+          "cell_id": "C1/greenfield",
+          "configuration": "C1",
+          "configuration_name": "Lean",
+          "scenario": "greenfield",
+          "protocol_status": "NOT RUN",
+          "pilot_run_completed": false,
+          "valid_runs": 0,
+          "target_runs": 3,
+          "historical_exploratory_run_ids": [],
+          "note": "Historical exploratory attempts do not satisfy the pilot-first protocol."
+        },
+        {
+          "cell_id": "C1/brownfield",
+          "configuration": "C1",
+          "configuration_name": "Lean",
+          "scenario": "brownfield",
+          "protocol_status": "NOT RUN",
+          "pilot_run_completed": false,
+          "valid_runs": 0,
+          "target_runs": 3,
+          "historical_exploratory_run_ids": [],
+          "note": "Historical exploratory attempts do not satisfy the pilot-first protocol."
+        },
+        {
+          "cell_id": "C1/bugfix",
+          "configuration": "C1",
+          "configuration_name": "Lean",
+          "scenario": "bugfix",
+          "protocol_status": "NOT RUN",
+          "pilot_run_completed": false,
+          "valid_runs": 0,
+          "target_runs": 3,
+          "historical_exploratory_run_ids": [],
+          "note": "Historical exploratory attempts do not satisfy the pilot-first protocol."
+        },
+        {
+          "cell_id": "C2/greenfield",
+          "configuration": "C2",
+          "configuration_name": "Standard",
+          "scenario": "greenfield",
+          "protocol_status": "NOT RUN",
+          "pilot_run_completed": false,
+          "valid_runs": 0,
+          "target_runs": 3,
+          "historical_exploratory_run_ids": [],
+          "note": "Historical exploratory attempts do not satisfy the pilot-first protocol."
+        },
+        {
+          "cell_id": "C2/brownfield",
+          "configuration": "C2",
+          "configuration_name": "Standard",
+          "scenario": "brownfield",
+          "protocol_status": "NOT RUN",
+          "pilot_run_completed": false,
+          "valid_runs": 0,
+          "target_runs": 3,
+          "historical_exploratory_run_ids": [],
+          "note": "Historical exploratory attempts do not satisfy the pilot-first protocol."
+        },
+        {
+          "cell_id": "C2/bugfix",
+          "configuration": "C2",
+          "configuration_name": "Standard",
+          "scenario": "bugfix",
+          "protocol_status": "NOT RUN",
+          "pilot_run_completed": false,
+          "valid_runs": 0,
+          "target_runs": 3,
+          "historical_exploratory_run_ids": [],
+          "note": "Historical exploratory attempts do not satisfy the pilot-first protocol."
+        },
+        {
+          "cell_id": "C3/greenfield",
+          "configuration": "C3",
+          "configuration_name": "Full",
+          "scenario": "greenfield",
+          "protocol_status": "NOT RUN",
+          "pilot_run_completed": false,
+          "valid_runs": 0,
+          "target_runs": 3,
+          "historical_exploratory_run_ids": [],
+          "note": "Historical exploratory attempts do not satisfy the pilot-first protocol."
+        },
+        {
+          "cell_id": "C3/brownfield",
+          "configuration": "C3",
+          "configuration_name": "Full",
+          "scenario": "brownfield",
+          "protocol_status": "NOT RUN",
+          "pilot_run_completed": false,
+          "valid_runs": 0,
+          "target_runs": 3,
+          "historical_exploratory_run_ids": [],
+          "note": "Historical exploratory attempts do not satisfy the pilot-first protocol."
+        },
+        {
+          "cell_id": "C3/bugfix",
+          "configuration": "C3",
+          "configuration_name": "Full",
+          "scenario": "bugfix",
+          "protocol_status": "NOT RUN",
+          "pilot_run_completed": false,
+          "valid_runs": 0,
+          "target_runs": 3,
+          "historical_exploratory_run_ids": [],
+          "note": "Historical exploratory attempts do not satisfy the pilot-first protocol."
+        }
+      ],
+      "excluded_legacy_exploratory_run_ids": [
+        "phase1-B-base-claude-greenfield",
+        "phase1-B-base-claude-brownfield",
+        "phase1-B-base-claude-bugfix"
+      ]
+    },
+    {
+      "campaign_id": "antigravity-cli",
+      "runtime": "Antigravity CLI",
+      "runtime_version": "1.5.17",
+      "model": "gemini-4-carbon-medium",
+      "status": "NOT RUN",
+      "pilot_started": false,
+      "pilot_cells_total": 12,
+      "pilot_cells_completed": 0,
+      "target_runs_per_cell": 3,
+      "target_total_runs": 36,
+      "valid_completed_runs": 0,
+      "blocker": "Antigravity individual quota hit RESOURCE_EXHAUSTED (429); no pilot cell launched.",
+      "cells": [
+        {
+          "cell_id": "C0/greenfield",
+          "configuration": "C0",
+          "configuration_name": "Direct",
+          "scenario": "greenfield",
+          "protocol_status": "NOT RUN",
+          "pilot_run_completed": false,
+          "valid_runs": 0,
+          "target_runs": 3,
+          "historical_exploratory_run_ids": [
+            "phase1-A-agy-greenfield"
+          ],
+          "note": "Historical exploratory attempts do not satisfy the pilot-first protocol."
+        },
+        {
+          "cell_id": "C0/brownfield",
+          "configuration": "C0",
+          "configuration_name": "Direct",
+          "scenario": "brownfield",
+          "protocol_status": "NOT RUN",
+          "pilot_run_completed": false,
+          "valid_runs": 0,
+          "target_runs": 3,
+          "historical_exploratory_run_ids": [
+            "phase1-A-agy-brownfield"
+          ],
+          "note": "Historical exploratory attempts do not satisfy the pilot-first protocol."
+        },
+        {
+          "cell_id": "C0/bugfix",
+          "configuration": "C0",
+          "configuration_name": "Direct",
+          "scenario": "bugfix",
+          "protocol_status": "NOT RUN",
+          "pilot_run_completed": false,
+          "valid_runs": 0,
+          "target_runs": 3,
+          "historical_exploratory_run_ids": [
+            "phase1-A-agy-bugfix"
+          ],
+          "note": "Historical exploratory attempts do not satisfy the pilot-first protocol."
+        },
+        {
+          "cell_id": "C1/greenfield",
+          "configuration": "C1",
+          "configuration_name": "Lean",
+          "scenario": "greenfield",
+          "protocol_status": "NOT RUN",
+          "pilot_run_completed": false,
+          "valid_runs": 0,
+          "target_runs": 3,
+          "historical_exploratory_run_ids": [],
+          "note": "Historical exploratory attempts do not satisfy the pilot-first protocol."
+        },
+        {
+          "cell_id": "C1/brownfield",
+          "configuration": "C1",
+          "configuration_name": "Lean",
+          "scenario": "brownfield",
+          "protocol_status": "NOT RUN",
+          "pilot_run_completed": false,
+          "valid_runs": 0,
+          "target_runs": 3,
+          "historical_exploratory_run_ids": [
+            "phase5-B1-agy-brownfield"
+          ],
+          "note": "Historical exploratory attempts do not satisfy the pilot-first protocol."
+        },
+        {
+          "cell_id": "C1/bugfix",
+          "configuration": "C1",
+          "configuration_name": "Lean",
+          "scenario": "bugfix",
+          "protocol_status": "NOT RUN",
+          "pilot_run_completed": false,
+          "valid_runs": 0,
+          "target_runs": 3,
+          "historical_exploratory_run_ids": [
+            "phase5-B1-agy-bugfix"
+          ],
+          "note": "Historical exploratory attempts do not satisfy the pilot-first protocol."
+        },
+        {
+          "cell_id": "C2/greenfield",
+          "configuration": "C2",
+          "configuration_name": "Standard",
+          "scenario": "greenfield",
+          "protocol_status": "NOT RUN",
+          "pilot_run_completed": false,
+          "valid_runs": 0,
+          "target_runs": 3,
+          "historical_exploratory_run_ids": [],
+          "note": "Historical exploratory attempts do not satisfy the pilot-first protocol."
+        },
+        {
+          "cell_id": "C2/brownfield",
+          "configuration": "C2",
+          "configuration_name": "Standard",
+          "scenario": "brownfield",
+          "protocol_status": "NOT RUN",
+          "pilot_run_completed": false,
+          "valid_runs": 0,
+          "target_runs": 3,
+          "historical_exploratory_run_ids": [],
+          "note": "Historical exploratory attempts do not satisfy the pilot-first protocol."
+        },
+        {
+          "cell_id": "C2/bugfix",
+          "configuration": "C2",
+          "configuration_name": "Standard",
+          "scenario": "bugfix",
+          "protocol_status": "NOT RUN",
+          "pilot_run_completed": false,
+          "valid_runs": 0,
+          "target_runs": 3,
+          "historical_exploratory_run_ids": [],
+          "note": "Historical exploratory attempts do not satisfy the pilot-first protocol."
+        },
+        {
+          "cell_id": "C3/greenfield",
+          "configuration": "C3",
+          "configuration_name": "Full",
+          "scenario": "greenfield",
+          "protocol_status": "NOT RUN",
+          "pilot_run_completed": false,
+          "valid_runs": 0,
+          "target_runs": 3,
+          "historical_exploratory_run_ids": [],
+          "note": "Historical exploratory attempts do not satisfy the pilot-first protocol."
+        },
+        {
+          "cell_id": "C3/brownfield",
+          "configuration": "C3",
+          "configuration_name": "Full",
+          "scenario": "brownfield",
+          "protocol_status": "NOT RUN",
+          "pilot_run_completed": false,
+          "valid_runs": 0,
+          "target_runs": 3,
+          "historical_exploratory_run_ids": [],
+          "note": "Historical exploratory attempts do not satisfy the pilot-first protocol."
+        },
+        {
+          "cell_id": "C3/bugfix",
+          "configuration": "C3",
+          "configuration_name": "Full",
+          "scenario": "bugfix",
+          "protocol_status": "NOT RUN",
+          "pilot_run_completed": false,
+          "valid_runs": 0,
+          "target_runs": 3,
+          "historical_exploratory_run_ids": [],
+          "note": "Historical exploratory attempts do not satisfy the pilot-first protocol."
+        }
+      ],
+      "excluded_legacy_exploratory_run_ids": [
+        "phase1-B-base-agy-greenfield",
+        "phase1-B-base-agy-brownfield",
+        "phase1-B-base-agy-bugfix"
+      ]
+    }
+  ],
+  "historical_exploratory_note": "Historical runs in benchmark/results/runs/ are exploratory only (counts_toward_protocol_target=false); legacy B-baseline at b141525 is excluded from C0-C3 mapping."
+}

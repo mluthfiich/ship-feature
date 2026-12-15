@@ -1,41 +1,202 @@
 # Benchmark Methodology
 
-## 1. Controlled Configurations
+This document defines the benchmark protocol, configuration mapping, status vocabulary, per-run record contract, and formulas for evaluating **Ship-Feature** against direct coding-agent execution across three scenarios.
 
-| Config | Description | Workflow Safeguards |
+The benchmark currently contains **historical exploratory attempts only**. The pilot-first C0–C3 protocol has **NOT RUN** because provider quotas blocked native runtime execution. Deterministic CLI/context measurements are reported separately from live model runs.
+
+---
+
+## 1. Honesty and evidence rules
+
+- Every number comes from an executed run, an executed deterministic measurement, or an explicit `null`/`NOT AVAILABLE`/`NOT RUN` marker.
+- No metric is estimated, interpolated, or fabricated.
+- A quota-stopped, timed-out, or interrupted run is **not** a completed treatment run and is never counted toward the protocol target.
+- Byte counts are UTF-8 output sizes, **not** model tokens. No byte-to-token conversion is used.
+- Runtime token totals are reported in each runtime's own schema and are **never pooled across runtimes**.
+- Historical blind quality scores on the legacy 0–10 scale are preserved verbatim and are **not** rescaled or re-scored to the current 0–5 rubric.
+- Reviewer finding metrics (precision, recall, severity accuracy) are tracked separately from implementation quality scoring; see [`reviewer-ground-truth/evaluation-status.json`](reviewer-ground-truth/evaluation-status.json).
+
+---
+
+## 2. Controlled configurations (C0–C3)
+
+| Config | Name | Description | Mandatory safeguards |
+|---|---|---|---|
+| **C0** | Direct | Coding agent executed directly without the Ship-Feature plugin, skill, or agent profiles. | Standard direct coding and testing only. |
+| **C1** | Lean | Ship-Feature with `--mode lean`. | Approval gate, two independent reviewers, mandatory isolated QA, ownership checks, fail-closed validation. |
+| **C2** | Standard | Ship-Feature with `--mode standard` (default). | Same as C1. |
+| **C3** | Full | Ship-Feature with `--mode full`. | Same as C1. |
+
+Modes adjust discovery, research, reporting, and verification depth only. They never remove the approval gate, either reviewer, QA, ownership checks, or the evidence bar.
+
+### 2.1 Legacy terminology mapping
+
+Historical records and older prose used `A`, `B1`, `B2`, `B3`, and `B-baseline`. Normalized run records map them as follows:
+
+| Historical label | Normalized configuration | Notes |
 |---|---|---|
-| **A — Baseline** | Coding agent executed directly without Ship-Feature plugin/skill/profiles | Standard direct coding & testing |
-| **B — Current Ship-Feature (`b141525`)** | Unmodified Ship-Feature at baseline commit `b141525970a90764548beefc05498b8a316011f6` | Full mandatory gate, 2 independent reviewers, QA isolation |
-| **B1 — Improved Ship-Feature (Lean)** | Post-audit Ship-Feature with `--mode lean` | Same mandatory gate, 2 reviewers, QA isolation |
-| **B2 — Improved Ship-Feature (Standard)** | Post-audit Ship-Feature with `--mode standard` | Same mandatory gate, 2 reviewers, QA isolation |
-| **B3 — Improved Ship-Feature (Full)** | Post-audit Ship-Feature with `--mode full` | Same mandatory gate, 2 reviewers, QA isolation |
+| `A` | **C0** | Direct coding agent. |
+| `B1` | **C1** | Post-audit Ship-Feature Lean. |
+| `B2` | **C2** | Post-audit Ship-Feature Standard. |
+| `B3` | **C3** | Post-audit Ship-Feature Full. |
+| `B-baseline` (`b141525`) | **LEGACY-B-BASELINE** | Pre-improvement Ship-Feature at `b141525970a90764548beefc05498b8a316011f6`. Explicitly **not** a C0–C3 configuration and excluded from treatment mapping. |
 
-## 2. Fairness Controls
+Each normalized run keeps `legacy_configuration` (for example `B1 Lean` or `B-baseline (Lean)`) and `legacy_mode` for traceability. Historical `LEGACY-B-BASELINE` attempts are excluded from C1–C3 treatment comparisons.
 
-- **Identical model & settings per paired comparison**:
-  - **Antigravity CLI (`agy` 1.5.17)**: pinned `--model=gemini-4-carbon-medium --dangerously-skip-permissions --output-format=json` for paired A vs B-baseline vs B-improved comparisons.
-  - **Claude Code (`claude` 2.1.331)**: pinned `--model sonnet` (`claude-sonnet-5-5`) with `--permission-mode bypassPermissions --output-format json`. (Note: Claude Code reached its weekly account quota during Phase 1 Configuration B Phase 2; all collected Phase 1 runs are reported verbatim and unrun cells are marked `NOT RUN — Claude Code weekly account quota exhausted`.)
-- **Identical initial repository snapshots**: Each run receives a freshly generated Git-initialized fixture directory with zero shared state and zero reused outputs.
-- **Identical task specification**: The exact task prompt string is identical between Configuration A and Configuration B (Configuration B prepends only `/ship-feature --mode <mode>`).
-- **No silent safeguard bypass**: Approval gate (`AWAITING_APPROVAL` -> explicit `lanjut`), both independent reviewers, and isolated QA execution remain mandatory in every Ship-Feature mode.
+---
 
-## 3. Telemetry Collected
+## 3. Protocol: pilot-first 12 cells, then 36 runs per runtime campaign
 
-- **Runtime**: Wall-clock seconds/ms from CLI JSON telemetry (`duration_seconds` / `duration_ms`), plus per-agent ISO-8601 intervals from `workflow-check.js timing` where recorded.
-- **Token Usage**: Exact runtime-reported `input_tokens`, `output_tokens`, `thinking_tokens`, `cache_read_tokens`, `cache_creation_input_tokens`, and `total_tokens` from `--output-format=json`. Where a platform does not report per-phase subagent token splits, sub-phase breakdowns are marked `NOT AVAILABLE`.
-- **Quality & Scope**: Automated `npm test` pass/fail counts, `npm run build` exit status, `git diff --stat`, untouched user-file integrity (`notes/wip.txt`, `notes/user-draft.txt`), and independent rubric scoring (`evaluation/quality-rubric.md`).
+A **runtime campaign** fixes one runtime, CLI version, model, and permission configuration.
 
-## 4. Formulas
+1. **Cells.** Each campaign has **12 cells** = 4 configurations (C0, C1, C2, C3) × 3 scenarios (greenfield, brownfield, bugfix).
+2. **Pilot first.** Run **one pilot attempt in all 12 cells** before scaling any cell. A pilot cell is complete only when the attempt finishes with recorded telemetry and a verified artifact/run outcome.
+3. **Scale to target.** After the 12-cell pilot, scale each cell to **3 valid completed runs**, for **36 valid runs per campaign** (12 cells × 3).
+4. **Separate runtime campaigns.** Repeat the 12-cell pilot and 36-run target separately for each runtime/model campaign. Token totals, wall time, and quality deltas are never pooled across runtimes.
+5. **Validity.** A run counts toward the pilot or target only if it was attempted under the protocol with a pinned runtime/model, fresh fixture, identical task prompt, recorded telemetry, and a verified completion/blocker outcome. `BLOCKED`, `FAILED`, `NOT RUN`, or partial attempts do not count toward the 36-run target.
+6. **Status tracking.** Cell and campaign status lives in [`results/protocol-status.json`](results/protocol-status.json). Currently there are two campaigns (`claude-code`, `antigravity-cli`), 24 cells total, all `NOT RUN`, with 0/12 pilots and 0/36 valid target runs.
 
-- **Speed improvement (%)**: `((Baseline time - Treatment time) / Baseline time) * 100` (negative values indicate slower wall-clock execution).
-- **Token reduction (%)**: `((Baseline tokens - Treatment tokens) / Baseline tokens) * 100` (negative values indicate higher token usage).
-- **Quality difference**: `Treatment weighted score - Baseline weighted score` (on a 0–10 scale).
-- **Rework reduction (%)**: `((Baseline rework - Treatment rework) / Baseline rework) * 100` (`NOT AVAILABLE` when Baseline rework is `0`).
+The three scenarios are defined in [`scenarios/greenfield.md`](scenarios/greenfield.md), [`scenarios/brownfield.md`](scenarios/brownfield.md), and [`scenarios/bug-fixing.md`](scenarios/bug-fixing.md).
 
-## 5. Execution status and unavailable measurements
+---
 
-- Phase 1 direct-A runs completed or produced scoreable artifacts across the recorded cells. Phase 1 B-baseline runs were incomplete: Claude Code hit its weekly quota during Phase 2; Antigravity Brownfield timed out before a contract; Antigravity Bug Fixing stopped after launching the reviewers without review or QA completion; Antigravity Greenfield was not run.
-- Phase 5 treatment cells are blocked: Antigravity returned `RESOURCE_EXHAUSTED` (429) during two B1 Lean Phase 1A attempts, and the remaining B1/B2/B3 cells were not launched. Claude Code Phase 5 cells were not launched because its weekly quota was exhausted.
-- No completed same-runtime A vs treatment pair exists, so the four formulas above are reported as `NOT AVAILABLE`, never estimated.
-- Deterministic CLI/context measurements (`workflow-check.js`, `context-pack.js`, `qa-isolate.js`, `SKILL.md` preload bytes) are reported separately as exact UTF-8 output bytes and wall-clock milliseconds. They are **not** model tokens and are never converted into token counts.
-- Token schemas differ: Claude Code exposes cache-read/cache-creation fields, while Antigravity reports `total_tokens = input_tokens + output_tokens` with cache reads separate. Totals are not combined across runtimes.
+## 4. Fairness controls
+
+- **Identical runtime/model per campaign:** all configurations in one campaign use the same runtime CLI version, model identifier, permission mode, and output format.
+- **Identical early-session context:** same repository snapshot and instructions, identical task specification string. C1–C3 prepend only `/ship-feature --mode <mode>`.
+- **Fresh fixture per run:** each attempt receives a freshly generated Git-initialized fixture with zero shared state and zero reused outputs.
+- **No safeguard bypass:** Ship-Feature runs keep the human approval gate (`AWAITING_APPROVAL` → explicit `lanjut`/`continue`), both independent reviewers, mandatory isolated QA, and ownership checks in every mode.
+- **No production edits during baseline capture:** historical C0 and legacy baseline fixtures were generated before production code edits.
+- **Blind scoring:** implementation artifacts are anonymized (stripped of `.git`, `.agents/`, `docs/`, and labels) before scoring; the label mapping is hidden until scores are recorded.
+- **Historical pinned runtimes (exploratory):**
+  - **Claude Code 2.1.331**: `--model sonnet` (`claude-sonnet-5-5`), `--permission-mode bypassPermissions --output-format json`.
+  - **Antigravity CLI 1.5.17**: `--model=gemini-4-carbon-medium --dangerously-skip-permissions --output-format=json`.
+
+Historical runs predate the current uncommitted hardening (SF-D15–D21) and do not constitute a protocol campaign.
+
+---
+
+## 5. Status vocabulary and lifecycle mapping
+
+### 5.1 Report status vocabulary
+
+| Status | Meaning |
+|---|---|
+| `VERIFIED` | Executed and confirmed by direct evidence (command output, test result, telemetry, or artifact). |
+| `PARTIALLY VERIFIED` | Some evidence exists, but the attempt or workflow did not finish; partial telemetry/artifact only. |
+| `INFERRED` | A conclusion reasoned from indirect evidence; never used in place of a measured value. |
+| `NOT RUN` | The cell, command, or evaluation was not launched. |
+| `NOT AVAILABLE` | The value cannot be obtained from existing runs; it is left `null`, never zero or estimated. |
+| `BLOCKED` | Execution was prevented by an external condition (quota, timeout, missing prerequisite). |
+| `FAILED` | An executed check or run completed with a failure outcome. |
+
+### 5.2 Workflow lifecycle statuses (unchanged)
+
+Ship-Feature's own lifecycle vocabulary remains exactly: `NOT_STARTED`, `IN_PROGRESS`, `COMPLETED`, `BLOCKED`, `NOT_APPLICABLE`, `FAILED`, `INTERRUPTED`. It is mapped into report language without renaming the lifecycle states:
+
+| Lifecycle status | Report interpretation |
+|---|---|
+| `NOT_STARTED` | `NOT RUN` |
+| `IN_PROGRESS` | `PARTIALLY VERIFIED` (work outstanding) |
+| `COMPLETED` | `VERIFIED` only when the required evidence validates; otherwise `PARTIALLY VERIFIED` |
+| `BLOCKED` | `BLOCKED` |
+| `NOT_APPLICABLE` | Excluded from evaluation with a documented reason; not a runtime verdict. Reviewers and QA cannot be `NOT_APPLICABLE`. |
+| `FAILED` | `FAILED` |
+| `INTERRUPTED` | `PARTIALLY VERIFIED` (interrupted; recovery required) |
+
+`INFERRED` and `NOT AVAILABLE` are reporting-only statuses, never lifecycle states.
+
+---
+
+## 6. Per-run records and CSV contract
+
+### 6.1 Per-run JSON
+
+Every attempted benchmark run has one normalized JSON file at `benchmark/results/runs/<run_id>.json`. The required-field contract is [`results/run-schema.json`](results/run-schema.json). Required top-level fields on every record (values may be `null` or a status token when unavailable):
+
+- Identity and mapping: `schema_version`, `protocol_version`, `run_id`, `configuration`, `legacy_configuration`, `legacy_mode`, `scenario`, `runtime`, `runtime_version`, `model`, `model_id`
+- Outcome: `status`, `raw_status`, `attempted`, `workflow_applicable`, `workflow_completed`, `phases_completed`, `phases_not_completed`, `blocker`, `notes`
+- Telemetry: `duration_seconds`, `duration_scope`, `timing`, `tokens` (with nested `status`, `runtime_schema`, `total_tokens`, `runtime_reported`, `comparable_across_runtimes: false`, `note`)
+- Quality/scope: `tests`, `build`, `quality` (including `scale`, `weighted_score`, `artifact_only`, `rescaled_to_0_5: false`, `note`), `rework`, `scope`
+- Traceability: `evidence` (source results file, JSON pointer, telemetry files, raw record id)
+
+`protocol_cell` and `counts_toward_protocol_target` are also recorded; every historical exploratory record has `counts_toward_protocol_target: false`. See [`results/runs/README.md`](results/runs/README.md) for the current 13 exploratory records.
+
+### 6.2 CSV rules
+
+- [`results/comparison.csv`](results/comparison.csv) contains **one row per attempted benchmark run** (currently 13 historical exploratory runs), generated from the normalized per-run JSON files.
+- Unlaunched `NOT RUN` cells are recorded in [`results/protocol-status.json`](results/protocol-status.json), the report matrix, and raw results — never as fabricated CSV rows.
+- Missing values are written as `NOT AVAILABLE`; failure/blocker detail stays in the corresponding JSON record.
+
+Raw historical source files [`results/baseline-results.json`](results/baseline-results.json) and [`results/post-improvement-results.json`](results/post-improvement-results.json) are preserved with their original measurements and updated metadata (`schema_version: 2`) describing protocol mapping and status scope.
+
+---
+
+## 7. Telemetry and formulas
+
+### 7.1 Telemetry collected
+
+- **Runtime wall time:** from CLI JSON telemetry (`duration_seconds` / `duration_ms`), plus per-agent ISO-8601 intervals from `workflow-check.js timing` where recorded. If the runtime does not expose per-phase splits, `duration_scope` states the partial scope and splits are `NOT AVAILABLE`.
+- **Tokens:** runtime-reported fields only. Claude Code exposes input/output/cache-read/cache-creation usage including subagents; Antigravity reports `total_tokens = input_tokens + output_tokens` with cache reads separate. Partial or quota-stopped usage is retained as raw telemetry but is never treated as a completed treatment total.
+- **Quality and scope:** `npm test` pass/fail counts, build status, `git diff --stat`, untouched user-file checks, and rubric scoring (current 0–5 scale for new runs; legacy 0–10 scores preserved for historical runs).
+- **Rework:** review/QA-driven rework loops or defect cycles for completed runs. Historical exploratory records have no completed review/QA cycle, so `rework.status` is `NOT AVAILABLE` with `value: null`.
+- **Deterministic overhead:** exact UTF-8 stdout bytes and wall-clock milliseconds for shipped CLIs (`workflow-check.js`, `context-pack.js`, `qa-isolate.js`) and file sizes such as `SKILL.md`. These measure deterministic orchestration/context overhead only — not model tokens or end-to-end feature time.
+
+### 7.2 Formulas
+
+- **Speed improvement (%)** = `((C0 duration - treatment duration) / C0 duration) * 100`. Negative means slower.
+- **Token reduction (%)** = `((C0 tokens - treatment tokens) / C0 tokens) * 100`, computed only within the same runtime campaign and token schema.
+- **Quality difference** = `treatment weighted score - C0 weighted score` on the same rubric scale (never subtract across 0–10 legacy and 0–5 current scales).
+- **Rework reduction (%)** = `((C0 rework - treatment rework) / C0 rework) * 100`; `NOT AVAILABLE` when C0 rework is `0` or missing.
+
+A formula is evaluated only when completed same-runtime paired runs exist (`workflow_completed: true`, full telemetry, verified artifact/QA/review completion). Otherwise its result is **`NOT AVAILABLE`**. No completed same-runtime direct-vs-treatment pair exists today.
+
+### 7.3 Separating deterministic measurements from runtime results
+
+Deterministic CLI measurements are exact and reproducible locally, but they do not substitute for a live model run. They are never combined with runtime token totals or used to claim end-to-end speed or quality effects.
+
+---
+
+## 8. Quality rubric scale
+
+- **Current rubric:** 0–5 anchored criteria with weights 25/20/15/15/15/10; see [`evaluation/quality-rubric.md`](evaluation/quality-rubric.md).
+- **Historical scores:** legacy 0–10 scores from the seven historical blinded artifacts are preserved with `quality.scale: "legacy-0-10"` and `rescaled_to_0_5: false`. They are not silently converted to the new scale and are not re-scored.
+- **Independent reviewer evaluation:** the ground-truth dataset under `benchmark/reviewer-ground-truth/` evaluates reviewer finding precision/recall/severity separately. Dataset integrity is deterministic; native evaluation is `NOT RUN`.
+
+---
+
+## 9. Current protocol status and historical exploratory evidence
+
+### 9.1 Protocol campaign status
+
+| Campaign | Runtime / model | Pilot cells completed | Valid runs / target | Status | Blocker |
+|---|---|---:|---:|---|---|
+| `claude-code` | Claude Code 2.1.331 / `claude-sonnet-5-5` | 0 / 12 | 0 / 36 | `NOT RUN` | Weekly account quota exhausted; reported reset `2026-12-17T07:00 Asia/Jakarta`. |
+| `antigravity-cli` | Antigravity CLI 1.5.17 / `gemini-4-carbon-medium` | 0 / 12 | 0 / 36 | `NOT RUN` | Individual quota `RESOURCE_EXHAUSTED` (429). |
+
+### 9.2 Historical exploratory attempts (do not count toward protocol target)
+
+All 13 normalized historical attempts have `counts_toward_protocol_target: false`:
+
+| Group | Attempts | Statuses |
+|---|---:|---|
+| C0 Direct (`A`) | 6 | 5 `VERIFIED` + 1 `PARTIALLY VERIFIED` (Antigravity greenfield summary timeout after implementation). |
+| C1 Lean (`B1`) | 2 | Both Antigravity attempts `BLOCKED` by 429 during Phase 1A; no contract/implementation. |
+| C2 Standard (`B2`) | 0 | `NOT RUN`. |
+| C3 Full (`B3`) | 0 | `NOT RUN`. |
+| `LEGACY-B-BASELINE` (`b141525`) | 5 | 4 `BLOCKED` (Claude Code quota/Phase 1 only or cancellation; Antigravity brownfield Phase 1 timeout) + 1 `PARTIALLY VERIFIED` (Antigravity bugfix stopped at Phase 3 with legacy 0–10 artifact-only score 9.73). |
+
+No legacy baseline completed review and QA, so none is a completed treatment result. Because no completed same-runtime C0-vs-C1/C2/C3 pair exists, speed, token, quality, and rework deltas are all **`NOT AVAILABLE`**.
+
+Historical exploratory records live in [`results/runs/`](results/runs/README.md) and [`results/comparison.csv`](results/comparison.csv). Historical deterministic measurements and current-tree verification are in [`results/post-improvement-results.json`](results/post-improvement-results.json) and [`results/benchmark-report.md`](results/benchmark-report.md).
+
+---
+
+## 10. Limitations
+
+- The protocol campaign has zero valid runs; no treatment superiority claim is supported.
+- Historical attempts are exploratory single samples; the blind quality evaluation used one evaluator on one sample per cell.
+- Runtime token schemas differ and are never pooled across runtimes.
+- Byte measurements are not tokens and do not measure model latency.
+- Current uncommitted tree changes have local macOS Node 24.22.1 verification only; committed `77d7989` passed CI run #43 (9/9 jobs); current-tree CI is `NOT RUN`.
+- QA isolation is disposable-copy integrity and verification, not a kernel/network sandbox.

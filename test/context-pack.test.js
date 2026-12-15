@@ -207,6 +207,29 @@ test('context-pack --compact elides verbose NOT_APPLICABLE sections, filters Tas
   assert.strictEqual(badProf.status, 1);
 });
 
+test('every canonical agent heading resolves for single-profile extraction', () => {
+  const rolesPath = path.join(__dirname, '..', 'skills', 'ship-feature', 'references', 'agent-roles.md');
+  const rolesText = fs.readFileSync(rolesPath, 'utf8');
+  const keys = Object.keys(cp.AGENT_HEADINGS);
+  assert.strictEqual(keys.length, 9, 'all nine agents have heading mappings');
+  for (const agent of keys) {
+    const heading = cp.AGENT_HEADINGS[agent];
+    const escaped = heading.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+    assert.match(rolesText, new RegExp(`^## ${escaped}$`, 'm'), `${agent} heading must exist in agent-roles.md`);
+    const res = cp.extractAgentProfile({ agent });
+    assert.strictEqual(res.ok, true, `${agent}: ${res.error}`);
+    assert.strictEqual(res.heading, heading);
+    assert.match(res.markdown, /^## Shared bar \(all roles\)/m);
+    assert.ok(res.markdown.includes(`## ${heading}`), `${agent} profile included`);
+  }
+
+  const cli = spawnSync(process.execPath, [SCRIPT, 'profile', '--agent', 'quality-unslop-reviewer', '--json'], { encoding: 'utf8' });
+  assert.strictEqual(cli.status, 0, cli.stderr);
+  const payload = JSON.parse(cli.stdout);
+  assert.strictEqual(payload.ok, true);
+  assert.strictEqual(payload.heading, 'Quality, security, and audit reviewer');
+});
+
 test('context-pack: lean inheritance, invalid mode, transitive deps, single-task filter, unknown dep, and fenced code preservation', () => {
   const mkContract = ({ mode = 'lean', sec3 = 'Express API.', sec12 }) => [
     '## 1. Feature summary and goals\nBuild orders flow.',

@@ -3180,3 +3180,42 @@ test('workflow-check check --compact, punctuation-tolerant artifact status, and 
   assert.ok(Array.isArray(tJson.invalidIntervals) && tJson.invalidIntervals.length > 0, 'timing --compact preserves invalidIntervals');
   assert.ok(Array.isArray(tJson.duplicateAgents) && tJson.duplicateAgents.length > 0, 'timing --compact preserves duplicateAgents');
 });
+
+
+test('workflow-check CLI fails closed with clear errors instead of stack traces for missing or invalid inputs', () => {
+  const { spawnSync } = require('node:child_process');
+  const fs = require('node:fs');
+  const os = require('node:os');
+  const path = require('node:path');
+  const cli = path.join(__dirname, '..', 'skills', 'ship-feature', 'scripts', 'workflow-check.js');
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'sf-wf-cli-'));
+  try {
+    const cases = [
+      { args: ['revision'], stderr: /Usage: node workflow-check\.js revision/ },
+      { args: ['revision', path.join(dir, 'missing.md')], stderr: /File not found/ },
+      { args: ['revision', dir], stderr: /Not a file/ },
+      { args: ['validate'], stderr: /Usage: node workflow-check\.js validate/ },
+      { args: ['validate', 'task-contract'], stderr: /Usage: node workflow-check\.js validate/ },
+      { args: ['validate', 'task-contract', path.join(dir, 'missing.md')], stderr: /File not found/ },
+      { args: ['validate', 'unknown-kind', path.join(dir, 'missing.md')], stderr: /Unknown artifact kind/ },
+      { args: ['validate', 'task-contract', path.join(dir, 'missing.md'), '--bogus'], stderr: /Unknown option for validate/ },
+      { args: ['hash', path.join(dir, 'missing.md')], stderr: /File not found/ },
+      { args: ['timing', dir], stderr: /Not a file/ },
+      { args: ['timing', path.join(dir, 'missing.md'), '--bogus'], stderr: /Unknown option for timing/ },
+    ];
+    for (const c of cases) {
+      const res = spawnSync(process.execPath, [cli, ...c.args], { encoding: 'utf8' });
+      assert.strictEqual(res.status, 1, `${c.args.join(' ')} should exit 1`);
+      assert.match(res.stderr, c.stderr, `${c.args.join(' ')} stderr`);
+      assert.doesNotMatch(res.stderr, /at Object\.<anonymous>|TypeError \[|ENOENT:/, `${c.args.join(' ')} must not leak a stack trace`);
+    }
+
+    const valid = path.join(dir, 'contract.md');
+    fs.writeFileSync(valid, '## 1. Summary\nTest.\n', 'utf8');
+    const revision = spawnSync(process.execPath, [cli, 'revision', valid], { encoding: 'utf8' });
+    assert.strictEqual(revision.status, 0);
+    assert.match(revision.stdout, /^rev-[a-f0-9]{12}/);
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});

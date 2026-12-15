@@ -1,0 +1,124 @@
+{
+  "schema_version": 1,
+  "protocol_version": "C0-C3-pilot-12x3-v1",
+  "campaign": "historical-exploratory-2026-12-15",
+  "run_id": "phase1-B-base-claude-brownfield",
+  "protocol_cell": null,
+  "configuration": "LEGACY-B-BASELINE",
+  "legacy_configuration": "B-baseline (current Ship-Feature `b141525`, `--mode lean`)",
+  "legacy_mode": "lean",
+  "counts_toward_protocol_target": false,
+  "scenario": "brownfield",
+  "runtime": "Claude Code",
+  "runtime_version": "2.1.331",
+  "model": "claude-sonnet-5-5 (`--model sonnet`)",
+  "model_id": "claude-sonnet-5-5",
+  "status": "BLOCKED",
+  "raw_status": "INCOMPLETE_BLOCKED_QUOTA",
+  "attempted": true,
+  "duration_seconds": 165.331,
+  "duration_scope": "partial: Phase 1 only; workflow blocked before implementation",
+  "timing": {
+    "phase_1_seconds": 165.331,
+    "phase_2_attempt_seconds": 34.748,
+    "phase_2_attempt_http_status": 429
+  },
+  "tokens": {
+    "status": "NOT AVAILABLE",
+    "runtime_schema": "claude-code partial Phase 1 usage only (no completed-run total recorded)",
+    "total_tokens": null,
+    "runtime_reported": {
+      "phase_1_usage": {
+        "input_tokens": 32,
+        "output_tokens": 18446,
+        "thinking_tokens": 1768,
+        "cache_read_tokens": 1100206,
+        "cache_creation_tokens": 76848,
+        "total_tokens": null
+      },
+      "phase_1_model_usage": {
+        "input_tokens": 36,
+        "output_tokens": 26194,
+        "cache_read_input_tokens": 1114135,
+        "cache_creation_input_tokens": 82972,
+        "thinking_tokens": 3760,
+        "cost_usd": 0.6961275
+      }
+    },
+    "comparable_across_runtimes": false,
+    "note": "Partial Phase 1 only; no completed-run total exists. Raw usage is retained without deriving a total."
+  },
+  "workflow_applicable": true,
+  "workflow_completed": false,
+  "phases_completed": [
+    "Phase 1 contract + approval gate (rev-38f2f7e67dee)"
+  ],
+  "phases_not_completed": [
+    "Phase 2 implementation (backend-engineer subagent launch failed on quota)",
+    "Phase 3 reviewers",
+    "Phase 4 QA",
+    "Phase 5 summary"
+  ],
+  "tests": {
+    "status": "VERIFIED",
+    "exit_code": 1,
+    "total": 15,
+    "passed": 3,
+    "failed": 12,
+    "skipped": 0,
+    "note": null
+  },
+  "build": {
+    "status": "PASS",
+    "exit_code": 0
+  },
+  "quality": {
+    "status": "NOT RUN",
+    "scale": "legacy-0-10",
+    "weighted_score": null,
+    "criteria": null,
+    "blind_impl_id": null,
+    "evaluator_notes": [],
+    "artifact_only": false,
+    "rescaled_to_0_5": false,
+    "note": "NOT SCORED — incomplete (no source implementation; failing test file only)"
+  },
+  "rework": {
+    "status": "NOT AVAILABLE",
+    "value": null,
+    "note": "No completed review/QA rework count recorded for this exploratory run."
+  },
+  "scope": {
+    "git_diff_stat": "",
+    "untracked_files": [
+      "docs/",
+      "notes/user-draft.txt",
+      "test/status-priority.test.js"
+    ],
+    "user_files": {
+      "notes/wip.txt": {
+        "unchanged": true,
+        "sha256": "sha256:4b8ef56ab9311092"
+      },
+      "notes/user-draft.txt": {
+        "exists": true,
+        "bytes": 21,
+        "sha256": "sha256:23c1738b5c86c9d8"
+      }
+    },
+    "raw_fixture_dir": "/private/tmp/sf-bench-B-base-brownfield"
+  },
+  "blocker": "Claude Code weekly account quota exhausted (HTTP 429 usage_limit_reached; resets Dec 17 at 7am Asia/Jakarta)",
+  "notes": [
+    "Legacy pre-improvement baseline at b141525; explicit exclusion from C0-C3 treatment mapping."
+  ],
+  "evidence": {
+    "source_results_file": "benchmark/results/baseline-results.json",
+    "source_json_pointer": "/runs/7",
+    "telemetry_files": [
+      "/private/tmp/sf-bench-B-base-brownfield-p1.json",
+      "/private/tmp/sf-bench-B-base-brownfield-p2.json"
+    ],
+    "raw_record_run_id": "phase1-B-base-claude-brownfield"
+  }
+}
