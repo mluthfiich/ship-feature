@@ -14,16 +14,40 @@ const VALID_STATUSES = new Set([
   'NOT_STARTED', 'IN_PROGRESS', 'COMPLETED', 'BLOCKED', 'NOT_APPLICABLE', 'FAILED', 'INTERRUPTED',
 ]);
 const VALID_MODES = new Set(['lean', 'standard', 'full']);
+const CANONICAL_AGENTS = [
+  'pm-architect',
+  'researcher',
+  'ui-ux-designer',
+  'seo-specialist',
+  'backend-engineer',
+  'frontend-engineer',
+  'spec-compliance-reviewer',
+  'quality-unslop-reviewer',
+  'qa-engineer',
+];
+const ALL_AGENT_IDS = new Set(CANONICAL_AGENTS);
 const MANDATORY_AGENTS = ['pm-architect', 'spec-compliance-reviewer', 'quality-unslop-reviewer', 'qa-engineer'];
 const OPTIONAL_ROUTING_AGENTS = ['researcher', 'ui-ux-designer', 'seo-specialist', 'backend-engineer', 'frontend-engineer'];
 const ROUTING_AGENTS = new Set([...MANDATORY_AGENTS, ...OPTIONAL_ROUTING_AGENTS]);
 const ROUTING_DECISIONS = new Set(['REQUIRED', 'NOT_APPLICABLE']);
+const TASK_CATEGORIES = new Set([
+  'ANALYSIS', 'DEBUG', 'BUGFIX', 'IMPLEMENTATION', 'REFACTOR', 'REVIEW', 'TESTING',
+  'DOCUMENTATION', 'RESEARCH', 'UI_UX', 'SEO', 'DATABASE', 'PERFORMANCE', 'SECURITY', 'FEATURE',
+]);
+const VALID_PROFILES = new Set(['QUICK', 'COORDINATED', 'FULL']);
+const VALID_RISK_LEVELS = new Set(['LOW', 'MEDIUM', 'HIGH', 'CRITICAL']);
+const RISK_ORDER = { LOW: 0, MEDIUM: 1, HIGH: 2, CRITICAL: 3 };
+const PROFILE_ORDER = { QUICK: 0, COORDINATED: 1, FULL: 2 };
 const INVOCATION_USAGE = [
-  'Usage: /ship-feature [--mode lean|standard|full] [feature-prompt] [@path-to-prd.md]',
-  'Default mode: standard. A PRD is optional; a feature prompt and a PRD may be used together.',
+  'Usage: /ship-feature [--mode lean|standard|full] [--agent <id> | --agents a,b,c] [feature-prompt] [@path-to-prd.md]',
+  'Default mode: standard; default selection: automatic. A PRD is optional; a feature prompt and a PRD may be used together.',
+  '--mode changes execution depth. --agent/--agents select expertise manually; risk-required safeguards still apply.',
+  'Agent ids: pm-architect, researcher, ui-ux-designer, seo-specialist, backend-engineer, frontend-engineer, spec-compliance-reviewer, quality-unslop-reviewer, qa-engineer.',
   'Examples:',
   '  /ship-feature Implement authentication.',
   '  /ship-feature --mode lean Fix the validation bug.',
+  '  /ship-feature --agent backend-engineer Fix the rounding bug.',
+  '  /ship-feature --agents backend-engineer,frontend-engineer Add a usage dashboard.',
   '  /ship-feature --mode full Implement payments using @docs/prd/payment.md',
 ].join('\n');
 const REQUIRED_HEADINGS = {
@@ -115,6 +139,9 @@ function invocationError(error) {
     modeSource: null,
     featurePrompt: null,
     prdPath: null,
+    selectionMode: null,
+    selectedAgents: [],
+    selectionSource: null,
     error,
     usage: INVOCATION_USAGE,
   };
@@ -128,18 +155,42 @@ function validateModeValue(value) {
   return { ok: true, mode, modeSource: 'explicit' };
 }
 
+function canonicalizeAgentSelection(rawValue, { source, allowList }) {
+  const raw = String(rawValue || '').trim();
+  if (!raw) return invocationError(`Missing agent id for ${source}.`);
+  const parts = allowList ? raw.split(',') : [raw];
+  if (allowList && parts.some((part) => part.trim() === '')) {
+    return invocationError(`Empty agent id in ${source} "${raw}". Use comma-separated canonical agent ids.`);
+  }
+  const normalized = [];
+  const seen = new Set();
+  for (const part of parts) {
+    const id = part.trim().toLowerCase();
+    if (!id) return invocationError(`Empty agent id in ${source}.`);
+    if (!ALL_AGENT_IDS.has(id)) {
+      return invocationError(`Unknown agent id "${part.trim()}" in ${source}. Valid ids: ${CANONICAL_AGENTS.join(', ')}.`);
+    }
+    if (seen.has(id)) return invocationError(`Duplicate agent id "${id}" in ${source}.`);
+    seen.add(id);
+    normalized.push(id);
+  }
+  const ordered = CANONICAL_AGENTS.filter((id) => seen.has(id));
+  return { ok: true, selectedAgents: ordered };
+}
+
 function tokenizeInvocation(raw) {
-  return String(raw || '').match(/(?:@|--mode=)(?:"[^"]*"|'[^']*')|"[^"]*"|'[^']*'|\S+/g) || [];
+  return String(raw || '').match(/(?:@|--mode=|--agents=|--agent=)(?:"[^"]*"|'[^']*')|"[^"]*"|'[^']*'|\S+/g) || [];
 }
 
 // Parse the raw /ship-feature arguments once, deterministically. The mode flag
 // never becomes part of the feature requirement, the PRD stays optional, and a
-// legacy invocation with no flag selects standard mode.
+// legacy invocation with no flag selects standard mode and automatic agent
+// selection. --agent/--agents select expertise manually; safeguards still apply.
 function parseInvocation(rawArguments) {
   let tokens;
   if (Array.isArray(rawArguments)) {
     const cleaned = rawArguments[0] === '--' ? rawArguments.slice(1) : rawArguments.slice();
-    tokens = cleaned.length === 1 && /\s/.test(cleaned[0]) && /(?:^|\s)(?:--mode\b|@)/.test(cleaned[0])
+    tokens = cleaned.length === 1 && /\s/.test(cleaned[0]) && /(?:^|\s)(?:--mode\b|--agent\b|--agents\b|@)/.test(cleaned[0])
       ? tokenizeInvocation(cleaned[0])
       : cleaned;
   } else {
@@ -149,14 +200,23 @@ function parseInvocation(rawArguments) {
   let mode = 'standard';
   let modeSource = 'default';
   let prdPath = null;
+  let selectionSource = 'default';
+  let selectedAgents = [];
+  let selectionSet = false;
   const featureTokens = [];
+
+  const applySelection = (checked, source) => {
+    selectionSet = true;
+    selectionSource = source;
+    selectedAgents = checked.selectedAgents;
+  };
 
   for (let index = 0; index < tokens.length; index += 1) {
     const token = tokens[index];
     if (token === '--mode') {
       if (modeSource === 'explicit') return invocationError('Multiple --mode options; choose one.');
       const value = tokens[index + 1];
-      if (!value || value === '--' || value.startsWith('--mode')) {
+      if (!value || value === '--' || value.startsWith('--') || value.startsWith('@')) {
         return invocationError('Missing value for --mode. Use lean, standard, or full.');
       }
       index += 1;
@@ -174,7 +234,28 @@ function parseInvocation(rawArguments) {
       modeSource = 'explicit';
       continue;
     }
+    if (token === '--agent' || token === '--agents') {
+      if (selectionSet) return invocationError('Conflicting agent selection options; use only one --agent or --agents.');
+      const value = tokens[index + 1];
+      if (!value || value === '--' || value.startsWith('--') || value.startsWith('@')) {
+        return invocationError(`Missing value for ${token}. Use canonical agent ids.`);
+      }
+      index += 1;
+      const checked = canonicalizeAgentSelection(stripQuotes(value), { source: token, allowList: token === '--agents' });
+      if (!checked.ok) return checked;
+      applySelection(checked, token);
+      continue;
+    }
+    if (token.startsWith('--agent=') || token.startsWith('--agents=')) {
+      if (selectionSet) return invocationError('Conflicting agent selection options; use only one --agent or --agents.');
+      const flag = token.startsWith('--agent=') ? '--agent' : '--agents';
+      const checked = canonicalizeAgentSelection(stripQuotes(token.slice(token.indexOf('=') + 1)), { source: flag, allowList: flag === '--agents' });
+      if (!checked.ok) return checked;
+      applySelection(checked, flag);
+      continue;
+    }
     if (token.startsWith('--mode')) return invocationError(`Unknown mode option "${token}". Use --mode lean|standard|full.`);
+    if (token.startsWith('--agent')) return invocationError(`Unknown agent option "${token}". Use --agent <id> or --agents <id,id>.`);
     const bare = stripQuotes(token);
     if (bare.startsWith('@') && bare.length > 1) {
       const candidate = stripQuotes(bare.slice(1)).trim();
@@ -188,7 +269,17 @@ function parseInvocation(rawArguments) {
 
   const featurePrompt = featureTokens.join(' ').trim();
   if (!featurePrompt && !prdPath) return invocationError('Missing feature description or PRD path.');
-  return { ok: true, mode, modeSource, featurePrompt, prdPath, usage: INVOCATION_USAGE };
+  return {
+    ok: true,
+    mode,
+    modeSource,
+    featurePrompt,
+    prdPath,
+    selectionMode: selectionSet ? 'manual' : 'auto',
+    selectedAgents,
+    selectionSource,
+    usage: INVOCATION_USAGE,
+  };
 }
 
 // Compute a deterministic revision token over the contract body (sections 1-14,
