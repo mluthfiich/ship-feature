@@ -3891,27 +3891,82 @@ function computeResumeAction(workspaceDir) {
   return { action: 'BLOCKED_ASK_USER', reason: `Workflow is ${state.phase || 'UNKNOWN'}`, completedSteps, state };
 }
 
-const MUTATING_ACTION_RE = /\b(?:fix|implement|add|create|build|refactor|optimize|update|change|adjust|remove|erase|delete|drop|truncate|wipe|purge|execute|run|migrate|patch|write|break|harden|enable|redesign|integrate|modify|make|improve|secure|encrypt|hash|deploy|reset|revise|hapus|ubah|perbaiki|tambah|buat|migrasi)\b/i;
+const MUTATING_ACTION_RE = /\b(?:fix|implement|add|create|build|refactor|optimize|update|change|adjust|remove|erase|delete|drop|truncate|wipe|purge|execute|run|migrate|patch|write|break|harden|enable|redesign|integrate|modify|make|improve|secure|encrypt|hash|deploy|reset|revise|hapus|ubah|perbaiki|tambah|buat|migrasi|kosongkan|hilangkan|perbarui|ganti)\b/i;
 const READ_ONLY_PREFIX_RE = /^(?:explain|what\s+is|what\s+are|why\s+(?:is|are|does|do)|how\s+does|how\s+do|summarize|read|inspect|find\s+where|locate\s+where|analyze\s+why|trace\s+why|walk\s+through|understand|jelaskan|mengapa)\b/i;
 const EDUCATIONAL_NEGATION_RE = /\b(?:should\s+not|must\s+not|never|avoid|without|don't|do\s+not|jangan|tidak\s+boleh|dilarang|hindari)\s+(?:be\s+)?(?:deleted?|dropped?|truncated?|wiped?|purged?|modified|changed|removed?|erased?|executed|migrated|broken|hapus|ubah)\b/gi;
 const SENSITIVE_PATH_RE = /(?:^|[\/\s])(?:auth|session|permissions?|jwt|oauth|rbac|security|crypto|password|payments?|billing|checkout|migrations?|prisma\/migrations?)(?:[\/\._-]|\b)/i;
 
-// Unified intent classifier shared by risk assessment and AUTO routing so
-// read-only vs mutating actions (e.g. "inspect ... and improve security") stay consistent.
+// Unified clause-aware intent classifier shared by risk assessment and AUTO routing.
+// Distinguishes negated prohibitions, pure read-only clauses, pure documentation clauses,
+// and affirmative mutating clauses so doc/read-only prefixes never mask real mutations.
 function classifyIntent(featurePrompt) {
   const text = String(featurePrompt || '').trim();
-  const strippedNegation = text.replace(EDUCATIONAL_NEGATION_RE, '');
-  const hasMutatingAction = MUTATING_ACTION_RE.test(strippedNegation);
-  const hasInvestigate = /\binvestigate\b/i.test(text);
-  const isReadOnlyAnalysis = READ_ONLY_PREFIX_RE.test(text) && !hasMutatingAction && !hasInvestigate;
-  return { text, hasMutatingAction, hasActionOrInvestigate: hasMutatingAction || hasInvestigate, isReadOnlyAnalysis };
+  const rawClauses = text
+    .split(/(?:[,.;]+|\b(?:and|but|then|dan|tetapi|tapi|lalu)\b)/i)
+    .map((c) => c.trim())
+    .filter(Boolean);
+
+  const CLAUSE_NEGATION_RE = /^(?:do\s+not|don't|never|avoid|jangan|tidak\s+boleh|dilarang|hindari)\b|\b(?:must\s+not|should\s+not|must\s+be\s+avoided|never|jangan|tidak\s+boleh)\b/i;
+  const DOC_CLAUSE_RE = /^(?:document|dokumentasikan|tuliskan\s+panduan)\b|\b(?:docs?|documentation|readme|changelog|typo\b|guide|procedure|prosedur)\b/i;
+  const CODE_MUTATION_NOUN_RE = /\b(?:api|endpoint|sql|database|backend|frontend|css|ui|auth|security|null\s+check|validation|validasi|refactor|implement|build|bug|billing|payment|refund|settlement|fee|ledger|tax|reconciliation|pembayaran|penagihan|tagihan|pengembalian\s+dana|pelunasan|schema|migration|records?|data|accounts?|akun)\b/i;
+
+  const affirmativeClauses = [];
+  let hasDocClause = false;
+  let hasReadOnlyClause = false;
+  let hasAffirmativeMutation = false;
+
+  for (const clause of rawClauses) {
+    const cleaned = clause.replace(EDUCATIONAL_NEGATION_RE, '').trim();
+    const isReadOnly = READ_ONLY_PREFIX_RE.test(cleaned) && !MUTATING_ACTION_RE.test(cleaned) && !/\binvestigate\b/i.test(cleaned);
+    if (isReadOnly) {
+      hasReadOnlyClause = true;
+      continue;
+    }
+
+    const withoutDocPrefix = cleaned.replace(/^(?:document|dokumentasikan|tuliskan\s+panduan)\b/i, '').trim();
+    const isPureDocClause = (
+      /^(?:document|dokumentasikan|tuliskan\s+panduan)\b/i.test(cleaned)
+      && !MUTATING_ACTION_RE.test(withoutDocPrefix)
+    ) || (
+      DOC_CLAUSE_RE.test(cleaned)
+      && !/\b(?:implement|build|refactor|delete|drop|erase|remove|wipe|kosongkan|hilangkan|ubah|hapus)\b/i.test(cleaned)
+      && (!CODE_MUTATION_NOUN_RE.test(cleaned) || /\b(?:documentation|readme|changelog|typo|guide|procedure|prosedur|policy)\b/i.test(cleaned))
+    );
+
+    if (isPureDocClause) {
+      hasDocClause = true;
+      continue;
+    }
+
+    const isNegated = CLAUSE_NEGATION_RE.test(clause) || (!cleaned && clause.length > 0);
+    if (isNegated) continue;
+
+    affirmativeClauses.push(cleaned || clause);
+    if (MUTATING_ACTION_RE.test(cleaned) || /\binvestigate\b/i.test(cleaned) || CODE_MUTATION_NOUN_RE.test(cleaned)) {
+      hasAffirmativeMutation = true;
+    }
+  }
+
+  const affirmativeText = affirmativeClauses.join(' ').trim();
+  const isDocsOnly = !hasAffirmativeMutation && hasDocClause;
+  const isReadOnlyAnalysis = !hasAffirmativeMutation && !isDocsOnly && hasReadOnlyClause;
+
+  return {
+    text,
+    affirmativeText,
+    hasMutatingAction: hasAffirmativeMutation,
+    hasActionOrInvestigate: hasAffirmativeMutation || /\binvestigate\b/i.test(affirmativeText),
+    isDocsOnly,
+    isReadOnlyAnalysis,
+  };
 }
 
 // Deterministic intent- and impact-aware risk classifier (fail-safe on invalid explicit
 // overrides, monotonic against downgrades, and context-aware to avoid read-only
 // discussion or UI-styling false positives).
 function classifyRisk(featurePrompt, { prdPath = null, riskOverride = null, initialRisk = null, affectedPaths = [] } = {}) {
-  const { text: promptText, isReadOnlyAnalysis } = classifyIntent(featurePrompt);
+  const intent = classifyIntent(featurePrompt);
+  const promptText = intent.affirmativeText || intent.text;
   const pathsList = (Array.isArray(affectedPaths) ? affectedPaths : [affectedPaths])
     .flatMap((p) => String(p || '').split(','))
     .map((p) => p.trim())
@@ -3919,14 +3974,14 @@ function classifyRisk(featurePrompt, { prdPath = null, riskOverride = null, init
   const pathsText = pathsList.join(' ');
   const combinedText = `${promptText} ${pathsText}`.trim();
 
-  const destructiveRe = /\b(?:drop\s+(?:(?:production|prod)\s+)?(?:table|database|db|schema|collection)|truncate\b|rm\s+-rf|delete\s+(?:all\s+)?(?:(?:customer|user|prod|production)\s+)*records|delete\s+all|remove\s+(?:all\s+)?(?:customer|user)\s+accounts?\s+in\s+bulk|erase\s+(?:historical\s+|all\s+)?(?:(?:customer|user|prod|production)\s+)*data|hapus\s+(?:semua\s+)?(?:data|rekaman|akun|tabel|database)|wipe\b|purge\b|irreversible|production[- ]data|destroy\s+(?:data|db|database)|mass\s+delet\w*|reset\s+production|nuke\b)\b/i;
-  const securityBoundaryRe = /\b(?:auth(?:entication|orization)?\s+bypass|authorization\s+checks?|authorization|jwt|oauth|rbac|idor|csrf|xss|sql\s*injection|command\s*injection|path\s*traversal|ssrf|secrets?|credentials?|password\s+hash\w*|hashing|encrypt(?:ion)?|decrypt(?:ion)?|object[- ]level\s+auth\w*|permission\s+check|user\s+permissions?|access\s+control|account\s+recovery|security[- ]sensitive|security\s+boundary|(?:improve|harden|fix|update)\s+security|break\s+(?:public\s+)?api|breaking\s+(?:api|change|migration)|(?:production\s+)?(?:database\s+)?schema\s+migration|database\s+migration|migrate\s+(?:the\s+)?(?:(?:customer|user|production|prod)\s+)?(?:database\s+)?schema|billing\s+(?:calculation|logic|rules|engine)|pembayaran|refund\s+checkout)\b/i;
-  const authOrPaymentLogicRe = /\b(?:implement|fix|add|update|change|harden|refactor|migrate|verify|validate|bypass|execute|make|improve|secure|ubah|perbaiki)\b.*\b(?:authentication|authorization|account\s+recovery|user\s+permissions?|login\s+flow|session\s+token|payment\s+(?:transaction\s+)?(?:processing|gateway|webhook|charge|refund)|billing\s+(?:calculation|engine|webhook|charge|rules)|checkout\s+(?:flow|api|payment|refund)|pembayaran|stripe)\b/i;
+  const destructiveRe = /\b(?:drop\s+(?:(?:the|all)\s+)?(?:(?:production|prod)\s+)?(?:table|database|db|schema|collection)|truncate\b|rm\s+-rf|delete\s+(?:all\s+)?(?:(?:customer|user|prod|production)\s+)*records|delete\s+all|remove\s+(?:all\s+)?(?:customer|user)\s+accounts?\s+in\s+bulk|erase\s+(?:historical\s+|all\s+)?(?:(?:customer|user|prod|production)\s+)*data|hapus\s+(?:(?:massal|seluruh|semua)\s+)+(?:data|rekaman|akun|tabel|database)(?:\s+(?:pelanggan|pengguna|customer|user|transaksi))?|kosongkan\s+(?:database|db|tabel)(?:\s+(?:produksi|production))?|hilangkan\s+(?:seluruh|semua)\s+data|hapus\s+tabel\b.*\bpermanen|wipe\b|purge\b|irreversible|production[- ]data|destroy\s+(?:data|db|database)|mass\s+delet\w*|reset\s+production|nuke\b)\b/i;
+  const securityBoundaryRe = /\b(?:auth(?:entication|orization)?\s+bypass|authorization\s+checks?|authorization|jwt|oauth|rbac|idor|csrf|xss|sql\s*injection|command\s*injection|path\s*traversal|ssrf|secrets?|credentials?|password\s+hash\w*|hashing|encrypt(?:ion)?|decrypt(?:ion)?|object[- ]level\s+auth\w*|permission\s+check|user\s+permissions?|access\s+control|account\s+recovery|security[- ]sensitive|security\s+boundary|(?:improve|harden|fix|update)\s+security|break\s+(?:public\s+)?api|breaking\s+(?:api|change|migration)|(?:production\s+)?(?:database\s+)?schema\s+migration|database\s+migration|migrate\s+(?:the\s+)?(?:(?:customer|user|production|prod)\s+)?(?:database\s+)?schema|billing\s+(?:calculation|logic|rules|engine)|refund\s+(?:calculation|logic|processing|checkout)|payment\s+(?:fee|fees|processing|gateway|refund)|fee\s+(?:calculation|formulas?)|settlement(?:\s+rules)?|chargeback|reconciliation|financial\s+ledger|tax\s+calculation|subscription\s+charging|invoice\s+generation\s+logic|penagihan|perhitungan\s+(?:tagihan|pajak|pengembalian\s+dana)|biaya\s+transaksi|pengembalian\s+dana|pelunasan|rekonsiliasi\s+keuangan|pencatatan\s+transaksi|aturan\s+(?:tagihan|settlement)|logika\s+pembayaran)\b/i;
+  const authOrPaymentLogicRe = /\b(?:implement|fix|add|update|change|harden|refactor|migrate|verify|validate|bypass|execute|make|improve|secure|ubah|perbaiki|ganti|perbarui)\b.*\b(?:authentication|authorization|account\s+recovery|user\s+permissions?|login\s+flow|session\s+token|payment\s+(?:transaction\s+|fee\s+)?(?:processing|gateway|webhook|charge|refund|calculation|formulas?)|billing\s+(?:calculation|engine|webhook|charge|rules)|checkout\s+(?:flow|api|payment|refund)|pembayaran|penagihan|tagihan|pengembalian\s+dana|settlement|stripe)\b/i;
   const isUiStylingOnly = /\b(?:css|style|styling|alignment|align|padding|margin|color|theme|dark\s+mode|light\s+mode|toggle|icon|label|font|spacing|layout|responsive|hover|tooltip)\b/i.test(promptText)
     && !destructiveRe.test(combinedText)
     && !securityBoundaryRe.test(combinedText)
     && !(pathsList.length > 0 && SENSITIVE_PATH_RE.test(pathsText))
-    && !/\b(?:bypass|hashing|token|secret|credential|sql|database|migration|webhook|charge|refund|gateway|endpoint)\b/i.test(promptText);
+    && !/\b(?:bypass|hashing|token|secret|credential|sql|database|migration|webhook|charge|gateway|endpoint)\b/i.test(promptText);
   const isLocalizedNullOrTypoFix = /\b(?:null\s+check|null\s+validation|validasi\s+null|undefined\s+check|off[- ]by[- ]one|typo|guard\s+clause|nil\s+check)\b/i.test(promptText)
     && !destructiveRe.test(combinedText)
     && !securityBoundaryRe.test(combinedText)
@@ -3935,7 +3990,7 @@ function classifyRisk(featurePrompt, { prdPath = null, riskOverride = null, init
 
   let autoRisk = 'LOW';
   let autoReason = 'Localized, low-impact daily engineering task';
-  if (isReadOnlyAnalysis || /^(?:document|dokumentasikan)\b/i.test(promptText)) {
+  if (intent.isReadOnlyAnalysis || intent.isDocsOnly) {
     autoRisk = 'LOW';
     autoReason = 'Read-only analysis or documentation-only task; no mutating code operation';
   } else if (destructiveRe.test(combinedText)) {
@@ -4024,24 +4079,25 @@ function classifyAndRoute({
     }
   }
 
-  const { text, isReadOnlyAnalysis: isExplain } = classifyIntent(featurePrompt);
-  const isDocsOnly = (/^(?:document|dokumentasikan)\b/i.test(text) || /\b(?:docs?|documentation|readme|changelog|typo|comment)\b/i.test(text))
-    && !/\b(?:api|endpoint|sql|database|backend|frontend|css|ui|auth|security|null\s+check|validation|refactor|implement|build|bug|fix\s+(?:the\s+)?(?:null|api|ui|css|sql|bug))\b/i.test(text);
+  const intent = classifyIntent(featurePrompt);
+  const text = intent.affirmativeText || intent.text;
+  const isExplain = intent.isReadOnlyAnalysis;
+  const isDocsOnly = intent.isDocsOnly;
   const isSeoOnly = /\b(?:seo\s+audit|audit\s+(?:canonical|seo|sitemap|structured\s+data)|improve\s+seo\s+metadata|sitemap|robots\.txt|json-ld|meta\s+tags)\b/i.test(text)
     && !/\b(?:private\s+dashboard|authenticated|internal\s+tool)\b/i.test(text)
     && !/\b(?:implement|build|add\s+api)\b/i.test(text);
-  const isReviewOnly = !isSeoOnly && /\b(?:code\s+review|review\s+(?:this|the|pr|pull\s+request|diff|commit)|audit)\b/i.test(text) && !/\b(?:implement|add|build|fix|create|refactor|optimize)\b/i.test(text);
+  const isReviewOnly = !isSeoOnly && /\b(?:code\s+review|review\s+(?:this|the|pr|pull\s+request|diff|commit|[\w\s-]+\barchitecture\b)|audit)\b/i.test(text) && !/\b(?:implement|add|build|fix|create|refactor|optimize)\b/i.test(text);
   const isResearchOnly = /\b(?:research|evaluate\s+(?:sdk|library|framework)|compare\s+(?:the\s+)?(?:latest\s+|current\s+)?(?:sdk|libraries|sdks|tools|frameworks))\b/i.test(text) && !/\b(?:implement|add|build|fix|create)\b/i.test(text);
   const isUiDesignOnly = /\b(?:ui\/ux|wireframe|design\s+spec|user\s+journey|redesign\s+the\s+onboarding)\b/i.test(text) && !/\b(?:implement|build|code|css|component|fix|add\s+api)\b/i.test(text);
   const isTestOnly = /\b(?:write|add)\s+(?:unit\s+|integration\s+|regression\s+)?tests?\b/i.test(text)
     && !/\b(?:implement|build|redesign|migration)\b/i.test(text);
 
   const isPureUiStyling = /\b(?:css|style|styling|alignment|align|padding|margin|color|theme|dark\s+mode|light\s+mode|toggle|icon|label|font|spacing|layout|responsive|hover|tooltip)\b/i.test(text)
-    && !/\b(?:api|endpoint|server|sql|query|database|migration|schema|auth(?:entication|orization)?|jwt|oauth|rbac|password|hashing|webhook|gateway|charge|refund)\b/i.test(text)
+    && !/\b(?:api|endpoint|server|sql|query|database|migration|schema|auth(?:entication|orization)?|jwt|oauth|rbac|password|hashing|webhook|gateway|charge)\b/i.test(text)
     && !(pathsList.length > 0 && SENSITIVE_PATH_RE.test(pathsText));
   const pathNeedsBackend = /(?:^|[\/\s])(?:api|server|backend|db|sql|migrations?|auth|session|permissions?|payment|payments|billing|services?|controllers?|models?|routes?)(?:[\/\._-]|\b)/i.test(pathsText);
   const pathNeedsFrontend = /(?:^|[\/\s])(?:ui|frontend|components?|pages?|views?|styles?|css)(?:[\/\._-]|\b)|\.(?:tsx|jsx|vue|svelte|css|scss|html)\b/i.test(pathsText);
-  const needsBackend = (!isPureUiStyling && /\b(?:backend|api|endpoint|server|sql|query|database|migration|schema|validation|validasi|pagination|auth(?:entication|orization)?|account\s+recovery|user\s+permissions?|jwt|oauth|rbac|password|hashing|webhook|payment|billing|refund|pembayaran|invoice|order\s+service|customer\s+accounts?|user\s+data|data\s+customer|controller|service|repository|utility)\b/i.test(text))
+  const needsBackend = (!isPureUiStyling && /\b(?:backend|api|endpoint|server|sql|query|database|migration|schema|validation|validasi|pagination|auth(?:entication|orization)?|account\s+recovery|user\s+permissions?|jwt|oauth|rbac|password|hashing|webhook|payment|billing|refund|settlement|chargeback|reconciliation|ledger|tax|pembayaran|penagihan|tagihan|pengembalian\s+dana|pelunasan|transaksi|invoice|order\s+service|customer\s+accounts?|akun\s+pengguna|user\s+data|data\s+(?:customer|pelanggan)|controller|service|repository|utility)\b/i.test(text))
     || pathNeedsBackend;
   const needsFrontend = (/\b(?:frontend|rendering|ui\b|css|style|styling|alignment|dark\s+mode|toggle|layout|component|form|button|modal|dashboard|page|responsive|accessibility|a11y|html|react|vue|svelte|render|user\s+experience|\bux\b)\b/i.test(text)
     && !isDocsOnly)
