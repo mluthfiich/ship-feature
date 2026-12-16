@@ -3903,32 +3903,34 @@ function classifyRisk(featurePrompt, { prdPath = null, riskOverride = null, affe
   const pathsText = pathsList.join(' ');
   const combinedText = `${promptText} ${pathsText}`.trim();
 
-  const mutatingVerbRe = /\b(?:fix|implement|add|create|build|refactor|optimize|update|change|remove|delete|drop|truncate|wipe|purge|execute|run|migrate|patch|write|break|harden|enable|redesign|integrate|modify)\b/i;
-  const isReadOnlyAnalysisIntent = /^(?:explain|what\s+is|what\s+are|why\s+(?:is|are|does|do)|how\s+does|how\s+do|summarize|find\s+where|locate\s+where|analyze\s+why|trace\s+why|walk\s+through|understand)\b/i.test(promptText)
+  const mutatingVerbRe = /\b(?:fix|implement|add|create|build|refactor|optimize|update|change|adjust|remove|delete|drop|truncate|wipe|purge|execute|run|migrate|patch|write|break|harden|enable|redesign|integrate|modify|make)\b/i;
+  const isReadOnlyAnalysisIntent = /^(?:explain|what\s+is|what\s+are|why\s+(?:is|are|does|do)|how\s+does|how\s+do|summarize|read|inspect|find\s+where|locate\s+where|analyze\s+why|trace\s+why|walk\s+through|understand)\b/i.test(promptText)
     && !mutatingVerbRe.test(promptText);
 
   const destructiveRe = /\b(?:drop\s+(?:(?:production|prod)\s+)?(?:table|database|db|schema|collection)|truncate\b|rm\s+-rf|delete\s+(?:all\s+)?(?:(?:customer|user|prod|production)\s+)*records|delete\s+all|wipe\b|purge\b|irreversible|production[- ]data|destroy\s+(?:data|db|database)|mass\s+delet\w*|reset\s+production|nuke\b)\b/i;
-  const securityBoundaryRe = /\b(?:auth(?:entication|orization)?\s+bypass|authorization\s+checks?|jwt|oauth|rbac|idor|csrf|xss|sql\s*injection|command\s*injection|path\s*traversal|ssrf|secrets?|credentials?|password\s+hash\w*|hashing|encrypt(?:ion)?|decrypt(?:ion)?|object[- ]level\s+auth\w*|permission\s+check|access\s+control|security[- ]sensitive|security\s+boundary|break\s+(?:public\s+)?api|breaking\s+(?:api|change|migration)|(?:production\s+)?schema\s+migration|database\s+migration)\b/i;
-  const authOrPaymentLogicRe = /\b(?:implement|fix|add|update|change|harden|refactor|migrate|verify|validate|bypass|execute)\b.*\b(?:authentication|authorization|login\s+flow|session\s+token|payment\s+(?:transaction\s+)?(?:processing|gateway|webhook|charge|refund)|billing\s+(?:engine|webhook|charge)|checkout\s+(?:flow|api|payment)|stripe)\b/i;
+  const securityBoundaryRe = /\b(?:auth(?:entication|orization)?\s+bypass|authorization\s+checks?|authorization|jwt|oauth|rbac|idor|csrf|xss|sql\s*injection|command\s*injection|path\s*traversal|ssrf|secrets?|credentials?|password\s+hash\w*|hashing|encrypt(?:ion)?|decrypt(?:ion)?|object[- ]level\s+auth\w*|permission\s+check|user\s+permissions?|access\s+control|account\s+recovery|security[- ]sensitive|security\s+boundary|break\s+(?:public\s+)?api|breaking\s+(?:api|change|migration)|(?:production\s+)?(?:database\s+)?schema\s+migration|database\s+migration)\b/i;
+  const authOrPaymentLogicRe = /\b(?:implement|fix|add|update|change|harden|refactor|migrate|verify|validate|bypass|execute|make)\b.*\b(?:authentication|authorization|account\s+recovery|user\s+permissions?|login\s+flow|session\s+token|payment\s+(?:transaction\s+)?(?:processing|gateway|webhook|charge|refund)|billing\s+(?:engine|webhook|charge)|checkout\s+(?:flow|api|payment)|stripe)\b/i;
+  const sensitivePathRe = /(?:^|[\/\s])(?:auth|session|permissions?|jwt|oauth|rbac|security|crypto|password|payments?|billing|checkout|migrations?|prisma\/migrations?)(?:[\/\._-]|\b)/i;
   const isUiStylingOnly = /\b(?:css|style|styling|alignment|align|padding|margin|color|theme|dark\s+mode|light\s+mode|toggle|icon|label|font|spacing|layout|responsive|hover|tooltip)\b/i.test(promptText)
-    && !destructiveRe.test(promptText)
-    && !securityBoundaryRe.test(promptText)
+    && !destructiveRe.test(combinedText)
+    && !securityBoundaryRe.test(combinedText)
+    && !(pathsList.length > 0 && sensitivePathRe.test(pathsText))
     && !/\b(?:bypass|hashing|token|secret|credential|sql|database|migration|webhook|charge|refund|gateway|endpoint)\b/i.test(promptText);
   const isLocalizedNullOrTypoFix = /\b(?:null\s+check|null\s+validation|undefined\s+check|off[- ]by[- ]one|typo|guard\s+clause|nil\s+check)\b/i.test(promptText)
-    && !destructiveRe.test(promptText)
-    && !securityBoundaryRe.test(promptText)
+    && !destructiveRe.test(combinedText)
+    && !securityBoundaryRe.test(combinedText)
+    && !(pathsList.length > 0 && sensitivePathRe.test(pathsText))
     && !/\b(?:sql|database|migration|payment|billing|auth|jwt|oauth)\b/i.test(promptText);
-  const sensitivePathRe = /(?:^|[\/\s])(?:auth|jwt|oauth|rbac|security|crypto|password|payment|billing|checkout|migrations?|prisma\/migrations?)(?:[\/\._-]|\b)/i;
 
   let autoRisk = 'LOW';
   let autoReason = 'Localized, low-impact daily engineering task';
-  if (isReadOnlyAnalysisIntent && pathsList.length === 0) {
+  if (isReadOnlyAnalysisIntent) {
     autoRisk = 'LOW';
     autoReason = 'Read-only analysis or explanation; no mutating operation';
   } else if (destructiveRe.test(combinedText)) {
     autoRisk = 'CRITICAL';
     autoReason = 'Destructive or irreversible production/data operation';
-  } else if (!isUiStylingOnly && (securityBoundaryRe.test(combinedText) || authOrPaymentLogicRe.test(promptText) || (pathsList.length > 0 && mutatingVerbRe.test(promptText) && sensitivePathRe.test(pathsText)))) {
+  } else if (!isUiStylingOnly && (securityBoundaryRe.test(combinedText) || authOrPaymentLogicRe.test(promptText) || (pathsList.length > 0 && sensitivePathRe.test(pathsText)))) {
     autoRisk = 'HIGH';
     autoReason = pathsList.length > 0 && sensitivePathRe.test(pathsText)
       ? 'Affected paths touch security, auth, payment, or migration boundary'
@@ -4000,30 +4002,32 @@ function classifyAndRoute({
   }
 
   const text = String(featurePrompt || '').trim();
-  const hasActionVerb = /\b(?:fix|implement|add|create|build|refactor|optimize|update|change|remove|delete|drop|truncate|wipe|purge|execute|run|redesign|migrate|patch|integrate|write|enable|improve|harden|investigate|break)\b/i.test(text);
-  const isExplain = /^(?:explain|what\s+is|what\s+are|why\s+(?:is|are|does|do)|how\s+does|how\s+do|summarize|find\s+where|locate\s+where|analyze\s+why|trace\s+why|walk\s+through|understand)\b/i.test(text)
+  const hasActionVerb = /\b(?:fix|implement|add|create|build|refactor|optimize|update|change|adjust|remove|delete|drop|truncate|wipe|purge|execute|run|redesign|migrate|patch|integrate|write|enable|improve|harden|investigate|break|make)\b/i.test(text);
+  const isExplain = /^(?:explain|what\s+is|what\s+are|why\s+(?:is|are|does|do)|how\s+does|how\s+do|summarize|read|inspect|find\s+where|locate\s+where|analyze\s+why|trace\s+why|walk\s+through|understand)\b/i.test(text)
     && !hasActionVerb;
   const isDocsOnly = /\b(?:docs?|documentation|readme|changelog|typo|comment)\b/i.test(text)
     && !/\b(?:api|endpoint|sql|database|backend|frontend|css|ui|auth|security|null\s+check|validation|refactor|implement|build|bug|fix\s+(?:the\s+)?(?:null|api|ui|css|sql|bug))\b/i.test(text);
-  const isSeoOnly = /\b(?:seo\s+audit|audit\s+(?:canonical|seo|sitemap|structured\s+data)|sitemap|robots\.txt|json-ld|meta\s+tags)\b/i.test(text)
+  const isSeoOnly = /\b(?:seo\s+audit|audit\s+(?:canonical|seo|sitemap|structured\s+data)|improve\s+seo\s+metadata|sitemap|robots\.txt|json-ld|meta\s+tags)\b/i.test(text)
     && !/\b(?:private\s+dashboard|authenticated|internal\s+tool)\b/i.test(text)
-    && !/\b(?:implement|build|add\s+api|improve|fix|update)\b/i.test(text);
+    && !/\b(?:implement|build|add\s+api)\b/i.test(text);
   const isReviewOnly = !isSeoOnly && /\b(?:code\s+review|review\s+(?:this|the|pr|pull\s+request|diff|commit)|audit)\b/i.test(text) && !/\b(?:implement|add|build|fix|create|refactor|optimize)\b/i.test(text);
   const isResearchOnly = /\b(?:research|evaluate\s+(?:sdk|library|framework)|compare\s+(?:the\s+)?(?:latest\s+|current\s+)?(?:sdk|libraries|sdks|tools|frameworks))\b/i.test(text) && !/\b(?:implement|add|build|fix|create)\b/i.test(text);
   const isUiDesignOnly = /\b(?:ui\/ux|wireframe|design\s+spec|user\s+journey|redesign\s+the\s+onboarding)\b/i.test(text) && !/\b(?:implement|build|code|css|component|fix|add\s+api)\b/i.test(text);
   const isTestOnly = /\b(?:write|add)\s+(?:unit\s+|integration\s+|regression\s+)?tests?\b/i.test(text)
     && !/\b(?:implement|build|redesign|migration)\b/i.test(text);
 
+  const sensitivePathsRe = /(?:^|[\/\s])(?:auth|session|permissions?|jwt|oauth|rbac|security|crypto|password|payments?|billing|checkout|migrations?|prisma\/migrations?)(?:[\/\._-]|\b)/i;
   const isPureUiStyling = /\b(?:css|style|styling|alignment|align|padding|margin|color|theme|dark\s+mode|light\s+mode|toggle|icon|label|font|spacing|layout|responsive|hover|tooltip)\b/i.test(text)
-    && !/\b(?:api|endpoint|server|sql|query|database|migration|schema|auth(?:entication|orization)?|jwt|oauth|rbac|password|hashing|webhook|gateway|charge|refund)\b/i.test(text);
-  const pathNeedsBackend = /(?:^|[\/\s])(?:api|server|backend|db|sql|migrations?|auth|payment|billing|services?|controllers?|models?|routes?)(?:[\/\._-]|\b)/i.test(pathsText);
+    && !/\b(?:api|endpoint|server|sql|query|database|migration|schema|auth(?:entication|orization)?|jwt|oauth|rbac|password|hashing|webhook|gateway|charge|refund)\b/i.test(text)
+    && !(pathsList.length > 0 && sensitivePathsRe.test(pathsText));
+  const pathNeedsBackend = /(?:^|[\/\s])(?:api|server|backend|db|sql|migrations?|auth|session|permissions?|payment|payments|billing|services?|controllers?|models?|routes?)(?:[\/\._-]|\b)/i.test(pathsText);
   const pathNeedsFrontend = /(?:^|[\/\s])(?:ui|frontend|components?|pages?|views?|styles?|css)(?:[\/\._-]|\b)|\.(?:tsx|jsx|vue|svelte|css|scss|html)\b/i.test(pathsText);
-  const needsBackend = (!isPureUiStyling && /\b(?:backend|api|endpoint|server|sql|query|database|migration|schema|validation|pagination|auth(?:entication|orization)?|jwt|oauth|rbac|password|hashing|webhook|payment|invoice|order\s+service|controller|service|repository|utility)\b/i.test(text))
+  const needsBackend = (!isPureUiStyling && /\b(?:backend|api|endpoint|server|sql|query|database|migration|schema|validation|pagination|auth(?:entication|orization)?|account\s+recovery|user\s+permissions?|jwt|oauth|rbac|password|hashing|webhook|payment|invoice|order\s+service|controller|service|repository|utility)\b/i.test(text))
     || pathNeedsBackend;
-  const needsFrontend = (/\b(?:frontend|ui\b|css|style|styling|alignment|dark\s+mode|toggle|layout|component|form|button|modal|dashboard|page|responsive|accessibility|a11y|html|react|vue|svelte|render)\b/i.test(text)
+  const needsFrontend = (/\b(?:frontend|rendering|ui\b|css|style|styling|alignment|dark\s+mode|toggle|layout|component|form|button|modal|dashboard|page|responsive|accessibility|a11y|html|react|vue|svelte|render|user\s+experience|\bux\b)\b/i.test(text)
     && !isDocsOnly)
     || pathNeedsFrontend;
-  const needsUiUx = /\b(?:redesign|material\s+ui|new\s+screen|ux\s+flow|wireframe|design\s+system|layout\s+overhaul)\b/i.test(text);
+  const needsUiUx = /\b(?:redesign|material\s+ui|new\s+screen|ux\s+flow|user\s+experience|\bux\b|wireframe|design\s+system|layout\s+overhaul)\b/i.test(text);
   const needsSeo = /\b(?:public\b.*\bpage|seo|json-ld|canonical|sitemap|robots\.txt|search[- ]engine|indexable)\b/i.test(text)
     && !/\b(?:private\s+dashboard|authenticated|internal\s+tool)\b/i.test(text);
   const needsResearch = /\b(?:research|third[- ]party|external\s+api|oauth\s+provider|stripe|latest\s+spec|sdk\s+compatibility|compare\s+(?:the\s+)?(?:latest\s+|current\s+)?sdk)\b/i.test(text);
@@ -4333,11 +4337,14 @@ function main(argv) {
   if (cmd === 'route') {
     const rawArgs = argv.slice(1);
     let riskOverride = null;
+    let includeBrief = false;
     const affectedPaths = [];
     const cleaned = [];
     for (let i = 0; i < rawArgs.length; i += 1) {
       const tok = rawArgs[i];
-      if (tok === '--risk') {
+      if (tok === '--brief') {
+        includeBrief = true;
+      } else if (tok === '--risk') {
         if (i + 1 >= rawArgs.length || rawArgs[i + 1].startsWith('--')) {
           const errRes = { ok: false, error: 'Missing value for --risk. Expected LOW, MEDIUM, HIGH, or CRITICAL.' };
           console.log(JSON.stringify(errRes, null, 2));
@@ -4376,7 +4383,27 @@ function main(argv) {
       return 1;
     }
     const routed = classifyAndRoute({ ...parsed, riskOverride, affectedPaths });
-    console.log(JSON.stringify({ ...parsed, ...routed }, null, 2));
+    const { usage: _omitUsage, ...compactParsed } = parsed;
+    const out = { ...compactParsed, ...routed };
+    if (routed.ok && includeBrief && routed.profile !== 'FULL') {
+      const { buildDailyBrief } = require('./context-pack.js');
+      const briefRes = buildDailyBrief({
+        task: parsed.featurePrompt || '(PRD-backed task)',
+        category: routed.category,
+        profile: routed.profile,
+        risk: routed.risk,
+        selection: routed.selectionMode.toUpperCase(),
+        selectedAgents: routed.selectedAgents,
+        relevantPaths: routed.profile === 'COORDINATED' && (!routed.affectedPaths || routed.affectedPaths.length === 0)
+          ? ['(assign during targeted discovery)']
+          : routed.affectedPaths,
+        acceptance: routed.profile === 'COORDINATED'
+          ? [`Verify "${parsed.featurePrompt || 'task'}" behavior and integration tests`]
+          : [],
+      });
+      if (briefRes.ok) out.dailyBrief = briefRes.markdown;
+    }
+    console.log(JSON.stringify(out, null, 2));
     return routed.ok ? 0 : 1;
   }
   if (cmd === 'escalate') {

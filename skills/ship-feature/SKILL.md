@@ -6,7 +6,7 @@ argument-hint: "[--mode lean|standard|full] [--agent <id> | --agents a,b] [featu
 
 # ship-feature
 
-Input: `$ARGUMENTS` = optional `--mode lean|standard|full`, optional `--agent <id>` or `--agents a,b`, feature prompt, PRD path, or both. Parse and route once with `node scripts/workflow-check.js route -- <arguments>` (or `workflow-check.js mode -- <arguments>`) before anything else (`mode`, `selectionMode`, `selectedAgents`, `profile`, `risk`, `category`, `verification`). On error, print usage and stop. Never pass raw `$ARGUMENTS` to any agent. Verify any `prdPath` exists and is readable; else stop.
+Input: `$ARGUMENTS` = optional `--mode lean|standard|full`, optional `--agent <id>` or `--agents a,b`, feature prompt, PRD path, or both. Parse, route, and generate any daily brief in **one call** with `node scripts/workflow-check.js route --brief -- <arguments>` (or `workflow-check.js mode -- <arguments>`) before anything else (`mode`, `selectionMode`, `selectedAgents`, `profile`, `risk`, `category`, `verification`, `dailyBrief`). On error, print usage and stop. Never pass raw `$ARGUMENTS` to any agent. Verify any `prdPath` exists and is readable; else stop.
 
 You are the **orchestrator**. Coordinate, route by impact and risk, verify evidence, and report. Write workflow docs in the user's language. Never modify application code directly (for read-only analysis or safe documentation-only updates in `QUICK`, the orchestrator may inspect or update docs directly; all code edits go to the owning agent).
 
@@ -36,7 +36,7 @@ Load references **just-in-time** (never preload all seven): `references/executio
 
 ## Daily execution: QUICK and COORDINATED
 
-For `QUICK` and `COORDINATED` tasks without a formal contract, build a compact in-memory brief (`scripts/context-pack.js brief --task ... --category ... --profile ... --risk ...`) and apply **Ponytail** (`Understand -> Reuse -> Simplify -> Implement -> Verify`):
+For `QUICK` and `COORDINATED` tasks without a formal contract, reuse `dailyBrief` from `route --brief` (or `scripts/context-pack.js brief --task ...`) and apply **Ponytail** (`Understand -> Reuse -> Simplify -> Implement -> Verify`):
 
 - **`QUICK` (`LOW` / localized `MEDIUM`)**:
   - `ANALYSIS` (explain/diagnose): orchestrator inspects read-only and answers directly (0 implementation agents).
@@ -130,4 +130,5 @@ When `qa-engineer` is required (`FULL` or `HIGH`/`CRITICAL` risk), record a **wo
 
 ## Final report
 
-Include: selection (`AUTO`/`MANUAL`), profile (`QUICK`/`COORDINATED`/`FULL`), risk, mode, all nine agents (invoked or `NOT_APPLICABLE`), scope & architecture, research findings with their sources, UI/UX and SEO acceptance results if run, files changed, review & ranked audit findings (`pre-existing` separate), commands + real outputs, AC matrix, limitations & risks, boundary checks, timing (`scripts/workflow-check.js timing --compact` or `NOT AVAILABLE`), Git branch and commit (no commit/push/merge/deploy), `Token usage: NOT AVAILABLE FROM RUNTIME`, recommended next steps, and final status (`PASS`, `PASS WITH KNOWN LIMITATIONS`, or `BLOCKED`).
+- **QUICK (`0`–`1` agent)**: use a compact 6-line report (`Status`, `Selection / Profile / Risk / Mode`, `Files changed`, `Commands + real output`, `Diff check`, `Limitations`) without 9-agent tables.
+- **COORDINATED / FULL**: include selection (`AUTO`/`MANUAL`), profile (`QUICK`/`COORDINATED`/`FULL`), risk, mode, all nine agents (invoked or `NOT_APPLICABLE`), scope & architecture, research findings with their sources, UI/UX and SEO acceptance results if run, files changed, review & ranked audit findings (`pre-existing` separate), commands + real outputs, AC matrix, limitations & risks, boundary checks, timing (`scripts/workflow-check.js timing --compact` or `NOT AVAILABLE`), Git branch and commit (no commit/push/merge/deploy), `Token usage: NOT AVAILABLE FROM RUNTIME`, recommended next steps, and final status (`PASS`, `PASS WITH KNOWN LIMITATIONS`, or `BLOCKED`).

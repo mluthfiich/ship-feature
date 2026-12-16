@@ -518,3 +518,95 @@ test('Final hardening: intent-aware risk matrix, affectedPaths CLI reassessment,
   assert.strictEqual(resumeRes.state.agents.find((a) => a.name === 'frontend-engineer').status, 'IN_PROGRESS');
   assert.ok(resumeRes.completedSteps.includes('backend-engineer'));
 });
+
+test('Phase 2/3 hardening: path-aware UI-only false negatives, read-only on sensitive paths, and Section 6.1 routing matrix', () => {
+  // Section 4.1: UI-only prompt wording MUST NOT suppress sensitive affectedPaths
+  const safeBtn = wf.classifyAndRoute({ featurePrompt: 'Adjust button spacing', affectedPaths: ['src/components/button.tsx'] });
+  assert.strictEqual(safeBtn.risk, 'LOW');
+  assert.strictEqual(safeBtn.profile, 'QUICK');
+  assert.deepStrictEqual(safeBtn.selectedAgents, ['frontend-engineer']);
+
+  for (const [prompt, paths] of [
+    ['Adjust button spacing', ['src/auth/session.ts']],
+    ['Adjust spacing in the existing component.', ['src/auth/password-policy.js']],
+    ['Improve checkout layout', ['src/payments/payment-service.ts']],
+    ['Update account page', ['src/auth/permissions.ts']],
+    ['Change database labels', ['prisma/migrations/001_init.sql']],
+    ['Improve admin dashboard', ['src/middleware/authorization.ts']],
+  ]) {
+    const res = wf.classifyAndRoute({ featurePrompt: prompt, affectedPaths: paths });
+    assert.strictEqual(res.risk, 'HIGH', `sensitive path escalates "${prompt}" (${paths.join(',')})`);
+    assert.strictEqual(res.profile, 'FULL', `FULL profile for "${prompt}"`);
+    for (const m of ['pm-architect', 'spec-compliance-reviewer', 'quality-unslop-reviewer', 'qa-engineer']) {
+      assert.ok(res.selectedAgents.includes(m), `${prompt} includes ${m}`);
+    }
+  }
+
+  // Section 4.2: Read-only on sensitive path stays LOW
+  const readAuth = wf.classifyAndRoute({
+    featurePrompt: 'Explain how src/auth/session.ts works',
+    affectedPaths: ['src/auth/session.ts'],
+  });
+  assert.strictEqual(readAuth.risk, 'LOW');
+  assert.strictEqual(readAuth.category, 'ANALYSIS');
+  assert.deepStrictEqual(readAuth.selectedAgents, []);
+
+  // Section 6.1: Routing behavioral matrix
+  assert.deepStrictEqual(routePrompt('Explain how authentication works').routed.selectedAgents, []);
+  assert.deepStrictEqual(routePrompt('Fix a typo in README').routed.selectedAgents, []);
+  assert.deepStrictEqual(routePrompt('Fix an isolated backend bug').routed.selectedAgents, ['backend-engineer']);
+  assert.deepStrictEqual(routePrompt('Fix a frontend rendering issue').routed.selectedAgents, ['frontend-engineer']);
+  assert.deepStrictEqual(routePrompt('Improve checkout user experience').routed.selectedAgents, ['ui-ux-designer', 'frontend-engineer']);
+  assert.deepStrictEqual(routePrompt('Create a new REST API').routed.selectedAgents, ['backend-engineer']);
+  assert.deepStrictEqual(routePrompt('Add a frontend feature using a new API').routed.selectedAgents, ['backend-engineer', 'frontend-engineer']);
+  assert.deepStrictEqual(routePrompt('Improve SEO metadata').routed.selectedAgents, ['seo-specialist']);
+  assert.deepStrictEqual(routePrompt('Research a new framework').routed.selectedAgents, ['researcher']);
+  assert.deepStrictEqual(routePrompt('The checkout page is slow').routed.selectedAgents, ['frontend-engineer']);
+  assert.strictEqual(routePrompt('The checkout page is slow').routed.risk, 'LOW');
+  assert.deepStrictEqual(routePrompt('Update customer-facing page and API').routed.selectedAgents, ['backend-engineer', 'frontend-engineer']);
+
+  for (const secPrompt of ['Make account recovery safer', 'Change user permissions', 'Database schema migration']) {
+    const res = routePrompt(secPrompt).routed;
+    assert.strictEqual(res.risk, 'HIGH', secPrompt);
+    assert.strictEqual(res.profile, 'FULL', secPrompt);
+  }
+
+  // Section 5.3: QUICK -> COORDINATED due to discovery affectedPaths
+  const quickToCoord = wf.classifyAndRoute({
+    featurePrompt: 'Update user settings label',
+    affectedPaths: ['src/api/settings.js', 'src/ui/Settings.tsx'],
+  });
+  assert.strictEqual(quickToCoord.profile, 'COORDINATED');
+  assert.deepStrictEqual(quickToCoord.selectedAgents, ['backend-engineer', 'frontend-engineer']);
+});
+
+test('Token efficiency & error handling: single-call route --brief and fail-closed inputs', () => {
+  // 1. route --brief returns compact JSON + dailyBrief in a single CLI call (and omits verbose usage)
+  const quickBriefCli = spawnSync('node', [
+    wfCli, 'route', '--brief', '--', 'Fix API validation null check in order handler',
+  ], { encoding: 'utf8' });
+  assert.strictEqual(quickBriefCli.status, 0);
+  const quickOut = JSON.parse(quickBriefCli.stdout);
+  assert.strictEqual(quickOut.ok, true);
+  assert.strictEqual(quickOut.profile, 'QUICK');
+  assert.strictEqual(quickOut.usage, undefined, 'verbose usage omitted on route success');
+  assert.match(quickOut.dailyBrief, /^TASK: Fix API validation null check/m);
+  assert.match(quickOut.dailyBrief, /^SELECTION: AUTO/m);
+
+  // 2. route --brief for COORDINATED includes dailyBrief with acceptance
+  const coordBriefCli = spawnSync('node', [
+    wfCli, 'route', '--brief', '--paths', 'src/api/users.js,src/ui/UsersTable.tsx', '--', 'Add API pagination and table UI',
+  ], { encoding: 'utf8' });
+  assert.strictEqual(coordBriefCli.status, 0);
+  const coordOut = JSON.parse(coordBriefCli.stdout);
+  assert.strictEqual(coordOut.profile, 'COORDINATED');
+  assert.match(coordOut.dailyBrief, /^RELEVANT PATHS: src\/api\/users\.js, src\/ui\/UsersTable\.tsx/m);
+
+  // 3. Error handling: missing --paths value and empty daily brief task fail closed
+  const badPaths = spawnSync('node', [wfCli, 'route', '--paths'], { encoding: 'utf8' });
+  assert.strictEqual(badPaths.status, 1);
+  assert.match(JSON.parse(badPaths.stdout).error, /Missing value for --paths/i);
+
+  const emptyTaskBrief = cp.buildDailyBrief({ task: '', profile: 'QUICK', risk: 'LOW' });
+  assert.strictEqual(emptyTaskBrief.ok, false);
+});
