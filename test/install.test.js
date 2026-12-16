@@ -15,6 +15,9 @@ const skillFiles = [
   'references/security-checklist.md',
   'references/agent-roles.md',
   'references/audit-checklist.md',
+  'references/execution-modes.md',
+  'references/context-pack.md',
+  'scripts/context-pack.js',
   'scripts/qa-isolate.js',
   'scripts/workflow-check.js',
 ];

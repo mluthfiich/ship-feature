@@ -183,4 +183,22 @@ test('documentation and evidence files do not label historical commits as curren
   const corpus = readJsonFile('test/fixtures/windows-arg-corpus.json');
   assert.ok(Array.isArray(corpus.cases) && corpus.cases.length === 62, 'windows-arg-corpus.json must contain 62 cases');
   assert.strictEqual(new Set(corpus.cases.map((c) => c.id)).size, 62, 'windows-arg-corpus.json case IDs must be unique');
+
+  // Verify CHANGELOG.md exists and documents current package version.
+  const changelog = fs.readFileSync(path.join(root, 'CHANGELOG.md'), 'utf8');
+  assert.ok(changelog.includes(`## [${pkg.version}]`), `CHANGELOG.md must document version ${pkg.version}`);
+
+  // Verify installer docs never reference a nonexistent package name `ship-feature-skill`.
+  for (const rel of ['README.md', 'docs/operations-guide.md', 'scripts/install.js']) {
+    const content = fs.readFileSync(path.join(root, rel), 'utf8');
+    assert.doesNotMatch(content, /\bnpx\s+ship-feature-skill\b/, `${rel} must use npx github:mluthfiich/ship-feature`);
+  }
+
+  // Verify logo SVG and marketplace base64 logo URIs decode to valid SVG.
+  assert.ok(fs.existsSync(path.join(root, 'assets', 'ship-feature-logo.svg')), 'assets/ship-feature-logo.svg must exist');
+  for (const marketEntry of [claudeMarket.plugins[0], agyMarket.plugins[0]]) {
+    assert.match(marketEntry.logo, /^data:image\/svg\+xml;base64,[A-Za-z0-9+/=]+$/, 'marketplace logo must be valid SVG base64 data URI');
+    const decoded = Buffer.from(marketEntry.logo.split(',')[1], 'base64').toString('utf8');
+    assert.match(decoded.trim(), /^<svg\b[\s\S]*<\/svg>$/, 'decoded marketplace logo must be valid SVG markup');
+  }
 });

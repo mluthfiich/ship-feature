@@ -312,6 +312,7 @@ function prepareCopy(workspaceDir, opts = {}) {
   const tmpBase = realOrResolved(os.tmpdir());
   const copyDir = fs.mkdtempSync(path.join(tmpBase, COPY_PREFIX));
   const copyReal = realOrResolved(copyDir);
+  try { fs.chmodSync(copyReal, 0o700); } catch { /* Windows ignores POSIX mode bits */ }
   try {
     writeOwnershipMarker(copyReal);
   } catch (err) {
@@ -624,6 +625,7 @@ function runIsolated(workspaceDir, command, args = [], opts = {}) {
         ? path.resolve(opts.logDir)
         : fs.mkdtempSync(path.join(realOrResolved(os.tmpdir()), LOG_PREFIX));
       fs.mkdirSync(logDir, { recursive: true });
+      try { fs.chmodSync(logDir, 0o700); } catch { /* Windows ignores POSIX mode bits */ }
       logFile = allocateLogFile(logDir);
     } catch (err) {
       const cleanup = cleanupPreparedCopy();
@@ -827,6 +829,7 @@ function runIsolated(workspaceDir, command, args = [], opts = {}) {
           ...(cleanupError ? { cleanupError } : {}),
           ...(logWriteError ? { logWriteError } : {}),
           isolation: {
+            isolationModel: 'disposable_workspace_isolation',
             copyDir: copyInfo.copyDir,
             cleanedUp,
             blockedSymlinks: copyInfo.blockedSymlinks,
@@ -835,7 +838,16 @@ function runIsolated(workspaceDir, command, args = [], opts = {}) {
             envNames: Object.keys(buildChildEnv(process.env, opts.extraEnvNames)),
             fingerprintMatch: diff.ok,
             workspaceChanges: diff.changes,
-            limitationNote: 'Disposable copy without .git or credential files, secret-free environment allowlist, symlink-escape blocking, and before/after fingerprint verification. Not a kernel/OS sandbox and does not isolate the network unless combined with OS sandboxing (e.g., Antigravity commandExecutionPolicy: sandbox).',
+            enforcedBoundaries: {
+              filesystemWorkspaceCopy: true,
+              credentialExclusion: true,
+              envAllowlist: true,
+              symlinkEscapeBlocking: true,
+              processGroupTreeCleanup: true,
+              osFilesystemSandbox: false,
+              networkIsolation: false,
+            },
+            limitationNote: 'Disposable workspace isolation (copy without .git or credential files, 0o700 temp directories where supported, secret-free environment allowlist, symlink-escape blocking, process-tree timeout cleanup, and before/after fingerprint verification). Not an OS-level filesystem or network sandbox; do not run QA automatically on untrusted repositories without an external sandbox.',
           },
         });
       } catch (err) {

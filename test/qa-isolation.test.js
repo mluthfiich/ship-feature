@@ -753,3 +753,22 @@ test('runIsolated executes direct .exe without cmd.exe and resists sentinel inje
   assert.deepStrictEqual(JSON.parse(shimRes.stdout), injectionValues, 'all injection/percent/metachar/unicode args survive spaced .cmd shim unchanged');
   assert.strictEqual(fs.existsSync(path.join(ws, 'sentinel.txt')), false, 'no sentinel created in workspace');
 });
+
+test('qa-isolate reports honest disposable_workspace_isolation boundaries without claiming OS or network sandboxing', async () => {
+  const { ws, logDir } = makeWorkspace();
+  const res = await qa.runIsolated(ws, process.execPath, ['-e', 'process.exit(0)'], { logDir });
+  assert.strictEqual(res.status, 'PASS');
+  assert.strictEqual(res.isolation.isolationModel, 'disposable_workspace_isolation');
+  assert.deepStrictEqual(res.isolation.enforcedBoundaries, {
+    filesystemWorkspaceCopy: true,
+    credentialExclusion: true,
+    envAllowlist: true,
+    symlinkEscapeBlocking: true,
+    processGroupTreeCleanup: true,
+    osFilesystemSandbox: false,
+    networkIsolation: false,
+  });
+  assert.match(res.isolation.limitationNote, /Disposable workspace isolation/i);
+  assert.match(res.isolation.limitationNote, /Not an OS-level filesystem or network sandbox/i);
+  assert.match(res.isolation.limitationNote, /untrusted repositories/i);
+});

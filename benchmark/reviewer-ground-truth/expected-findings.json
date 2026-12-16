@@ -14,6 +14,17 @@
     "FAILED"
   ],
   "severity_levels": ["Critical", "High", "Medium", "Low"],
+  "finding_taxonomy": {
+    "categories": [
+      "expected_true_positive",
+      "valid_additional_finding",
+      "unsupported_finding",
+      "duplicate_finding",
+      "incorrect_finding",
+      "severity_mismatch"
+    ],
+    "rule": "Preserves the strict historical baseline matching_protocol where non-seeded observations were counted as false positives, while adding explicit taxonomy categories so valid additional findings with verified snapshot evidence can be adjudicated separately in future multi-adjudicator evaluations without altering historical baseline metrics."
+  },
   "matching_protocol": {
     "finding_match": "A reported finding matches an expected finding when it identifies the same root cause at the same affected file/endpoint; wording may differ. Matches are adjudicated before metric calculation.",
     "severity_accuracy": "Exact match between reported and expected severity for matched findings. Adjacent severity matches are reported separately as within_one_level.",
