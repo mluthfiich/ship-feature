@@ -195,7 +195,7 @@ function parseInvocation(rawArguments) {
 // excluding the mutable Workflow State block so status updates do not self-invalidate).
 function computeContractRevision(contractMarkdown) {
   const src = lf(contractMarkdown);
-  const cut = src.search(/^###\s+Workflow State\b/m);
+  const cut = src.search(/^(?:###\s+Workflow State|##\s+15\.\s+Workflow State)\b/im);
   const stableBody = (cut === -1 ? src : src.slice(0, cut)).trim();
   const digest = crypto.createHash('sha256').update(stableBody, 'utf8').digest('hex').slice(0, 12);
   return `rev-${digest}`;
@@ -511,7 +511,10 @@ function parseListField(raw) {
   if (!raw) return [];
   const cleaned = raw.trim();
   if (!cleaned || /^(?:none|n\/a|-)$/i.test(cleaned)) return [];
-  return cleaned.split(/[,;]/).map((s) => s.trim()).filter((s) => s && !/^(?:none|n\/a|-)$/i.test(s));
+  return cleaned
+    .split(/[,;]/)
+    .map((s) => s.trim().replace(/^`([^`]+)`$/, '$1').trim())
+    .filter((s) => s && !/^(?:none|n\/a|-)$/i.test(s));
 }
 
 const PHASE_1_SPECIALISTS = new Set(['researcher', 'ui-ux-designer', 'seo-specialist']);
@@ -576,7 +579,7 @@ function evaluateApiReadiness(sec7) {
   const text = lf(sec7 || '')
     .split('\n')
     .map((rawLine) => rawLine
-      .replace(/^\s*(?:[-*]\s+)?\*\*([^*]+)\*\*\s*:/, '$1:')
+      .replace(/^\s*(?:[-*]\s+)?\*\*([^*:]+)(?::\*\*|\*\*\s*:)/, '$1:')
       .replace(/^\s*[-*]\s+([A-Za-z][A-Za-z /()-]*:\s*)/, '$1')
       .replace(/^([A-Za-z][A-Za-z /()-]*:\s*)`([^`]+)`\s*$/, '$1$2'))
     .join('\n')
@@ -992,7 +995,7 @@ function parseCanonicalOwnership(contractMarkdown, { caseInsensitivePaths = defa
       const line = rawLine.trim();
       if (!line) continue;
       if (/^#/.test(line)) { inList = false; continue; }
-      const normalizedLine = line.replace(/^(?:[-*]\s+)?\*\*([^*]+)\*\*\s*:/, '$1:');
+      const normalizedLine = line.replace(/^(?:[-*]\s+)?\*\*([^*:]+)(?::\*\*|\*\*\s*:)/, '$1:');
       if (/^Allowed(?:\s+write)?\s+paths:\s*(.*)$/i.test(normalizedLine)) {
         explicit = true;
         inList = true;

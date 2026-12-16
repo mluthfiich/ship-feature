@@ -322,3 +322,55 @@ test('context-pack: lean inheritance, invalid mode, transitive deps, single-task
   assert.ok(fencedPack.markdown.includes('Before fence.\n\n```js'), 'excess blank lines & trailing spaces outside fence compacted');
   assert.ok(fencedPack.markdown.includes('```\n\nAfter fence.'), 'excess blank lines after fence compacted');
 });
+
+test('context-pack: canonical agent role aliases, deduplication, default role budgets, and revision-keyed cache reuse', () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'sf-cp-cache-'));
+  try {
+    const contractText = sampleContract();
+    const first = cp.buildContextPack({
+      role: 'backend-engineer',
+      contractText,
+      paths: ['`src/api/auth.js`', 'src/api/auth.js', 'test/auth.test.js'],
+      refs: ['docs/spec.md', 'docs/spec.md'],
+      focus: ['AC-1', 'ac-1'],
+      compact: true,
+      cacheDir: dir,
+    });
+    assert.strictEqual(first.ok, true);
+    assert.strictEqual(first.role, 'backend');
+    assert.strictEqual(first.cacheHit, false);
+    assert.strictEqual(first.budgetBytes, cp.DEFAULT_ROLE_MAX_BYTES.backend);
+    assert.strictEqual(first.budgetStatus, 'OK');
+    assert.deepStrictEqual(first.focus, ['AC-1']);
+    assert.strictEqual((first.markdown.match(/- src\/api\/auth\.js/g) || []).length, 1, 'duplicate allowed path removed');
+    assert.strictEqual((first.markdown.match(/- docs\/spec\.md/g) || []).length, 1, 'duplicate ref removed');
+
+    const second = cp.buildContextPack({
+      role: 'ship-feature:backend-engineer',
+      contractText,
+      paths: ['src/api/auth.js', 'test/auth.test.js'],
+      refs: ['docs/spec.md'],
+      focus: ['AC-1'],
+      compact: true,
+      cacheDir: dir,
+    });
+    assert.strictEqual(second.ok, true);
+    assert.strictEqual(second.cacheHit, true, 'identical revision/options reuses cached context pack');
+    assert.strictEqual(second.sha256, first.sha256);
+
+    const changed = cp.buildContextPack({
+      role: 'backend-engineer',
+      contractText: contractText.replace('Add health endpoint', 'Add health endpoint v2'),
+      paths: ['src/api/auth.js', 'test/auth.test.js'],
+      refs: ['docs/spec.md'],
+      focus: ['AC-1'],
+      compact: true,
+      cacheDir: dir,
+    });
+    assert.strictEqual(changed.ok, true);
+    assert.strictEqual(changed.cacheHit, false, 'modified contract invalidates cache key');
+    assert.notStrictEqual(changed.sha256, first.sha256);
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});

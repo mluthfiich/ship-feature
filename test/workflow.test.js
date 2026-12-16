@@ -3219,3 +3219,41 @@ test('workflow-check CLI fails closed with clear errors instead of stack traces 
     fs.rmSync(dir, { recursive: true, force: true });
   }
 });
+
+test('workflow-check handles native LLM bold-colon fields, backtick path lists, and ## 15. Workflow State revision stability', () => {
+  const sec7BoldColon = [
+    '- **API status:** AGREED',
+    '- **Interface:** HTTP',
+    '- **Method:** GET',
+    '- **Route:** `/api/notes`',
+    '- **Request DTO:** none',
+    '- **Response DTO:** `{ notes: [] }`',
+    '- **Validation:** q trimmed, max 200 chars',
+    '- **Errors:** 400 BAD_REQUEST',
+    '- **Authentication:** none (internal local tool)',
+    '- **Compatibility:** backward compatible',
+    '- **Unresolved decisions:** none',
+  ].join('\n');
+  const api = wf.evaluateApiReadiness(sec7BoldColon);
+  assert.strictEqual(api.status, 'AGREED');
+  assert.strictEqual(api.complete, true);
+
+  const contractBase = [
+    '## 1. Summary\nSearch notes.',
+    '## 7. API contract\n' + sec7BoldColon,
+    '## 8. Backend ownership\n- **Allowed write paths:** `src/server.js`, `test/server.test.js`',
+    '## 9. Frontend ownership\n- **Allowed write paths:** `public/index.html`, `public/app.js`',
+    '## 11. Shared files\nNone.',
+    '## 12. Task graph\nTask graph:\n- T1 | backend-engineer | deps: none | paths: src/server.js, test/server.test.js | ac: AC-1 | check: npm test\n- T2 | frontend-engineer | deps: none | paths: public/index.html, public/app.js | ac: AC-2 | check: npm test',
+    '## 15. Workflow State\nPhase: AWAITING_APPROVAL\nContract revision: rev-000000000000\nApproval: PENDING\n',
+  ].join('\n\n');
+
+  const own = wf.parseCanonicalOwnership(contractBase);
+  assert.strictEqual(own.hasCanonicalOwnership, true);
+  assert.deepStrictEqual(own.backendExclusive, ['src/server.js', 'test/server.test.js']);
+  assert.deepStrictEqual(own.frontendExclusive, ['public/index.html', 'public/app.js']);
+
+  const rev1 = wf.computeContractRevision(contractBase);
+  const rev2 = wf.computeContractRevision(contractBase.replace('rev-000000000000', rev1));
+  assert.strictEqual(rev2, rev1, '## 15. Workflow State updates must not change contract revision');
+});

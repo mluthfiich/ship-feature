@@ -9,14 +9,15 @@ Concise operator reference for installing, running, recovering, and releasing `s
 Zero runtime npm dependencies; requires **Node.js `>=18`**.
 
 ```bash
-# Install into a project (both platforms, or pass --claude / --antigravity)
-npx ship-feature-skill --project /path/to/your-project
+# Install into the current project (both platforms, or pass --claude / --antigravity)
+cd /path/to/your-project
+npx ship-feature-skill
 
 # Install globally for your user profile
 npx ship-feature-skill --global
 
 # Upgrade an existing installation (overwrites managed files safely)
-npx ship-feature-skill --project /path/to/your-project --force
+npx ship-feature-skill --force
 ```
 
 Verify agent synchronization in this repository:

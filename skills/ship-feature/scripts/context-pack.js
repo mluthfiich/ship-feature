@@ -17,6 +17,23 @@ const ROLE_SECTIONS = {
   specialist: [1, 2, 3, 4, 5],
 };
 const ROLES = Object.keys(ROLE_SECTIONS);
+const ROLE_ALIASES = {
+  'backend-engineer': 'backend',
+  'frontend-engineer': 'frontend',
+  'spec-compliance-reviewer': 'reviewer',
+  'quality-unslop-reviewer': 'reviewer',
+  'qa-engineer': 'qa',
+  researcher: 'specialist',
+  'ui-ux-designer': 'specialist',
+  'seo-specialist': 'specialist',
+};
+const DEFAULT_ROLE_MAX_BYTES = {
+  backend: 24000,
+  frontend: 24000,
+  reviewer: 28000,
+  qa: 16000,
+  specialist: 12000,
+};
 const AGENT_HEADINGS = {
   'pm-architect': 'PM & Architect',
   researcher: 'Researcher',
@@ -41,8 +58,9 @@ const USAGE = [
   '  --ac <AC-1,AC-2>      Focus acceptance criteria; must exist in the contract',
   '  --mode <lean|standard|full> Auto-enable --compact in lean mode (defaults to contract Mode:)',
   '  --compact             Elide NOT_APPLICABLE/None sections, normalize blank lines, and filter Task graph to role tasks',
-  '  --max-bytes <N>       Soft byte budget; reports budgetExceeded in --json output',
-  '  --json                Emit structured JSON with markdown, UTF-8 bytes, bytesSaved, and sha256',
+  '  --max-bytes <N>       Soft byte budget; defaults to role budget and reports budgetExceeded/budgetStatus in --json output',
+  '  --cache-dir <dir>     Optional revision-keyed cache directory to reuse unchanged context packs without re-parsing',
+  '  --json                Emit structured JSON with markdown, UTF-8 bytes, bytesSaved, budgetBytes, cacheHit, and sha256',
   'Prints a markdown context pack to stdout by default. Workers, reviewers, and QA',
   'keep sections 10 and 13 for AC traceability; specialist packs include sections 1-5.',
   'Section 15 and sections outside the role map are excluded.',
@@ -97,10 +115,23 @@ function firstMeaningfulLine(text) {
 }
 
 function listOption(values) {
-  return values
-    .flatMap((value) => String(value).split(/[;,]/))
-    .map((value) => value.trim())
-    .filter(Boolean);
+  const seen = new Set();
+  const out = [];
+  for (const raw of values) {
+    for (const part of String(raw).split(/[;,]/)) {
+      const item = part.trim().replace(/^`([^`]+)`$/, '$1').trim();
+      if (!item || seen.has(item)) continue;
+      seen.add(item);
+      out.push(item);
+    }
+  }
+  return out;
+}
+
+function normalizeRole(role) {
+  const raw = String(role || '').trim().toLowerCase().replace(/^ship-feature:/, '');
+  if (ROLES.includes(raw)) return raw;
+  return ROLE_ALIASES[raw] || '';
 }
 
 function isPurelyNotApplicable(body) {
@@ -297,9 +328,41 @@ function buildContextPack({
   mode = '',
   compact = undefined,
   maxBytes = 0,
+  cacheDir = '',
 }) {
-  if (!ROLES.includes(role)) {
+  const resolvedRole = normalizeRole(role);
+  if (!resolvedRole) {
     return { ok: false, error: `Unknown role "${role || ''}". Use ${ROLES.join(', ')}.` };
+  }
+  role = resolvedRole;
+  const dedupedPaths = listOption(paths);
+  const dedupedRefs = listOption(refs);
+  const effectiveBudget = maxBytes > 0 ? maxBytes : (DEFAULT_ROLE_MAX_BYTES[role] || 24000);
+  let cacheFile = '';
+  if (cacheDir) {
+    const cacheKey = crypto.createHash('sha256').update(JSON.stringify({
+      role,
+      contractText: lf(contractText || ''),
+      contractPath,
+      objective,
+      paths: dedupedPaths,
+      refs: dedupedRefs,
+      focus: [...new Set(listOption(focus).map((id) => id.toUpperCase()))],
+      mode: String(mode || '').trim().toLowerCase(),
+      compact: compact === undefined ? 'auto' : Boolean(compact),
+      effectiveBudget,
+    }), 'utf8').digest('hex').slice(0, 16);
+    cacheFile = path.join(path.resolve(cacheDir), `cp-${role}-${cacheKey}.json`);
+    if (fs.existsSync(cacheFile)) {
+      try {
+        const cached = JSON.parse(fs.readFileSync(cacheFile, 'utf8'));
+        if (cached && cached.ok === true && typeof cached.markdown === 'string') {
+          return { ...cached, cacheHit: true };
+        }
+      } catch {
+        // Corrupt cache entry: rebuild deterministically.
+      }
+    }
   }
   if (mode !== '' && mode !== undefined && mode !== null) {
     const normArgMode = String(mode).trim().toLowerCase();
@@ -323,7 +386,7 @@ function buildContextPack({
     sections.has(10) ? sections.get(10).body : '',
   ].join('\n');
   const criteria = acDefinitions(criteriaText);
-  const focusIds = listOption(focus).map((id) => id.toUpperCase());
+  const focusIds = [...new Set(listOption(focus).map((id) => id.toUpperCase()))];
   const missingFocus = focusIds.filter((id) => !criteria.has(id));
   if (missingFocus.length > 0) {
     return { ok: false, error: `Focus acceptance criteria not found in contract sections 10 and 13: ${missingFocus.join(', ')}` };
@@ -340,13 +403,13 @@ function buildContextPack({
   output.push(`Objective: ${objective || firstMeaningfulLine(sections.get(1).body)}`);
   output.push('');
   output.push('## Allowed paths');
-  output.push(paths.length > 0
-    ? paths.map((entry) => `- ${entry}`).join('\n')
+  output.push(dedupedPaths.length > 0
+    ? dedupedPaths.map((entry) => `- ${entry}`).join('\n')
     : '- (none declared; stop and report NEXT_ACTION instead of guessing)');
   output.push('');
   output.push('## Reference documents');
-  output.push(refs.length > 0
-    ? refs.map((entry) => `- ${entry}`).join('\n')
+  output.push(dedupedRefs.length > 0
+    ? dedupedRefs.map((entry) => `- ${entry}`).join('\n')
     : '- (none)');
   output.push('');
   const rawContractMode = state.Mode ? state.Mode.split(/[\s|]+/)[0].trim().toLowerCase() : '';
@@ -397,8 +460,8 @@ function buildContextPack({
   const compactBodyBytes = Buffer.byteLength(output.slice(compactBodyStart, compactBodyEnd).join('\n'), 'utf8');
   const bytesSaved = Math.max(0, rawBodyBytes - compactBodyBytes);
   const sha256 = crypto.createHash('sha256').update(markdown, 'utf8').digest('hex').slice(0, 12);
-  const budgetExceeded = maxBytes > 0 ? bytes > maxBytes : false;
-  return {
+  const budgetExceeded = effectiveBudget > 0 ? bytes > effectiveBudget : false;
+  const result = {
     ok: true,
     markdown,
     bytes,
@@ -406,12 +469,24 @@ function buildContextPack({
     bytesSaved,
     compact: useCompact,
     elidedSections,
+    budgetBytes: effectiveBudget,
     budgetExceeded,
+    budgetStatus: budgetExceeded ? 'EXCEEDED' : 'OK',
+    cacheHit: false,
     sha256,
     role,
     sections: wanted,
     focus: focusIds,
   };
+  if (cacheFile) {
+    try {
+      fs.mkdirSync(path.dirname(cacheFile), { recursive: true });
+      fs.writeFileSync(cacheFile, JSON.stringify(result), 'utf8');
+    } catch {
+      // Cache persistence is best-effort and never blocks context-pack generation.
+    }
+  }
+  return result;
 }
 
 function parseArgs(argv) {
@@ -429,6 +504,7 @@ function parseArgs(argv) {
     mode: '',
     compact: undefined,
     maxBytes: 0,
+    cacheDir: '',
     json: false,
   };
   for (let index = 0; index < rest.length; index += 1) {
@@ -446,6 +522,7 @@ function parseArgs(argv) {
     else if (token === '--compact') { options.compact = true; }
     else if (token === '--no-compact') { options.compact = false; }
     else if (token === '--max-bytes' && value) { options.maxBytes = Number(value); index += 1; }
+    else if (token === '--cache-dir' && value) { options.cacheDir = value; index += 1; }
     else if (token === '--json') { options.json = true; }
     else if (token === '-h' || token === '--help') { options.help = true; }
     else { options.unknown = token; break; }
@@ -508,6 +585,7 @@ function main(argv) {
     mode: options.mode,
     compact: options.compact,
     maxBytes: options.maxBytes,
+    cacheDir: options.cacheDir,
   });
   if (!result.ok) {
     console.error(result.error);
@@ -521,6 +599,16 @@ function main(argv) {
   return 0;
 }
 
-module.exports = { ROLE_SECTIONS, ROLES, AGENT_HEADINGS, splitContract, buildContextPack, extractAgentProfile };
+module.exports = {
+  ROLE_SECTIONS,
+  ROLES,
+  ROLE_ALIASES,
+  DEFAULT_ROLE_MAX_BYTES,
+  AGENT_HEADINGS,
+  normalizeRole,
+  splitContract,
+  buildContextPack,
+  extractAgentProfile,
+};
 
 if (require.main === module) process.exit(main(process.argv.slice(2)));
