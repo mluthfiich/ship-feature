@@ -11,7 +11,7 @@
     "scope": "Three runs per reviewer-case cell (2 roles x 2 cases x 3 repeats). Run 01 per cell executed 2026-12-15 at repository head 8c2dae2; runs 02 and 03 executed 2026-12-16 at head 64df22d. Reviewer role files, case snapshots, and ground-truth finding definitions are byte-identical between those commits."
   },
   "run_environment": {
-    "current_repository_head": "64df22da3f40c997e0db68855cca8a153476039c",
+    "current_repository_head": "d3fcdbc9843b272f4f283894d3837dfde4a4a5f3",
     "hardening_source": "f5ae049046c7cd2e037832545ac0b8def2e9c31b",
     "runtime": "Antigravity CLI",
     "runtime_version": "1.5.31",
@@ -22,17 +22,17 @@
     "agent_profile_mode": "main-agent variant with exact reviewer role text and declared read-only tools [read_file, send_message]; subagent-only frontmatter was not loadable through `agy --agent` 1.5.31",
     "fixture_location": "Runs 01: /private/tmp/sf-rgt-eval (macOS, ephemeral); runs 02-03: %TEMP%\\sf-rgt-eval (Windows, ephemeral). Raw outputs copied into `benchmark/reviewer-ground-truth/runs/`.",
     "prompt_reconstruction": "Runs 02 and 03 used a reconstructed prompt because the original run-01 prompt text is not recoverable (the macOS fixture was ephemeral and the raw run JSON records no prompt). The reconstruction instructs snapshot-only review of `review-snapshot.md`, forbids commands and file modification, names the standard report sections, and specifies the numbered finding format observed uniformly in run 01 (`N. **Title**` with Severity, File & Line, Requirement violated, Evidence, Impact, and Smallest correction, citing `review-snapshot.md Lx-Ly`). A pilot run under a looser format instruction was discarded before the official campaign and is not part of the 12 recorded runs.",
-    "head_disclosure": "Runs 01 were executed at repository head 8c2dae2; runs 02 and 03 at 64df22d. `git diff 8c2dae2..64df22d` shows no changes to agents/*.md, case snapshots, or ground-truth finding definitions; the only expected-findings.json change was the native_reviewer_evaluation_status field flip (NOT RUN -> PARTIALLY VERIFIED) recorded with run-01 campaign commit 39311f2.",
-    "claude_code": "BLOCKED by an actual 2026-12-16 probe: HTTP 429 `usage_limit_reached`, weekly limit, reset 2026-12-17 07:00 Asia/Jakarta. No Claude Code reviewer run exists.",
-    "antigravity_quota": "Available at 2026-12-16 preflight before the runs 02/03 campaign: `agy usage` reported Gemini weekly 35% remaining (reset 2026-12-22T05:34:13Z), Gemini five-hour 97% (reset 2026-12-16T07:44:30Z), Claude/GPT weekly 50%.",
+    "head_disclosure": "Runs 01 were executed at repository head 8c2dae2; runs 02 and 03 at 64df22d. Reviewer role files, case snapshots, and ground-truth finding definitions were byte-identical across those two historical commits. Current verification baseline d3fcdbc (CI #58, 9/9 jobs) adds stricter severity/simplicity calibration guidance to the reviewer role prompts and reports; case snapshots, seeded finding IDs, labels, and raw run outputs are unchanged, but the current-head reviewer prompts have not been re-run because both runtimes are quota-blocked. These metrics therefore describe the historical recorded configuration.",
+    "claude_code": "BLOCKED by actual 2026-12-16 probes at both the recorded campaign and current head d3fcdbc: HTTP 429 `usage_limit_reached` (rate_limit_error), weekly limit, reset 2026-12-17 07:00 Asia/Jakarta. No Claude Code reviewer run exists. Evidence: benchmark/native-smoke/live-e2e-head-d3fcdbc-20261216/claude-probe.out.",
+    "antigravity_quota": "At the 2026-12-16 runs 02/03 campaign preflight, `agy usage` reported Gemini weekly 35% remaining (reset 2026-12-22T05:34:13Z), Gemini five-hour 97% (reset 2026-12-16T07:44:30Z), Claude/GPT weekly 50%. Current 2026-12-16 status at head d3fcdbc: a light `agy` probe succeeded (OK, 4.124s), but a real `/ship-feature --mode lean` request failed with RESOURCE_EXHAUSTED (HTTP 429, individual quota reached, zero tokens used); `agy usage` reported Gemini weekly 0% (reset 2026-12-16T14:39:59Z) and Claude/GPT weekly 0% (reset 2026-12-16T17:05:38Z). Evidence: benchmark/native-smoke/live-e2e-head-d3fcdbc-20261216/.",
     "subagent_lifecycle": "NOT RUN: native subagent lifecycle/profile enforcement was not exercised; `agy --agent` returned \"no custom agents are available\" for the subagent-only profiles, while a minimal main-agent file worked.",
     "privacy_and_leakage": "PARTIALLY VERIFIED: fixtures contained only the snapshot and role files; all outputs cite only `review-snapshot.md` (some as file:// links to the ephemeral fixture path); inspection found no expected-findings leakage. The harness is not a sandbox."
   },
   "dataset_integrity": {
     "status": "VERIFIED",
     "check_command": "node benchmark/reviewer-ground-truth/check-dataset.js",
-    "verification_scope": "Deterministic file/schema/reference/evidence-marker checks plus run-record and metric-arithmetic checks; it does not re-run reviewers or independently validate adjudication judgments.",
-    "log": "not persisted to the repository; checker output reviewed in-session on 2026-12-16 (Windows, Node v22.23.2)"
+    "verification_scope": "Deterministic file/schema/reference/evidence-marker checks, run-record and metric-arithmetic checks, second-pass adjudication coverage/classification/marker checks, and cross-runtime status/evidence checks; it does not re-run reviewers or independently re-score adjudication judgments.",
+    "log": "benchmark/reviewer-ground-truth/dataset-integrity-check.json (generated on macOS Node v24.22.1, 2026-12-16)"
   },
   "runs": [
     {
@@ -1638,14 +1638,14 @@
     "within_one_severity_matches": 71
   },
   "limitations": [
-    "Three runs per reviewer-case cell now provide a repeat-stability estimate on one runtime/model; variance across runtimes or models is still untested.",
-    "One runtime/model (Antigravity CLI 1.5.31 / Gemini 4 Neon High); Claude Code is blocked by a real 429 usage limit, so no cross-runtime comparison exists.",
+    "Three runs per reviewer-case cell provide a repeat-stability estimate on one historical runtime/model configuration; variance across runtimes or models is untested.",
+    "Recorded runs cover one runtime/model (Antigravity CLI 1.5.31 / Gemini 4 Neon High); Claude Code is blocked by a real 429 weekly limit and an Antigravity real workflow request at current head is also 429-blocked, so no cross-runtime comparison exists.",
     "Runs 02 and 03 used a reconstructed prompt (the original run-01 prompt is not recoverable); a pilot run with a looser format instruction was discarded before the official campaign.",
-    "Runs 01 executed at head 8c2dae2 and runs 02/03 at 64df22d; role files, snapshots, and ground-truth definitions are byte-identical between those commits (verified by git diff).",
-    "The harness runs a main-agent variant of each reviewer role with the exact role prompt and read-only tool list; it does not prove native subagent lifecycle, custom-agent discovery, or platform tool-allowlist enforcement.",
-    "Adjudication was performed by one adjudicator against author-assigned ground truth; no second human adjudicator or inter-rater agreement statistic exists.",
-    "The findings counted as false positives are real or plausible review observations not seeded in the ground truth; they are counted under the dataset protocol rather than silently excluded, and the label does not mean they are hallucinations. Topic-stable false-positive IDs deduplicate the same observation when it recurs across runs of a cell.",
-    "Severity labels are author-assigned; exact severity accuracy is sensitive to those labels.",
+    "Runs 01 executed at head 8c2dae2 and runs 02/03 at 64df22d; current head d3fcdbc adds stricter severity/simplicity calibration guidance to reviewer role prompts. These metrics are historical and were not re-measured at d3fcdbc.",
+    "The harness runs a main-agent variant of each reviewer role with the exact historical role prompt and read-only tool list; it does not prove native subagent lifecycle, custom-agent discovery, or platform tool-allowlist enforcement.",
+    "Baseline adjudication was performed by one adjudicator against author-assigned ground truth; the 2026-12-16 second-pass adjudication is also a single offline adjudicator over snapshots and raw outputs, not a second human adjudicator or inter-rater agreement statistic.",
+    "The findings counted as false positives are real or plausible review observations not seeded in the ground truth; they are counted under the dataset protocol rather than silently excluded, and the label does not mean they are hallucinations. The second-pass adjudication classifies all 16 unmatched occurrences (8 unique topics) as valid_additional_finding without changing baseline metrics.",
+    "Severity labels are author-assigned; exact severity accuracy is sensitive to those labels. All 23 severity-mismatch occurrences across 7 finding IDs retain the expected severity in second-pass adjudication, including one RGT-10 occurrence that is two levels apart.",
     "Fixtures are small, manually authored snapshots; results do not establish performance on large repositories or long conversations.",
     "The fixture is not a sandbox; read-only behavior was instructed and the tool list was limited, but not enforced by an OS sandbox.",
     "The model ID mapping is inferred from `agy models`; the per-run JSON does not expose a model field."
@@ -1653,5 +1653,35 @@
   "historical_evidence_not_substitute": {
     "blind_artifact_quality_evaluation": "7 blinded artifacts scored by one evaluator on the legacy 0-10 scale (see docs/reviewer-evaluation.md and baseline-results.json). That is implementation quality scoring, not reviewer finding precision/recall.",
     "native_reviewer_boundary_evidence": "Historical E2E runs on earlier commits observed reviewers executing in parallel with read-only tools; they do not provide a quantitative reviewer finding benchmark and predate hardening commits 44bb97f/f5ae049."
+  },
+  "adjudication": {
+    "status": "PARTIALLY VERIFIED",
+    "ref": "benchmark/reviewer-ground-truth/adjudication-second-pass.json",
+    "ground_truth_changed": false,
+    "metrics_changed": false,
+    "reason": "Offline second-pass adjudication completed against recorded raw outputs and case snapshots; all topics are deterministically coverage-checked by check-dataset.js, but the judgments come from a single non-independent adjudicator, not a human inter-rater panel.",
+    "summary": {
+      "false_positive_topics": 8,
+      "false_positive_occurrences": 16,
+      "false_positive_occurrences_valid_additional_finding": 16,
+      "severity_mismatch_findings": 7,
+      "severity_mismatch_occurrences": 23,
+      "severity_mismatches_retain_expected_severity": 23,
+      "severity_mismatches_levels_apart_2": 1
+    }
+  },
+  "cross_runtime": {
+    "status": "BLOCKED",
+    "blocker": "No Claude Code reviewer run exists (HTTP 429 weekly usage_limit_reached, reset 2026-12-17 07:00 Asia/Jakarta), and a real Antigravity workflow request at current head d3fcdbc returned RESOURCE_EXHAUSTED (429) with zero tokens. No cross-runtime comparison or current-head re-run was possible.",
+    "evidence_ref": "benchmark/native-smoke/live-e2e-head-d3fcdbc-20261216/status.json",
+    "claude_code_runs_recorded": 0,
+    "antigravity_runs_recorded": 12,
+    "scope": "Cross-runtime reviewer comparison requires at least one unblocked Claude Code reviewer campaign against the same reviewer prompts, case snapshots, and model conditions. Recorded runs cover one runtime/model only and are not pooled with any other runtime."
+  },
+  "current_head_verification": {
+    "repository_head": "d3fcdbc9843b272f4f283894d3837dfde4a4a5f3",
+    "status": "BLOCKED",
+    "reason": "Current-head reviewer re-run and cross-runtime evaluation are blocked by HTTP 429 on both runtimes; recorded 12 runs at 8c2dae2/64df22d remain the historical baseline.",
+    "evidence_ref": "benchmark/native-smoke/live-e2e-head-d3fcdbc-20261216/status.json"
   }
 }

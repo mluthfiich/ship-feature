@@ -2,12 +2,12 @@
   "schema_version": 1,
   "protocol_version": "C0-C3-pilot-12x3-v1",
   "documented_at": "2026-12-16",
-  "overall_status": "PARTIAL — 12/12 Antigravity in-session pilot cells verified (1 run/cell, benchmark/results/c0-c3-antigravity-pilot.json); standalone 36-run CLI campaigns NOT RUN",
+  "overall_status": "PARTIAL — 12/12 Antigravity in-session pilot cells VERIFIED separately (1 run/cell, benchmark/results/c0-c3-antigravity-pilot.json); standalone 36-run CLI campaigns BLOCKED (0/12 pilot cells launched; quota exhausted on both runtimes and no standalone campaign runner exists).",
   "in_session_pilot_ref": "benchmark/results/c0-c3-antigravity-pilot.json",
   "protocol_rule": "For each fixed runtime/model campaign, run one pilot in all 12 cells (C0-C3 x 3 scenarios) first; then scale each cell to 3 valid runs (36 total per campaign). Repeat a separate campaign for another runtime; never pool runtime token totals.",
   "quota_blockers": {
-    "antigravity": "RESOURCE_EXHAUSTED (429) during two C1 Lean historical attempts; reported reset ~4h20m from 2026-12-15 ~21:43 Asia/Jakarta.",
-    "claude_code": "Weekly account quota exhausted; reported reset 2026-12-17 07:00 Asia/Jakarta."
+    "antigravity": "Current head d3fcdbc real workflow attempt on 2026-12-16 hit RESOURCE_EXHAUSTED (HTTP 429): Individual quota reached, retryable true, usage 0, reported reset in 3h16m12s; `agy usage` showed Gemini weekly 0% (reset 2026-12-16T14:39:59Z) and Claude/GPT weekly 0% (reset 2026-12-16T17:05:38Z). Historical 2026-12-15 C1 Lean attempts also hit RESOURCE_EXHAUSTED (429).",
+    "claude_code": "Weekly account quota exhausted; 2026-12-16 probe returned HTTP 429 usage_limit_reached (rate_limit_error), reported reset 2026-12-17 07:00 Asia/Jakarta."
   },
   "campaigns": [
     {
@@ -15,14 +15,14 @@
       "runtime": "Claude Code",
       "runtime_version": "2.1.331",
       "model": "claude-sonnet-5-5 (`--model sonnet`)",
-      "status": "NOT RUN",
+      "status": "BLOCKED",
       "pilot_started": false,
       "pilot_cells_total": 12,
       "pilot_cells_completed": 0,
       "target_runs_per_cell": 3,
       "target_total_runs": 36,
       "valid_completed_runs": 0,
-      "blocker": "Claude Code weekly quota exhausted (HTTP 429 usage_limit_reached) before the protocol campaign; no pilot cell launched. Reported reset 2026-12-17 07:00 Asia/Jakarta.",
+      "blocker": "BLOCKED by HTTP 429 usage_limit_reached weekly account limit (probe 2026-12-16; reset 2026-12-17 07:00 Asia/Jakarta). No standalone pilot cell launched.",
       "cells": [
         {
           "cell_id": "C0/greenfield",
@@ -186,14 +186,14 @@
       "runtime": "Antigravity CLI",
       "runtime_version": "1.5.17",
       "model": "gemini-4-carbon-medium",
-      "status": "NOT RUN",
+      "status": "BLOCKED",
       "pilot_started": false,
       "pilot_cells_total": 12,
       "pilot_cells_completed": 0,
       "target_runs_per_cell": 3,
       "target_total_runs": 36,
       "valid_completed_runs": 0,
-      "blocker": "Campaign not started. Antigravity quota was RESOURCE_EXHAUSTED (429) at the 2026-12-15 attempts; quota was available at the 2026-12-16 preflight, but no pilot cell has launched.",
+      "blocker": "BLOCKED by RESOURCE_EXHAUSTED (HTTP 429) on real Antigravity workflow requests (current head d3fcdbc attempt 2026-12-16, usage 0, reported reset in 3h16m12s; `agy usage` Gemini weekly 0% reset 2026-12-16T14:39:59Z). No standalone pilot cell launched.",
       "cells": [
         {
           "cell_id": "C0/greenfield",
@@ -354,8 +354,44 @@
         "phase1-B-base-agy-greenfield",
         "phase1-B-base-agy-brownfield",
         "phase1-B-base-agy-bugfix"
-      ]
+      ],
+      "runtime_note": "Historical protocol record pins CLI 1.5.17 / gemini-4-carbon-medium; the installed agy binary is 1.5.32 at current-head validation, and the separate in-session pilot used gemini-4-neon-medium. Do not pool these runs or token totals."
     }
   ],
-  "historical_exploratory_note": "Historical runs in benchmark/results/runs/ are exploratory only (counts_toward_protocol_target=false); legacy B-baseline at b141525 is excluded from C0-C3 mapping."
+  "historical_exploratory_note": "Historical runs in benchmark/results/runs/ are exploratory only (counts_toward_protocol_target=false); legacy B-baseline at b141525 is excluded from C0-C3 mapping.",
+  "status_vocabulary": [
+    "VERIFIED",
+    "PARTIALLY VERIFIED",
+    "NOT RUN",
+    "NOT AVAILABLE",
+    "BLOCKED",
+    "FAILED"
+  ],
+  "in_session_pilot": {
+    "status": "VERIFIED",
+    "ref": "benchmark/results/c0-c3-antigravity-pilot.json",
+    "runtime": "Google Antigravity (in-session native subagent harness)",
+    "model": "gemini-4-neon-medium",
+    "runs_per_cell": 1,
+    "cells_completed": 12,
+    "cells_total": 12,
+    "scope": "Single-run-per-cell in-session pilot only; separate from the standalone 36-run CLI campaigns and not pooled with any other runtime or harness."
+  },
+  "safeguards": {
+    "human_approval_gate": "Mandatory single approval gate in every C1-C3 workflow cell; no cell is valid if the gate is skipped. Human approval wait time must be recorded separately from active execution time.",
+    "equal_conditions": "A protocol campaign must hold scenario fixture, acceptance tests, model, runtime, environment, and grading rubric fixed across compared configurations; token totals are never pooled across runtimes or across in-session and standalone harnesses.",
+    "retry_policy": "After HTTP 429/quota exhaustion, do not retry aggressively; record BLOCKED and wait for the reported reset.",
+    "timing_accounting": "Report active execution time separately from human approval wait time and quota/blocked delay; missing timing fields are recorded as NOT AVAILABLE rather than estimated."
+  },
+  "time_accounting": {
+    "pilot_active_execution_field": "durationSec per cell (preserved from pilot transcript telemetry)",
+    "pilot_human_approval_wait_status": "NOT AVAILABLE",
+    "pilot_note": "Human approval wait was not separately captured in the in-session pilot record; durationSec values are not claimed as approval-excluded end-to-end wall-clock measurements.",
+    "future_campaign_rule": "Record active execution, human approval wait, and blocked-delay timers separately for every standalone cell."
+  },
+  "evidence_refs": {
+    "current_head_blocked_attempt": "benchmark/native-smoke/live-e2e-head-d3fcdbc-20261216/status.json",
+    "pilot": "benchmark/results/c0-c3-antigravity-pilot.json"
+  },
+  "campaign_status_note": "Campaign-level status BLOCKED means no valid standalone campaign run could be launched because of runtime quota limits; each cell retains protocol_status NOT RUN because no pilot run completed for that standalone campaign."
 }

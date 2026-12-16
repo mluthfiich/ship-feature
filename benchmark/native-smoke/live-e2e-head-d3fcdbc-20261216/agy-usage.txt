@@ -1,0 +1,4 @@
+Gemini Models	Weekly Limit Remaining	0%	2026-12-16T14:39:59Z
+Gemini Models	Five Hour Limit Remaining	disabled	
+Claude and GPT models	Weekly Limit Remaining	0%	2026-12-16T17:05:38Z
+Claude and GPT models	Five Hour Limit Remaining	disabled	

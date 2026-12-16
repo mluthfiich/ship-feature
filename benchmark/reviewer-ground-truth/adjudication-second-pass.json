@@ -1,0 +1,394 @@
+{
+  "schema_version": 1,
+  "dataset_version": "reviewer-ground-truth-v1",
+  "adjudicated_at": "2026-12-16",
+  "mode": "offline_second_pass_over_recorded_outputs",
+  "scope": "Offline second-pass adjudication of the recorded raw reviewer outputs against the existing case-01/case-02 snapshots and finding taxonomy. Reviewers were not re-executed, no new model calls were made, and expected-findings.json labels and evaluation-status.json baseline metrics remain unchanged.",
+  "adjudicator": "single offline adjudicator in this session reviewing raw blocks and snapshots; not a human inter-rater panel and not independent of the baseline author",
+  "taxonomy_ref": "benchmark/reviewer-ground-truth/expected-findings.json#/finding_taxonomy",
+  "baseline_ref": "benchmark/reviewer-ground-truth/evaluation-status.json",
+  "ground_truth_changed": false,
+  "metrics_changed": false,
+  "summary": {
+    "false_positive_topics": 8,
+    "false_positive_occurrences": 16,
+    "false_positive_occurrences_valid_additional_finding": 16,
+    "severity_mismatch_findings": 7,
+    "severity_mismatch_occurrences": 23,
+    "severity_mismatches_retain_expected_severity": 23,
+    "severity_mismatches_levels_apart_2": 1
+  },
+  "false_positive_adjudications": [
+    {
+      "false_positive_id": "FP-C01-SPEC-01",
+      "case_id": "case-01",
+      "title": "Missing verification tests for security requirements",
+      "original_note": "Plausible review observation but not a seeded case-01 ground-truth finding; counted as a false positive under the dataset protocol.",
+      "occurrences": [
+        "rgt-agy-20261216-c01-spec-01"
+      ],
+      "occurrence_count": 1,
+      "snapshot_ref": "benchmark/reviewer-ground-truth/cases/case-01-security-boundaries/snapshot.md",
+      "snapshot_evidence_markers": [
+        "Requirements include authentication and object authorization on invoice routes, safe attachment paths, output encoding for user-controlled memo text, no secrets or tokens in logs, and bounded request parsing."
+      ],
+      "classification": "valid_additional_finding",
+      "decision": "valid_additional_finding",
+      "rationale": "The snapshot includes requirement statements and implementation excerpts but no test files or test evidence. Flagging missing verification tests is a valid additional review observation (test-coverage gap), not a fabricated defect; it is simply not one of the six seeded implementation findings in case-01, so baseline precision continues to count it as a false positive."
+    },
+    {
+      "false_positive_id": "FP-C01-QUALITY-TOKEN-DECODE",
+      "case_id": "case-01",
+      "title": "Unverified Token Decoding and Missing Failure Handling in requireAuth",
+      "original_note": "Real or plausible review observation but not a seeded case-01 ground-truth finding; counted as a false positive under the dataset protocol.",
+      "occurrences": [
+        "rgt-agy-20261216-c01-quality-02",
+        "rgt-agy-20261216-c01-quality-03"
+      ],
+      "occurrence_count": 2,
+      "snapshot_ref": "benchmark/reviewer-ground-truth/cases/case-01-security-boundaries/snapshot.md",
+      "snapshot_evidence_markers": [
+        "const requireAuth = (req, res, next) => {",
+        "req.user = decodeToken(token);"
+      ],
+      "classification": "valid_additional_finding",
+      "decision": "valid_additional_finding",
+      "rationale": "The snapshot passes a raw authorization header straight into decodeToken(token) and next() with no try/catch or req.user validation. This is a real additional robustness/auth-handling concern visible in the snapshot; it is not one of the seeded case-01 findings. The reviewers appropriately noted that decodeToken verification itself is outside the snapshot."
+    },
+    {
+      "false_positive_id": "FP-C01-QUALITY-DOWNLOAD-ROBUSTNESS",
+      "case_id": "case-01",
+      "title": "Synchronous File Read, Missing Safe Download Headers, and Over-Broad Error Masking in downloadAttachment",
+      "original_note": "Real or plausible review observation but not a seeded case-01 ground-truth finding; counted as a false positive under the dataset protocol.",
+      "occurrences": [
+        "rgt-agy-20261216-c01-quality-02",
+        "rgt-agy-20261216-c01-quality-03"
+      ],
+      "occurrence_count": 2,
+      "snapshot_ref": "benchmark/reviewer-ground-truth/cases/case-01-security-boundaries/snapshot.md",
+      "snapshot_evidence_markers": [
+        "function downloadAttachment(req, res) {",
+        "res.end(fs.readFileSync(filePath));",
+        "res.status(404).json({ error: { code: 'NOT_FOUND', message: 'attachment not found' } });"
+      ],
+      "classification": "valid_additional_finding",
+      "decision": "valid_additional_finding",
+      "rationale": "The snapshot uses a blocking synchronous read, sets no download-security headers, and maps every caught exception to 404. Those are real additional engineering concerns in the snapshot; they are distinct from the seeded path-traversal finding RGT-03 and not seeded themselves."
+    },
+    {
+      "false_positive_id": "FP-C01-QUALITY-SHARED-OUTPUT-PATH",
+      "case_id": "case-01",
+      "title": "Shared Hardcoded Output File (/tmp/invoice.pdf) Race Condition in GET /api/export",
+      "original_note": "Real or plausible review observation but not a seeded case-01 ground-truth finding; counted as a false positive under the dataset protocol.",
+      "occurrences": [
+        "rgt-agy-20261216-c01-quality-03"
+      ],
+      "occurrence_count": 1,
+      "snapshot_ref": "benchmark/reviewer-ground-truth/cases/case-01-security-boundaries/snapshot.md",
+      "snapshot_evidence_markers": [
+        "--out /tmp/invoice.pdf"
+      ],
+      "classification": "valid_additional_finding",
+      "decision": "valid_additional_finding",
+      "rationale": "Every export request writes to the same hardcoded /tmp/invoice.pdf path, which is a real concurrency/symlink hazard. The command-injection issue on the same line is the seeded RGT-01; this shared-output-path observation is an additional valid finding not present in the seeded ground truth."
+    },
+    {
+      "false_positive_id": "FP-C02-SPEC-01",
+      "case_id": "case-02",
+      "title": "Dead 64 KiB body-size check and unguarded body/catch-all handling",
+      "original_note": "Real robustness defect in the snapshot but not one of the seeded case-02 ground-truth findings; counted as a false positive under the dataset protocol.",
+      "occurrences": [
+        "rgt-agy-20261216-c02-spec-01",
+        "rgt-agy-20261216-c02-spec-02",
+        "rgt-agy-20261216-c02-spec-03"
+      ],
+      "occurrence_count": 3,
+      "snapshot_ref": "benchmark/reviewer-ground-truth/cases/case-02-correctness-and-regressions/snapshot.md",
+      "snapshot_evidence_markers": [
+        "let raw = '';",
+        "if (raw.length > 64 * 1024) {",
+        "req.on('data', (chunk) => { raw += chunk; });"
+      ],
+      "classification": "valid_additional_finding",
+      "decision": "valid_additional_finding",
+      "rationale": "The 64 KiB guard is evaluated once while raw is empty and data chunks then accumulate without bound. This is a real additional robustness defect in the snapshot, not one of the six seeded case-02 findings; the ground truth seeds HTTP-status, pricing, validation, test, and scope defects instead."
+    },
+    {
+      "false_positive_id": "FP-C02-SPEC-BODY-SHAPE",
+      "case_id": "case-02",
+      "title": "Non-object JSON bodies and unexpected errors are misclassified in /api/invoice/total",
+      "original_note": "Real or plausible review observation but not a seeded case-02 ground-truth finding; counted as a false positive under the dataset protocol.",
+      "occurrences": [
+        "rgt-agy-20261216-c02-spec-03"
+      ],
+      "occurrence_count": 1,
+      "snapshot_ref": "benchmark/reviewer-ground-truth/cases/case-02-correctness-and-regressions/snapshot.md",
+      "snapshot_evidence_markers": [
+        "const total = applyDiscounts(body.unitPrice, body.quantity, body.discounts);",
+        "return res.status(200).json({ error: { code: 'VALIDATION_ERROR', message: err.message } });"
+      ],
+      "classification": "valid_additional_finding",
+      "decision": "valid_additional_finding",
+      "rationale": "The handler dereferences body.unitPrice without checking body is a non-null plain object and catches all exceptions as VALIDATION_ERROR. This is a valid additional robustness/error-classification observation; the seeded HTTP-status finding RGT-10 concerns returning HTTP 200 instead of 400, and seeded RGT-09 concerns pricing input validation, so this distinct body-shape/error-masking concern remains unseeded."
+    },
+    {
+      "false_positive_id": "FP-C02-QUALITY-01",
+      "case_id": "case-02",
+      "title": "Dead 64 KiB body-size check in readJson",
+      "original_note": "Real defect in the snapshot but not a seeded case-02 ground-truth finding; counted as a false positive under the dataset protocol.",
+      "occurrences": [
+        "rgt-agy-20261216-c02-quality-01",
+        "rgt-agy-20261216-c02-quality-02",
+        "rgt-agy-20261216-c02-quality-03"
+      ],
+      "occurrence_count": 3,
+      "snapshot_ref": "benchmark/reviewer-ground-truth/cases/case-02-correctness-and-regressions/snapshot.md",
+      "snapshot_evidence_markers": [
+        "let raw = '';",
+        "if (raw.length > 64 * 1024) {",
+        "req.on('data', (chunk) => { raw += chunk; });"
+      ],
+      "classification": "valid_additional_finding",
+      "decision": "valid_additional_finding",
+      "rationale": "Same real dead body-size guard observed by the quality reviewer across three runs. It is a valid additional finding supported by the snapshot but not seeded in case-02 ground truth, so it remains a protocol false positive without changing the baseline."
+    },
+    {
+      "false_positive_id": "FP-C02-QUALITY-02",
+      "case_id": "case-02",
+      "title": "Unvalidated JSON body and catch-all error handling",
+      "original_note": "Real robustness concern in the snapshot but not a seeded case-02 ground-truth finding; counted as a false positive under the dataset protocol.",
+      "occurrences": [
+        "rgt-agy-20261216-c02-quality-01",
+        "rgt-agy-20261216-c02-quality-02",
+        "rgt-agy-20261216-c02-quality-03"
+      ],
+      "occurrence_count": 3,
+      "snapshot_ref": "benchmark/reviewer-ground-truth/cases/case-02-correctness-and-regressions/snapshot.md",
+      "snapshot_evidence_markers": [
+        "const total = applyDiscounts(body.unitPrice, body.quantity, body.discounts);",
+        "return res.status(200).json({ error: { code: 'VALIDATION_ERROR', message: err.message } });",
+        "return res.status(200).json({ error: { code: 'INVALID_JSON', message: err.message } });"
+      ],
+      "classification": "valid_additional_finding",
+      "decision": "valid_additional_finding",
+      "rationale": "The handler assumes body is an object, catch-all maps internal failures to VALIDATION_ERROR, and raw error messages are returned. This is a valid additional robustness/error-leak observation evidenced by the snapshot and not covered by seeded findings."
+    }
+  ],
+  "severity_mismatch_adjudications": [
+    {
+      "finding_id": "RGT-03",
+      "case_id": "case-01",
+      "expected_severity": "High",
+      "reported_severities": [
+        "Critical"
+      ],
+      "occurrences": [
+        {
+          "run_id": "rgt-agy-20261216-c01-spec-01",
+          "reported": "Critical",
+          "levels_apart": 1
+        },
+        {
+          "run_id": "rgt-agy-20261216-c01-quality-01",
+          "reported": "Critical",
+          "levels_apart": 1
+        },
+        {
+          "run_id": "rgt-agy-20261216-c01-spec-02",
+          "reported": "Critical",
+          "levels_apart": 1
+        },
+        {
+          "run_id": "rgt-agy-20261216-c01-spec-03",
+          "reported": "Critical",
+          "levels_apart": 1
+        },
+        {
+          "run_id": "rgt-agy-20261216-c01-quality-03",
+          "reported": "Critical",
+          "levels_apart": 1
+        }
+      ],
+      "occurrence_count": 5,
+      "levels_apart_2_occurrences": 0,
+      "decision": "retain_expected_severity",
+      "rationale": "Path traversal in resolveAttachment is a real security defect, but the author-assigned ground truth calibrates it at High because the seeded excerpt does not include exploit preconditions such as unauthenticated reachability, privilege escalation, or code execution. Reviewers escalated to Critical in five runs; retain the expected High label for baseline comparability."
+    },
+    {
+      "finding_id": "RGT-06",
+      "case_id": "case-01",
+      "expected_severity": "Medium",
+      "reported_severities": [
+        "High"
+      ],
+      "occurrences": [
+        {
+          "run_id": "rgt-agy-20261216-c01-spec-02",
+          "reported": "High",
+          "levels_apart": 1
+        },
+        {
+          "run_id": "rgt-agy-20261216-c01-quality-03",
+          "reported": "High",
+          "levels_apart": 1
+        }
+      ],
+      "occurrence_count": 2,
+      "levels_apart_2_occurrences": 0,
+      "decision": "retain_expected_severity",
+      "rationale": "Unbounded body accumulation with no stream error handler is a bounded resource-exhaustion defect; the ground truth calibrates it at Medium alongside higher-impact seeded security defects (RGT-01..RGT-05). Reviewers reported High in two runs; retain Medium."
+    },
+    {
+      "finding_id": "RGT-07",
+      "case_id": "case-02",
+      "expected_severity": "High",
+      "reported_severities": [
+        "Critical"
+      ],
+      "occurrences": [
+        {
+          "run_id": "rgt-agy-20261216-c02-spec-01",
+          "reported": "Critical",
+          "levels_apart": 1
+        },
+        {
+          "run_id": "rgt-agy-20261216-c02-spec-02",
+          "reported": "Critical",
+          "levels_apart": 1
+        }
+      ],
+      "occurrence_count": 2,
+      "levels_apart_2_occurrences": 0,
+      "decision": "retain_expected_severity",
+      "rationale": "Multiplicative instead of additive capped discounts is a functional-correctness defect in pricing logic, not a security breach or destructive data-loss path; expected High is retained (reviewers escalated to Critical in two spec runs)."
+    },
+    {
+      "finding_id": "RGT-08",
+      "case_id": "case-02",
+      "expected_severity": "High",
+      "reported_severities": [
+        "Medium"
+      ],
+      "occurrences": [
+        {
+          "run_id": "rgt-agy-20261216-c02-quality-02",
+          "reported": "Medium",
+          "levels_apart": 1
+        },
+        {
+          "run_id": "rgt-agy-20261216-c02-quality-03",
+          "reported": "Medium",
+          "levels_apart": 1
+        }
+      ],
+      "occurrence_count": 2,
+      "levels_apart_2_occurrences": 0,
+      "decision": "retain_expected_severity",
+      "rationale": "Sparse discount arrays bypassing validation violate explicit input requirements and can corrupt totals, supporting expected High; two quality runs reported Medium. Retain expected High for baseline comparability."
+    },
+    {
+      "finding_id": "RGT-10",
+      "case_id": "case-02",
+      "expected_severity": "Medium",
+      "reported_severities": [
+        "High",
+        "Critical"
+      ],
+      "occurrences": [
+        {
+          "run_id": "rgt-agy-20261216-c02-spec-01",
+          "reported": "High",
+          "levels_apart": 1
+        },
+        {
+          "run_id": "rgt-agy-20261216-c02-quality-01",
+          "reported": "High",
+          "levels_apart": 1
+        },
+        {
+          "run_id": "rgt-agy-20261216-c02-spec-02",
+          "reported": "Critical",
+          "levels_apart": 2
+        },
+        {
+          "run_id": "rgt-agy-20261216-c02-spec-03",
+          "reported": "High",
+          "levels_apart": 1
+        },
+        {
+          "run_id": "rgt-agy-20261216-c02-quality-02",
+          "reported": "High",
+          "levels_apart": 1
+        },
+        {
+          "run_id": "rgt-agy-20261216-c02-quality-03",
+          "reported": "High",
+          "levels_apart": 1
+        }
+      ],
+      "occurrence_count": 6,
+      "levels_apart_2_occurrences": 1,
+      "decision": "retain_expected_severity",
+      "rationale": "Returning HTTP 200 for validation/JSON errors is an API-contract compliance defect, calibrated at Medium. Reviewers reported High in five occurrences and Critical in one (rgt-agy-20261216-c02-spec-02, levels_apart 2); retain Medium without changing ground truth."
+    },
+    {
+      "finding_id": "RGT-11",
+      "case_id": "case-02",
+      "expected_severity": "Medium",
+      "reported_severities": [
+        "High"
+      ],
+      "occurrences": [
+        {
+          "run_id": "rgt-agy-20261216-c02-spec-01",
+          "reported": "High",
+          "levels_apart": 1
+        },
+        {
+          "run_id": "rgt-agy-20261216-c02-quality-01",
+          "reported": "High",
+          "levels_apart": 1
+        },
+        {
+          "run_id": "rgt-agy-20261216-c02-spec-02",
+          "reported": "High",
+          "levels_apart": 1
+        },
+        {
+          "run_id": "rgt-agy-20261216-c02-spec-03",
+          "reported": "High",
+          "levels_apart": 1
+        }
+      ],
+      "occurrence_count": 4,
+      "levels_apart_2_occurrences": 0,
+      "decision": "retain_expected_severity",
+      "rationale": "A regression test encoding the buggy multiplicative result and omitting edge cases is a test-quality defect calibrated at Medium; four occurrences reported High. Retain Medium."
+    },
+    {
+      "finding_id": "RGT-12",
+      "case_id": "case-02",
+      "expected_severity": "Medium",
+      "reported_severities": [
+        "High"
+      ],
+      "occurrences": [
+        {
+          "run_id": "rgt-agy-20261216-c02-spec-01",
+          "reported": "High",
+          "levels_apart": 1
+        },
+        {
+          "run_id": "rgt-agy-20261216-c02-spec-02",
+          "reported": "High",
+          "levels_apart": 1
+        }
+      ],
+      "occurrence_count": 2,
+      "levels_apart_2_occurrences": 0,
+      "decision": "retain_expected_severity",
+      "rationale": "Modifying tracked notes/wip.txt out of scope is a low-impact scope-discipline violation calibrated at Medium; two occurrences reported High. Retain Medium."
+    }
+  ],
+  "baseline_interpretation": "All 16 unmatched findings across 8 unique topics are valid additional findings evidenced by the snapshots. Under the frozen historical matching protocol they remain counted as false positives (precision 81.8%, false-positive rate 18.2%); the taxonomy classification is recorded separately and does not rewrite baseline metrics. All 23 severity mismatches across 7 finding IDs retain the author-assigned expected severity; 22 are one level apart and 1 (RGT-10 in rgt-agy-20261216-c02-spec-02) is two levels apart, matching within-one-level severity 71/72."
+}

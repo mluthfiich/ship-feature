@@ -4,7 +4,7 @@
   "repository": "https://github.com/mluthfiich/ship-feature",
   "baseline_commit": "b141525970a90764548beefc05498b8a316011f6",
   "working_branch": "main",
-  "benchmark_status": "PARTIAL — historical 77d7989 deterministic measurements preserved; hardening commits 44bb97f/f5ae049 verified locally and in CI (133 tests; CI #44/#45 passed 9/9 jobs each, Windows #45 ran 133/133 with 0 skipped); documentation/evidence commit 8c2dae2 passed CI #46 (9/9); reviewer/native-smoke commit 39311f2 passed CI #47 (9/9) and runs 135 tests locally; Windows QA hardening commit 4405056 (SF-D22) passed CI #48 (9/9) and runs 141 tests locally on Windows Node 22/24; 12-run reviewer campaign commit 2134af6 passed CI #50 (9/9, Windows Node 24: 141/141, 0 skipped, no DEP0190); native reviewer evaluation PARTIALLY VERIFIED from twelve Antigravity runs (3 runs/cell); native E2E and live C0-C3 protocol campaign NOT RUN (Claude Code 429).",
+  "benchmark_status": "PARTIAL — historical 77d7989 deterministic measurements preserved; deterministic tests and hardening CI VERIFIED through current committed baseline d3fcdbc (CI #58, 9/9 jobs, Windows Node 24: 157/157 tests, 0 skipped; local macOS Node v24.22.1: 157 tests, 151 pass, 0 fail, 6 Windows-only skipped); 12-run reviewer baseline PARTIALLY VERIFIED (Antigravity CLI 1.5.31 / gemini-4-neon-high, 3 runs/cell) with offline second-pass adjudication recorded (ground truth and metrics unchanged); 12/12 Antigravity in-session pilot cells VERIFIED separately (1 run/cell, gemini-4-neon-medium); standalone C0-C3 36-run campaigns, full native E2E, and cross-runtime reviewer evaluation BLOCKED by real HTTP 429 quota limits on both runtimes.",
   "working_tree_state": {
     "committed": true,
     "base_commit": "77d798972cefd6ca2ea2eb67d06cd9fecbd627d2",
@@ -14,20 +14,23 @@
       "8c2dae2f1612534f810a1f509d4bdf7185549630",
       "39311f29bd132ef95c3d0ef0b5ae45a837837c4f",
       "4405056384c8b57815ef7134a8c4e27878de47ad",
-      "2134af671798c3c9d8deab65ac64d486d218f619"
+      "2134af671798c3c9d8deab65ac64d486d218f619",
+      "54bcbf634c4c60a1792c2b60665922412f7f010a",
+      "d3fcdbc9843b272f4f283894d3837dfde4a4a5f3"
     ],
-    "note": "Hardening commits 44bb97f (CI #44, run 49587526720) and f5ae049 (CI #45, run 49587908435) were pushed to origin/main; each CI run passed 9/9 jobs, and Windows CI #45 ran 133/133 tests with 0 skipped including the QA process-tree test. Documentation/evidence commit 8c2dae2 passed CI #46 (run 49652614449, 9/9 jobs). Reviewer/native-smoke/benchmark commit 39311f2 passed CI #47 (run 49668367716, 9/9 jobs). Windows QA hardening commit 4405056 passed CI #48 (run 49704907651, 9/9 jobs). Commit 2134af6 (12-run reviewer campaign) passed CI #50 (9/9 jobs, Windows Node 24: 141/141, 0 skipped, no DEP0190). Current working tree adds 62-case Windows corpus, severity calibration, and doc consistency checks (144/144 local Windows tests; uncommitted). No merge, release, publish, or deploy was performed.",
+    "note": "Current committed baseline is d3fcdbc (CI #58, run 49760798894, 9/9 jobs), which includes v1.5.2 release hardening, slot entries for the 12-run reviewer baseline, the in-session C0-C3 pilot, and deterministic hardening commits 44bb97f/f5ae049/8c2dae2/39311f2/4405056/2134af6. This report-sync working tree adds only documentation and evidence metadata updates; those edits are uncommitted because no commit, push, merge, tag, release, publish, or deploy was authorized. No merge, release, publish, or deploy was performed.",
     "documentation_evidence_commit": "8c2dae2f1612534f810a1f509d4bdf7185549630",
-    "committed_ci_baseline": "2134af671798c3c9d8deab65ac64d486d218f619",
-    "current_tree_committed": false
+    "committed_ci_baseline": "d3fcdbc9843b272f4f283894d3837dfde4a4a5f3",
+    "current_tree_committed": false,
+    "current_tree_note": "Committed source/test baseline d3fcdbc is CI-verified; documentation/evidence sync edits in the local working tree are pending explicit commit authorization."
   },
   "environment": {
     "platform": "Darwin 27.2.0 arm64 (macOS)",
     "node": "v24.22.1",
-    "claude_code_cli": "2.1.331 (model claude-sonnet-5-5)",
-    "antigravity_cli": "1.5.17 (model gemini-4-carbon-medium; historical benchmark runtime)",
-    "local_validation_cli": "Node v24.22.1, Claude Code 2.1.331, Antigravity CLI 1.5.31 (current deterministic/local validation)",
-    "note": "Historical runs use pinned Claude Code 2.1.331 (claude-sonnet-5-5) and Antigravity CLI 1.5.17 (gemini-4-carbon-medium). Current deterministic validation uses Node v24.22.1, Claude Code 2.1.331, and Antigravity CLI 1.5.31. Claude Code weekly quota resets 2026-12-17 07:00 Asia/Jakarta; Antigravity individual quota was exhausted at 2026-12-15 ~21:43 Asia/Jakarta with a reported reset about 4h20m later."
+    "claude_code_cli": "2.1.331 (historical benchmark pinned model claude-sonnet-5-5; current probe blocked by HTTP 429 weekly limit, reset 2026-12-17 07:00 Asia/Jakarta)",
+    "antigravity_cli": "1.5.17 (historical benchmark runtime); 1.5.31 (recorded 12-run reviewer campaign); 1.5.32 (installed CLI at current-head validation, auto-updated)",
+    "local_validation_cli": "Node v24.22.1, npm 11.19.1, Claude Code 2.1.331, Antigravity CLI 1.5.32 (current deterministic/local validation)",
+    "note": "Historical runs use pinned Claude Code 2.1.331 (claude-sonnet-5-5) and Antigravity CLI 1.5.17 (gemini-4-carbon-medium); the 12 recorded reviewer runs used Antigravity CLI 1.5.31 / gemini-4-neon-high; the separate 12-cell in-session pilot used gemini-4-neon-medium. Current deterministic validation uses Node v24.22.1, Claude Code 2.1.331, and Antigravity CLI 1.5.32. At current head d3fcdbc, real Claude Code and Antigravity workflow requests are blocked by HTTP 429 quota limits (Antigravity light probe succeeded, real /ship-feature request returned RESOURCE_EXHAUSTED with zero usage); no cross-runtime or runtime token totals are pooled."
   },
   "methodology_ref": "benchmark/methodology.md",
   "scenarios_ref": "benchmark/scenarios/",
@@ -61,31 +64,36 @@
   "working_tree_verification": {
     "command": "npm test",
     "result": "PASS",
-    "tests": 133,
-    "pass": 132,
+    "tests": 157,
+    "pass": 151,
     "fail": 0,
-    "skipped": 1,
-    "duration_ms": 2329.48925,
-    "skip_note": "The local 1 skip is the Windows-only npm .cmd shim test on macOS; Windows CI run #45 ran all 133 tests with 0 skipped.",
-    "log": "/private/tmp/sf-postci-npm-test.log",
+    "skipped": 6,
+    "duration_ms": 2480.559208,
+    "skip_note": "Local macOS Node v24.22.1 has 6 Windows-only skips; CI #58 Windows Node 24 ran 157/157 tests with 0 skipped.",
+    "log": "benchmark/native-smoke/live-e2e-head-d3fcdbc-20261216/local-macos-npm-test.out",
     "agent_generation_check": {
       "command": "node scripts/build-agents.js --check",
       "result": "PASS",
-      "log": "/private/tmp/sf-postci-agent-check.log"
+      "log": "benchmark/native-smoke/live-e2e-head-d3fcdbc-20261216/agent-check.out"
     },
     "antigravity_plugin_validation": {
       "command": "agy plugin validate --strict .",
-      "version": "1.5.31",
+      "version": "1.5.32",
       "result": "PASS",
-      "notes": "Generic plugin icon notice only; no validation errors.",
-      "log": "/private/tmp/sf-postci-agy-validate.log"
+      "notes": "Strict validation passed; generic plugin icon notice only; 1 skill, 9 agents.",
+      "log": "benchmark/native-smoke/live-e2e-head-d3fcdbc-20261216/antigravity-plugin-validate.out"
     },
     "claude_plugin_validation": {
       "command": "claude plugin validate .",
       "version": "2.1.331",
-      "result": "PASS",
-      "notes": "Plugin directory icon warning only; validation passed.",
-      "log": "/private/tmp/sf-postci-claude-validate.log"
+      "result": "PASS WITH WARNINGS",
+      "notes": "Validation passed with warnings: marketplace plugins[0].logo is an unknown field ignored at load time, and .claude-plugin/plugin.json has no square PNG/JPEG icon (ICON_MISSING).",
+      "log": "benchmark/native-smoke/live-e2e-head-d3fcdbc-20261216/claude-plugin-validate.out"
+    },
+    "reviewer_dataset_check": {
+      "command": "node benchmark/reviewer-ground-truth/check-dataset.js",
+      "result": "VERIFIED",
+      "log": "benchmark/reviewer-ground-truth/dataset-integrity-check.json"
     },
     "baseline_commit_tests": {
       "command": "node --test on a git archive of b141525",
@@ -102,6 +110,20 @@
       "ci_run_id": 49578083414,
       "ci_conclusion": "success",
       "ci_jobs": "9/9"
+    },
+    "current_ci_baseline": {
+      "commit": "d3fcdbc9843b272f4f283894d3837dfde4a4a5f3",
+      "package_version": "1.5.2",
+      "run_number": 58,
+      "run_id": 49760798894,
+      "url": "https://github.com/mluthfiich/ship-feature/actions/runs/49760798894",
+      "conclusion": "success",
+      "jobs": "9/9",
+      "created_at": "2026-12-16T09:10:02Z",
+      "updated_at": "2026-12-16T09:10:51Z",
+      "windows_node24_job_id": 153294937206,
+      "windows_node24_result": "157 tests, 157 pass, 0 fail, 0 skipped",
+      "evidence_ref": "benchmark/native-smoke/live-e2e-head-d3fcdbc-20261216/ci-run-58.json"
     },
     "current_hardening_ci": {
       "runs": [
@@ -133,7 +155,8 @@
         "/private/tmp/sf-ci-45.json",
         "/private/tmp/sf-ci-44-windows-node22.log",
         "/private/tmp/sf-ci-45-windows-node22.log"
-      ]
+      ],
+      "note": "Historical hardening CI evidence paths are from the earlier Windows session and are kept as historical records; current committed baseline evidence is CI #58 (49760798894) in benchmark/native-smoke/live-e2e-head-d3fcdbc-20261216/ci-run-58.json."
     }
   },
   "deterministic_measurements": {
@@ -617,6 +640,14 @@
         "phase1-A-agy-brownfield",
         "phase1-A-agy-bugfix"
       ]
+    },
+    "current_status": {
+      "status": "BLOCKED",
+      "date": "2026-12-16",
+      "summary": "Standalone C0-C3 36-run campaigns remain BLOCKED: Claude Code weekly quota returns HTTP 429, and a real Antigravity /ship-feature request at current head d3fcdbc returned RESOURCE_EXHAUSTED (HTTP 429) with zero tokens. A separate 12-cell in-session Antigravity pilot (1 run/cell, gemini-4-neon-medium) is VERIFIED and is not counted as a standalone protocol campaign.",
+      "evidence_ref": "benchmark/native-smoke/live-e2e-head-d3fcdbc-20261216/status.json",
+      "pilot_ref": "benchmark/results/c0-c3-antigravity-pilot.json",
+      "protocol_status_ref": "benchmark/results/protocol-status.json"
     }
   },
   "comparative_summary": {
@@ -632,7 +663,7 @@
       "qa_pass_output_reduction_pct": 79.88,
       "skill_md_preload_delta_bytes": 195
     },
-    "note": "The deterministic improvements are valid evidence of lower orchestration overhead. They are not evidence of better or worse LLM implementation quality, and they do not establish a Phase 5 A/B treatment effect."
+    "note": "The deterministic improvements are valid evidence of lower orchestration overhead. They are not evidence of better or worse LLM implementation quality, and they do not establish a Phase 5 A/B treatment effect. The separate in-session Antigravity 12-cell pilot (1 run/cell; benchmark/results/c0-c3-antigravity-pilot.json) is verified as a single-runtime pilot only and is not a 3-run/cell standalone protocol campaign."
   },
   "quality_evaluation": {
     "status": "NOT AVAILABLE for improved configurations; historical scores remain legacy 0-10",
@@ -643,17 +674,16 @@
     "reviewer_ground_truth_ref": "benchmark/reviewer-ground-truth/evaluation-status.json"
   },
   "limitations": [
-    "No completed live C0-C3 protocol campaign exists; pilot cells and target 3 valid runs per cell (36 per runtime campaign) are NOT RUN. Antigravity quota is available as of 2026-12-16; Claude Code is blocked by a real HTTP 429 weekly limit until 2026-12-17 07:00 Asia/Jakarta.",
+    "No completed standalone live C0-C3 protocol campaign exists: the 36-run/runtime campaigns are BLOCKED (0/12 pilot cells launched) by HTTP 429 quota exhaustion on both runtimes and the absence of a standalone campaign runner. A separate in-session Antigravity pilot (12/12 cells PASS, 1 run per cell, gemini-4-neon-medium) is VERIFIED at benchmark/results/c0-c3-antigravity-pilot.json and is not pooled with standalone campaign results.",
     "Historical A/B-baseline exploratory runs are not a protocol campaign; legacy B-baseline at b141525 is explicitly not a C1-C3 configuration.",
-    "Token totals are runtime-specific: Claude Code reports cache-read/cache-creation fields and Antigravity reports billed total_tokens = input + output. Cross-runtime totals are not directly comparable and are not combined.",
+    "Token totals are runtime-specific: Claude Code reports cache-read/cache-creation fields and Antigravity reports billed total_tokens = input + output. Cross-runtime totals are not directly comparable and are not combined. In-session pilot human approval wait time was not separately recorded (NOT AVAILABLE); durationSec is not claimed as approval-excluded end-to-end wall-clock time.",
     "Deterministic byte counts are UTF-8 stdout sizes, not model tokens; no character-to-token conversion is used. Hardening-tree QA output is +13 bytes versus 77d7989 due to unique log naming.",
     "Antigravity resumed-run telemetry is cumulative; incremental values in baseline-results.json are computed as p2 minus p1 and labelled as such.",
     "The blind quality score is one evaluator legacy 0-10 artifact judgment on one sample per cell, not a statistical estimate or human consensus.",
-    "Hardening commits 44bb97f and f5ae049 have local macOS verification (133 tests: 132 pass, 1 Windows-only skip) and passed CI runs #44/#45 (9/9 jobs each); documentation/evidence 8c2dae2 passed CI #46 (9/9); reviewer/native-smoke commit 39311f2 passed CI #47 (9/9); Windows QA hardening 4405056 passed CI #48 (9/9); 12-run reviewer campaign commit 2134af6 passed CI #50 (9/9, Windows Node 24: 141/141, 0 skipped, no DEP0190). Current uncommitted working tree passes 144/144 local tests on Windows Node 22.23.2.",
-    "Native E2E on the hardening tree is NOT RUN: Claude Code is blocked by a real 429 weekly limit until 2026-12-17 07:00 Asia/Jakarta. Historical native E2E runs predate hardening commits 44bb97f/f5ae049.",
-    "QA isolation is disposable-copy integrity and verification (ownership markers, symlink blocking, allowlist, redaction, process-group termination), not a kernel/network sandbox; Windows process-tree behavior is VERIFIED on Windows CI #45/#46/#50 and locally on Windows (144/144 including 62-case argument corpus and spaced .cmd shim injection tests).",
-    "Reviewer ground-truth dataset and run-record integrity are VERIFIED, and native reviewer evaluation is PARTIALLY VERIFIED from twelve Antigravity runs (3 runs/cell; precision 81.8%, recall 100%, false-positive rate 18.2%, exact severity 68.1%, within-one 98.6%, zero missed expected findings). It covers one runtime/model, main-agent role variants, reconstructed prompts for runs 02/03, and one adjudicator; no Claude Code run exists.",
-    "An isolated native Phase 1A PM/Architect smoke is PARTIALLY VERIFIED (one Antigravity run, valid 15-section contract, 8 ACs, main-agent variant, no tracked fixture writes), but full native E2E, approval, implementation, review, and QA remain NOT RUN."
+    "Current committed baseline d3fcdbc passed CI #58 (9/9 jobs, Windows Node 24: 157/157 tests, 0 skipped) and local macOS Node v24.22.1 tests (157 tests: 151 pass, 0 fail, 6 Windows-only skipped). Historical milestones 44bb97f/f5ae049/8c2dae2/39311f2/4405056/2134af6 passed CI #44/#45/#46/#47/#48/#50 (9/9 each).",
+    "Native full E2E on current head d3fcdbc is BLOCKED, not NOT RUN: a real Antigravity `/ship-feature --mode lean` request on a disposable fixture hit RESOURCE_EXHAUSTED (HTTP 429, usage 0) before orchestration, and Claude Code probes hit HTTP 429 usage_limit_reached weekly limit. Evidence: benchmark/native-smoke/live-e2e-head-d3fcdbc-20261216/status.json. The historical isolated Phase 1A smoke on 8c2dae2 remains PARTIALLY VERIFIED and is not full E2E.",
+    "QA isolation is disposable-copy integrity and verification (ownership markers, symlink blocking, allowlist, redaction, process-group termination), not a kernel/network sandbox; Windows process-tree behavior is VERIFIED on Windows CI runs #45/#46/#48/#50/#58 and locally on Windows at historical 4405056 (141/141; earlier working tree 144/144 including 62-case argument corpus and spaced .cmd shim injection tests); current committed baseline d3fcdbc passed CI #58 Windows Node 24 with 157/157 tests, 0 skipped.",
+    "Reviewer ground-truth dataset and run-record integrity are VERIFIED; native reviewer evaluation remains PARTIALLY VERIFIED from twelve historical Antigravity CLI 1.5.31 runs (3 runs/cell; precision 81.8%, recall 100%, false-positive rate 18.2%, exact severity 68.1%, within-one 98.6%, zero missed expected findings). Offline second-pass adjudication classifies all 16 unmatched occurrences (8 topics) as valid_additional_finding and retains expected severity for all 23 mismatch occurrences (7 finding IDs; one RGT-10 occurrence is two levels apart), with ground truth and metrics unchanged. Cross-runtime Claude Code evaluation is BLOCKED (no runs), and current-head reviewer prompts (which add stricter calibration guidance) have not been re-run due to 429 limits."
   ],
   "evidence_paths": {
     "deterministic_source": "/private/tmp/sf-deterministic-results.json",
@@ -662,13 +692,13 @@
       "/private/tmp/sf-agy-B-opt-bugfix-p1.json",
       "/private/tmp/sf-agy-B-opt-brownfield-p1.json"
     ],
-    "working_tree_test_log": "/private/tmp/sf-postci-npm-test.log",
-    "agent_check_log": "/private/tmp/sf-postci-agent-check.log",
+    "working_tree_test_log": "benchmark/native-smoke/live-e2e-head-d3fcdbc-20261216/local-macos-npm-test.out",
+    "agent_check_log": "benchmark/native-smoke/live-e2e-head-d3fcdbc-20261216/agent-check.out",
     "plugin_validation_logs": [
-      "/private/tmp/sf-postci-agy-validate.log",
-      "/private/tmp/sf-postci-claude-validate.log"
+      "benchmark/native-smoke/live-e2e-head-d3fcdbc-20261216/antigravity-plugin-validate.out",
+      "benchmark/native-smoke/live-e2e-head-d3fcdbc-20261216/claude-plugin-validate.out"
     ],
-    "reviewer_dataset_check_log": "/private/tmp/sf-postci-reviewer-ground-truth-check.log",
+    "reviewer_dataset_check_log": "benchmark/reviewer-ground-truth/dataset-integrity-check.json",
     "ci_evidence": [
       "/private/tmp/sf-ci-44.json",
       "/private/tmp/sf-ci-45.json",
@@ -676,25 +706,32 @@
       "/private/tmp/sf-ci-45-windows-node22.log",
       "GitHub Actions run #46 (id 49652614449) on 8c2dae2",
       "GitHub Actions run #47 (id 49668367716) on 39311f2",
-      "GitHub Actions run #48 (id 49704907651) on 4405056"
+      "GitHub Actions run #48 (id 49704907651) on 4405056",
+      "GitHub Actions run #50 (id 49719501519) on 2134af6",
+      "GitHub Actions run #58 (id 49760798894) on d3fcdbc",
+      "benchmark/native-smoke/live-e2e-head-d3fcdbc-20261216/ci-run-58.json"
     ],
     "normalized_run_records": "benchmark/results/runs/",
     "comparison_csv": "benchmark/results/comparison.csv",
     "protocol_status": "benchmark/results/protocol-status.json",
     "reviewer_ground_truth": "benchmark/reviewer-ground-truth/",
-    "current_tree_test_log": "/private/tmp/sf-final-npm-test.log",
-    "current_tree_test_count": 135,
-    "head_commit_test_logs_windows_4405056": [
+    "reviewer_adjudication": "benchmark/reviewer-ground-truth/adjudication-second-pass.json",
+    "historical_39311f2_test_log": "/private/tmp/sf-final-npm-test.log",
+    "historical_39311f2_test_count": 135,
+    "historical_4405056_test_logs_windows": [
       "C:\\Users\\m.ichsanudin\\AppData\\Local\\Temp\\sf-win-node22-test.log",
       "C:\\Users\\m.ichsanudin\\AppData\\Local\\Temp\\sf-win-node24-test.log"
     ],
-    "head_commit_test_count_4405056": 141,
+    "historical_4405056_test_count": 141,
     "reviewer_raw_runs": "benchmark/reviewer-ground-truth/runs/",
     "reviewer_evaluation_status": "benchmark/reviewer-ground-truth/evaluation-status.json",
-    "native_smoke": "benchmark/native-smoke/phase1a-20261216/"
+    "native_smoke": "benchmark/native-smoke/phase1a-20261216/",
+    "current_head_native_attempt": "benchmark/native-smoke/live-e2e-head-d3fcdbc-20261216/status.json",
+    "in_session_pilot": "benchmark/results/c0-c3-antigravity-pilot.json",
+    "historical_temp_paths_note": "Paths under /private/tmp or Windows AppData are historical records from earlier sessions and may no longer exist; durable current evidence is stored under benchmark/."
   },
   "documented_at": "2026-12-16",
-  "committed_ci_baseline": "2134af671798c3c9d8deab65ac64d486d218f619",
+  "committed_ci_baseline": "d3fcdbc9843b272f4f283894d3837dfde4a4a5f3",
   "protocol_version": "C0-C3-pilot-12x3-v1",
   "protocol_mapping": {
     "protocol_version": "C0-C3-pilot-12x3-v1",
@@ -707,7 +744,7 @@
     "legacy_B_baseline": "Pre-improvement Ship-Feature at b141525 (Lean or Standard). Explicitly NOT a C0-C3 configuration and excluded from treatment mapping.",
     "historical_scope": "All existing run records are historical exploratory attempts. None is a valid run of the pilot-first 12-cell / 36-run protocol."
   },
-  "evidence_scope": "Deterministic historical 77d7989 measurements plus committed hardening verification (44bb97f/f5ae049; local macOS tests and CI #44/#45); historical exploratory live runs; no completed C0-C3 protocol campaign",
+  "evidence_scope": "Deterministic historical 77d7989 measurements; committed hardening verification through current baseline d3fcdbc (CI #58, 9/9 jobs, 157 tests; local macOS 157 tests/151 pass/6 Windows-only skipped); offline reviewer second-pass adjudication with unchanged ground truth/metrics; 12/12 in-session Antigravity pilot cells VERIFIED separately (1 run/cell); standalone C0-C3 campaigns, full native E2E, and cross-runtime reviewer evaluation BLOCKED by HTTP 429 quota limits on both runtimes.",
   "historical_rubric_scale": "Legacy 0-10 scores preserved verbatim; current rubric uses 0-5 for future runs and does not rescale legacy scores.",
   "normalized_runs_dir": "benchmark/results/runs",
   "normalized_run_files": [
@@ -718,7 +755,7 @@
   "comparison_csv": "benchmark/results/comparison.csv",
   "protocol_status_ref": "benchmark/results/protocol-status.json",
   "current_hardening_verification": {
-    "status": "VERIFIED (local deterministic tests and measurements plus CI runs #44/#45/#46/#47/#48; native E2E NOT RUN)",
+    "status": "VERIFIED for deterministic tests/measurements and CI through current baseline d3fcdbc (CI #58, 9/9 jobs; Windows Node 24: 157/157, 0 skipped; local macOS: 157 tests/151 pass/6 Windows-only skipped) and historical milestones 44bb97f..2134af6; native full E2E, standalone benchmark campaigns, and cross-runtime reviewer evaluation BLOCKED by quota at current head.",
     "base_commit": "77d798972cefd6ca2ea2eb67d06cd9fecbd627d2",
     "hardening_commits": [
       "44bb97f8f22a55b9f704417700ee501a467bf714",
@@ -726,7 +763,7 @@
       "4405056384c8b57815ef7134a8c4e27878de47ad"
     ],
     "committed": true,
-    "commit_note": "Hardening source commits 44bb97f and f5ae049, documentation/evidence commit 8c2dae2, reviewer/native-smoke/benchmark commit 39311f2, Windows QA hardening commit 4405056, and 12-run reviewer campaign commit 2134af6 are pushed to origin/main; CI runs #44/#45/#46/#47/#48/#50 passed 9/9 jobs each.",
+    "commit_note": "Historical hardening source commits 44bb97f/f5ae049, documentation/evidence 8c2dae2, reviewer/native-smoke/benchmark 39311f2, Windows QA hardening 4405056, 12-run reviewer campaign 2134af6, release prep 54bcbf6, and current committed baseline d3fcdbc are on origin/main; CI runs #44/#45/#46/#47/#48/#50/#58 passed 9/9 jobs each.",
     "findings_added": [
       "SF-D15",
       "SF-D16",
@@ -814,11 +851,12 @@
         "note": "Hardening-tree smoke matches the historical compact stdout byte count; not a new token measurement."
       }
     },
-    "ci_status": "CI runs #44 (49587526720 on 44bb97f), #45 (49587908435 on f5ae049), #46 (49652614449 on 8c2dae2), #47 (49668367716 on 39311f2), and #48 (49704907651 on 4405056) succeeded 9/9 jobs each; Windows CI #45/#46 ran 133 tests, 133 pass, 0 fail, 0 skipped including QA process-tree test. Historical 77d7989 CI run #43 (id 49578083414) succeeded 9/9 jobs.",
-    "windows_local_status": "Windows locally executed at 4405056 (SF-D22): 141 tests, 141 pass, 0 fail, 0 skipped on Node v22.23.2 and v24.24.0, no DEP0190 under Node 24. Earlier macOS-host runs (133 tests at f5ae049, 132 pass, 1 Windows-only skip; 135 tests at 39311f2) remain macOS-only; Windows process-tree path and Windows-only npm shim test are also VERIFIED on Windows CI runs #45/#46 (Node 22 log: 133 tests, 133 pass, 0 fail, 0 skipped; process-tree test passed).",
-    "windows_process_tree_verification": "VERIFIED on Windows CI runs #45/#46 (Node 22 log) and locally on the Windows host at 4405056 (141/141).",
-    "native_runtime_e2e_status": "PARTIALLY VERIFIED for one isolated Phase 1A PM/Architect smoke on the current role prompt (Antigravity CLI 1.5.31, valid 15-section contract, 8 ACs, one run, main-agent variant). Full native E2E remains NOT RUN: the orchestrator, approval gate, other eight agents, and Phases 2-4 were not exercised. Claude Code is blocked by a real HTTP 429 usage_limit_reached weekly limit until 2026-12-17 07:00 Asia/Jakarta; Antigravity quota is available.",
-    "head_tree": {
+    "ci_status": "Historical CI runs #44 (49587526720 on 44bb97f), #45 (49587908435 on f5ae049), #46 (49652614449 on 8c2dae2), #47 (49668367716 on 39311f2), #48 (49704907651 on 4405056), and #50 (49719501519 on 2134af6) succeeded 9/9 jobs each. Current committed baseline d3fcdbc passed CI #58 (49760798894): 9/9 jobs, Windows Node 24 job 153294937206 reported 157 tests, 157 pass, 0 fail, 0 skipped; created 2026-12-16T09:10:02Z, updated 2026-12-16T09:10:51Z. Historical 77d7989 CI run #43 (id 49578083414) succeeded 9/9 jobs.",
+    "windows_local_status": "Windows locally executed at historical 4405056 (SF-D22): 141 tests, 141 pass, 0 fail, 0 skipped on Node v22.23.2 and v24.24.0, no DEP0190 under Node 24. Earlier macOS-host runs (133 tests at f5ae049, 132 pass, 1 Windows-only skip; 135 tests at 39311f2) remain macOS-only; Windows process-tree path and Windows-only npm shim test are also VERIFIED on Windows CI runs #45/#46 (Node 22 log: 133 tests, 133 pass, 0 fail, 0 skipped; process-tree test passed), and current committed baseline d3fcdbc passed CI #58 Windows Node 24 with 157 tests, 157 pass, 0 fail, 0 skipped.",
+    "windows_process_tree_verification": "VERIFIED on Windows CI runs #45/#46 (Node 22 log), CI #48/#50/#58, and locally on the Windows host at historical 4405056 (141/141); current baseline d3fcdbc CI #58 Windows Node 24 ran 157/157 tests, 0 skipped.",
+    "native_runtime_e2e_status": "BLOCKED at current head d3fcdbc: a real Antigravity `/ship-feature --mode lean` request on a disposable fixture returned RESOURCE_EXHAUSTED (HTTP 429, usage 0, retryable true) before orchestration, while a light Antigravity probe succeeded (OK, 4.124s); Claude Code probe returned HTTP 429 usage_limit_reached weekly limit (reset 2026-12-17 07:00 Asia/Jakarta). No native full E2E, approval gate, implementation, review, or QA ran at current head. Evidence: benchmark/native-smoke/live-e2e-head-d3fcdbc-20261216/status.json. Separately, the historical isolated Phase 1A PM/Architect smoke on 8c2dae2 (Antigravity CLI 1.5.31) remains PARTIALLY VERIFIED and is not full E2E.",
+    "historical_4405056_tree": {
+      "historical": true,
       "status": "VERIFIED (local Windows tests + CI #48)",
       "commit": "4405056384c8b57815ef7134a8c4e27878de47ad",
       "base_commit": "39311f29bd132ef95c3d0ef0b5ae45a837837c4f",
@@ -835,7 +873,8 @@
       "ci": "CI run #48 (49704907651), 9/9 jobs, created 2026-12-16T02:50:14Z, updated 2026-12-16T02:50:58Z; per-job test counts not retrieved",
       "note": "SF-D22 Windows QA hardening: no shell:true, hardened ComSpec /d /s /V:OFF /c spawn with windowsVerbatimArguments, encodeWindowsArg argument encoding, fail-closed space-free cmd.exe resolution; no DEP0190 under Node 24. Committed and CI-verified."
     },
-    "prior_tree_39311f2": {
+    "historical_39311f2_tree": {
+      "historical": true,
       "status": "VERIFIED (local macOS tests + CI #47)",
       "commit": "39311f29bd132ef95c3d0ef0b5ae45a837837c4f",
       "base_commit": "8c2dae2f1612534f810a1f509d4bdf7185549630",
@@ -852,7 +891,7 @@
     "native_reviewer_evaluation": {
       "status": "PARTIALLY VERIFIED",
       "runs": 12,
-      "runtime": "Antigravity CLI 1.5.31",
+      "runtime": "Antigravity CLI 1.5.31 (recorded historical runs); installed CLI at current validation 1.5.32",
       "model": "Gemini 4 Neon (High) / gemini-4-neon-high",
       "cells": "both reviewer roles x both cases, three runs per cell",
       "metrics": {
@@ -866,13 +905,98 @@
         "evidence_completeness": 1,
         "actionability": 1
       },
+      "second_pass_adjudication": {
+        "status": "PARTIALLY VERIFIED",
+        "ref": "benchmark/reviewer-ground-truth/adjudication-second-pass.json",
+        "ground_truth_changed": false,
+        "metrics_changed": false,
+        "false_positive_topics": 8,
+        "false_positive_occurrences": 16,
+        "false_positives_classified": "valid_additional_finding",
+        "severity_mismatch_findings": 7,
+        "severity_mismatch_occurrences": 23,
+        "severity_decision": "retain_expected_severity",
+        "severity_levels_apart_2": 1,
+        "note": "Offline second pass over recorded raw outputs and snapshots; single non-independent adjudicator, reviewers not re-run."
+      },
+      "cross_runtime": {
+        "status": "BLOCKED",
+        "blocker": "No Claude Code reviewer run exists (HTTP 429 weekly limit); current-head Antigravity real requests also returned RESOURCE_EXHAUSTED (429).",
+        "evidence_ref": "benchmark/native-smoke/live-e2e-head-d3fcdbc-20261216/status.json"
+      },
       "limitations": [
-        "One runtime/model; Claude Code is blocked by HTTP 429 usage_limit_reached until 2026-12-17 07:00 Asia/Jakarta.",
+        "One runtime/model in recorded runs; Claude Code blocked by HTTP 429 usage_limit_reached until 2026-12-17 07:00 Asia/Jakarta; current head not re-run.",
+        "Current committed baseline d3fcdbc adds stricter severity/simplicity calibration text to reviewer role prompts; recorded runs used historical role prompts at 8c2dae2/64df22d.",
         "Main-agent role variants because subagent-only profiles were not loadable through agy --agent 1.5.31.",
         "Runs 02 and 03 used a reconstructed prompt; run 01 prompt was recorded verbatim.",
-        "One adjudicator against author-assigned ground truth."
+        "Baseline adjudication by one adjudicator; second-pass adjudication is also a single offline adjudication against author-assigned ground truth."
       ],
-      "evidence": "benchmark/reviewer-ground-truth/evaluation-status.json and runs/"
+      "evidence": "benchmark/reviewer-ground-truth/evaluation-status.json, benchmark/reviewer-ground-truth/adjudication-second-pass.json, and runs/"
+    },
+    "current_baseline": {
+      "commit": "d3fcdbc9843b272f4f283894d3837dfde4a4a5f3",
+      "package_version": "1.5.2",
+      "status": "VERIFIED (deterministic tests/CI); native full E2E BLOCKED by HTTP 429",
+      "tests": {
+        "ci_windows_node24": {
+          "tests": 157,
+          "pass": 157,
+          "fail": 0,
+          "skipped": 0,
+          "job_id": 153294937206
+        },
+        "local_macos_node24_22_1": {
+          "tests": 157,
+          "pass": 151,
+          "fail": 0,
+          "skipped": 6,
+          "skip_note": "6 Windows-only tests skipped on macOS"
+        },
+        "agent_generation_check": "PASS (node scripts/build-agents.js --check)"
+      },
+      "validators": {
+        "claude_code": {
+          "version": "2.1.331",
+          "command": "claude plugin validate .",
+          "result": "PASS WITH WARNINGS",
+          "warnings": [
+            "plugins[0].logo unknown field",
+            "ICON_MISSING square PNG/JPEG icon"
+          ],
+          "log": "benchmark/native-smoke/live-e2e-head-d3fcdbc-20261216/claude-plugin-validate.out"
+        },
+        "antigravity": {
+          "version": "1.5.32",
+          "command": "agy plugin validate --strict .",
+          "result": "PASS",
+          "log": "benchmark/native-smoke/live-e2e-head-d3fcdbc-20261216/antigravity-plugin-validate.out"
+        }
+      },
+      "native_e2e": {
+        "status": "BLOCKED",
+        "evidence_ref": "benchmark/native-smoke/live-e2e-head-d3fcdbc-20261216/status.json"
+      },
+      "cross_runtime_reviewer": {
+        "status": "BLOCKED",
+        "evidence_ref": "benchmark/native-smoke/live-e2e-head-d3fcdbc-20261216/status.json"
+      },
+      "in_session_pilot": {
+        "status": "VERIFIED",
+        "ref": "benchmark/results/c0-c3-antigravity-pilot.json",
+        "cells": "12/12",
+        "runs_per_cell": 1
+      },
+      "standalone_campaigns": {
+        "status": "BLOCKED",
+        "ref": "benchmark/results/protocol-status.json"
+      },
+      "ci": {
+        "run_number": 58,
+        "run_id": 49760798894,
+        "conclusion": "success",
+        "jobs": "9/9",
+        "evidence_ref": "benchmark/native-smoke/live-e2e-head-d3fcdbc-20261216/ci-run-58.json"
+      }
     }
   },
   "updated_at": "2026-12-16",
@@ -923,6 +1047,15 @@
       "repeat runs and variance",
       "full native workflow E2E"
     ],
-    "evidence": "benchmark/native-smoke/phase1a-20261216/"
+    "evidence": "benchmark/native-smoke/phase1a-20261216/",
+    "current_head_live_attempt": {
+      "status": "BLOCKED",
+      "kind": "antigravity-ship-feature-e2e-and-runtime-preflight",
+      "attempted_at": "2026-12-16",
+      "source_head": "d3fcdbc9843b272f4f283894d3837dfde4a4a5f3",
+      "runtime": "Antigravity CLI 1.5.32 / Claude Code 2.1.331 probes",
+      "result": "Antigravity real `/ship-feature --mode lean` request returned RESOURCE_EXHAUSTED (HTTP 429, usage 0) before orchestration; Claude Code probe returned HTTP 429 usage_limit_reached weekly limit.",
+      "evidence_ref": "benchmark/native-smoke/live-e2e-head-d3fcdbc-20261216/status.json"
+    }
   }
 }

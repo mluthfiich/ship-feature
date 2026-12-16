@@ -255,5 +255,29 @@
       "durationSec": 158,
       "status": "PASS"
     }
-  ]
+  ],
+  "verification_status": "VERIFIED",
+  "scope": "In-session Antigravity pilot only: 12/12 cells PASS, 1 run per cell, single runtime/model/harness. Separate from the standalone 36-run CLI protocol campaigns; not a cross-runtime comparison; token totals are not pooled with any other runtime or harness.",
+  "protocol_ref": "benchmark/results/protocol-status.json",
+  "safeguards": {
+    "human_approval_gate_required": true,
+    "approval_gate_timing_captured": false,
+    "approval_gate_note": "Approval-gate timing and human wait intervals were not separately captured in this pilot record and are NOT AVAILABLE; no claim of approval-excluded wall-clock timing is made.",
+    "equality_rule": "Future standalone campaigns must compare configurations with identical fixtures, acceptance tests, model, runtime, environment, and grading rubric, and must record active execution and human approval wait time separately.",
+    "retry_policy": "No aggressive retry after HTTP 429."
+  },
+  "time_accounting": {
+    "active_execution_duration_field": "durationSec per cell",
+    "human_approval_wait_sec": null,
+    "human_approval_wait_status": "NOT AVAILABLE",
+    "quota_blocked_delay_sec": null,
+    "note": "durationSec and token counts are preserved exactly as recorded from pilot transcript telemetry; human approval wait was not separately recorded, so durationSec is not claimed as approval-excluded end-to-end wall-clock time."
+  },
+  "equality_metadata": {
+    "harness": "Antigravity in-session native subagent harness",
+    "model": "gemini-4-neon-medium",
+    "runtime_scope": "single runtime/model/harness",
+    "scenarios_note": "All 12 cells cover C0 Direct, C1 Lean, C2 Standard, C3 Full x greenfield/brownfield/bugfix; 1 valid run per cell.",
+    "comparability": "Within-pilot only; not pooled with historical Antigravity CLI exploratory runs, reviewer runs, or any Claude Code campaign."
+  }
 }

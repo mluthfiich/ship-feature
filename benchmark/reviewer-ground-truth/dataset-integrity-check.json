@@ -1,0 +1,47 @@
+{
+  "ok": true,
+  "status": "VERIFIED",
+  "dataset_version": "reviewer-ground-truth-v1",
+  "cases": 2,
+  "expected_findings": 12,
+  "known_non_findings": 5,
+  "evaluation_status": "PARTIALLY VERIFIED",
+  "runs": 12,
+  "metrics": {
+    "precision": 0.818182,
+    "recall": 1,
+    "false_positive_rate": 0.181818,
+    "severity_accuracy": 0.680556,
+    "within_one_level_severity": 0.986111,
+    "missed_findings": 0,
+    "reviewer_overlap": 1,
+    "spec_vs_quality_attribution": {
+      "shared": 12,
+      "spec_only": 0,
+      "quality_only": 0
+    },
+    "evidence_completeness": 1,
+    "actionability": 1
+  },
+  "adjudication": {
+    "status": "PARTIALLY VERIFIED",
+    "ref": "benchmark/reviewer-ground-truth/adjudication-second-pass.json",
+    "ground_truth_changed": false,
+    "metrics_changed": false,
+    "false_positive_topics": 8,
+    "false_positive_occurrences": 16,
+    "false_positive_occurrences_valid_additional_finding": 16,
+    "severity_mismatch_findings": 7,
+    "severity_mismatch_occurrences": 23,
+    "severity_mismatches_retain_expected_severity": 23,
+    "severity_mismatches_levels_apart_2": 1
+  },
+  "cross_runtime": {
+    "status": "BLOCKED",
+    "blocker": "No Claude Code reviewer run exists (HTTP 429 weekly usage_limit_reached, reset 2026-12-17 07:00 Asia/Jakarta), and a real Antigravity workflow request at current head d3fcdbc returned RESOURCE_EXHAUSTED (429) with zero tokens. No cross-runtime comparison or current-head re-run was possible.",
+    "evidence_ref": "benchmark/native-smoke/live-e2e-head-d3fcdbc-20261216/status.json",
+    "claude_code_runs_recorded": 0,
+    "antigravity_runs_recorded": 12
+  },
+  "scope": "deterministic dataset and run-record integrity plus adjudication coverage/marker checks; metric arithmetic recomputed from recorded raw runs; adjudication judgments are recorded offline by a single adjudicator and are not independently re-scored by this checker; reviewer accuracy remains partial when the campaign uses declared repeated runs per reviewer-case cell on one runtime/model and main-agent role variants"
+}

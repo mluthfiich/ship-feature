@@ -1,0 +1,7 @@
+Validating ship-feature (.antigravity-plugin/plugin.json)
+
+  · .antigravity-plugin/plugin.json: no logo: the plugin shows a generic icon. Add "logo": "assets/logo.svg" (a .png, .svg, .jpg, .jpeg or .webp file inside the plugin)
+
+  skills 1 · agents 9 · rules 0 · hooks 0 · mcpServers 0 · sidecars 0 · themes 0
+
+✔ Validation passed

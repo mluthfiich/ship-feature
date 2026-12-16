@@ -1,0 +1,101 @@
+{
+  "schema_version": 1,
+  "kind": "native-e2e-and-runtime-preflight-at-current-head",
+  "status": "BLOCKED",
+  "reason": "A single native `/ship-feature --mode lean` E2E attempt on a disposable fixture installed from current HEAD d3fcdbc was stopped by Antigravity RESOURCE_EXHAUSTED (HTTP 429) before any orchestration or task-contract creation. Claude Code preflight is independently blocked by HTTP 429 weekly usage_limit_reached. A light Antigravity probe succeeded, but the real workflow request consumed no tokens and produced no workflow artifacts.",
+  "recorded_at": "2026-12-16T11:38:40Z",
+  "source": {
+    "repository_head": "d3fcdbc9843b272f4f283894d3837dfde4a4a5f3",
+    "package_version": "1.5.2",
+    "installed_via": "node scripts/install.js --antigravity --force",
+    "install_log": "benchmark/native-smoke/live-e2e-head-d3fcdbc-20261216/install.log",
+    "fixture": "Disposable Node.js HTTP notes fixture under /private/var/folders/_c/_tpqng3j6g7bw6sx8kbqn99h0000gn/T/opencode/sf-e2e-head-d3fcdbc (ephemeral, git-initialized); only `.agents/` was installed; no docs/task-contract.md or source changes were created."
+  },
+  "attempt": {
+    "prompt_file": "benchmark/native-smoke/live-e2e-head-d3fcdbc-20261216/prompt.txt",
+    "command_intent": "Run `/ship-feature --mode lean` for a bookmarks feature in the installed fixture.",
+    "status": "ERROR",
+    "result_file": "benchmark/native-smoke/live-e2e-head-d3fcdbc-20261216/agy-e2e.json",
+    "error_file": "benchmark/native-smoke/live-e2e-head-d3fcdbc-20261216/agy-e2e.err",
+    "error_code": 429,
+    "error_status": "RESOURCE_EXHAUSTED",
+    "error_message": "Individual quota reached. Please upgrade your subscription to increase your limits. Resets in 3h16m12s.",
+    "retryable": true,
+    "duration_seconds": 0,
+    "num_turns": 1,
+    "usage": {
+      "input_tokens": 0,
+      "output_tokens": 0,
+      "thinking_tokens": 0,
+      "cache_read_tokens": 0,
+      "total_tokens": 0
+    },
+    "completed_phases": [],
+    "note": "The request failed before orchestration; no approval gate, reviewers, QA, or contract artifact exists. No aggressive retry was attempted after the 429."
+  },
+  "runtime_preflight": {
+    "checked_at": "2026-12-16T11:38:40Z",
+    "node": "v24.22.1",
+    "npm": "11.19.1",
+    "claude_code": {
+      "path": "/Users/muhammadluthfi/.local/bin/claude",
+      "version": "2.1.331",
+      "probe_file": "benchmark/native-smoke/live-e2e-head-d3fcdbc-20261216/claude-probe.out",
+      "probe_status": "BLOCKED",
+      "error": "HTTP 429 usage_limit_reached (api_error_status 429, rate_limit_error): You've hit your weekly limit · resets 7am (Asia/Jakarta).",
+      "note": "Probe returned zero tokens and no result text beyond the quota error."
+    },
+    "antigravity": {
+      "path": "/Users/muhammadluthfi/.local/bin/agy",
+      "current_version": "1.5.32",
+      "recorded_reviewer_runtime_version": "1.5.31",
+      "version_note": "The 12 recorded reviewer runs used Antigravity CLI 1.5.31. The installed binary auto-updated to 1.5.32 by the time current-head validation was repeated; official validation and the 429-blocked E2E attempt used 1.5.32.",
+      "light_probe_file": "benchmark/native-smoke/live-e2e-head-d3fcdbc-20261216/agy-probe.out",
+      "light_probe_status": "SUCCESS",
+      "light_probe_response": "OK.\\n",
+      "light_probe_duration_seconds": 4.124199,
+      "light_probe_usage": {
+        "input_tokens": 14673,
+        "output_tokens": 29,
+        "thinking_tokens": 26,
+        "cache_read_tokens": 0,
+        "total_tokens": 14702
+      },
+      "e2e_attempt_status": "BLOCKED — RESOURCE_EXHAUSTED (429) on the real /ship-feature request",
+      "usage_file": "benchmark/native-smoke/live-e2e-head-d3fcdbc-20261216/agy-usage.txt",
+      "quota_snapshot": [
+        "Gemini Models Weekly Limit Remaining: 0% (reset 2026-12-16T14:39:59Z)",
+        "Gemini Models Five Hour Limit Remaining: disabled",
+        "Claude and GPT models Weekly Limit Remaining: 0% (reset 2026-12-16T17:05:38Z)",
+        "Claude and GPT models Five Hour Limit Remaining: disabled"
+      ],
+      "note": "A light probe succeeded, but the real workflow request hit the individual quota 429 with zero usage recorded. The blocker is the real workflow attempt, not CLI absence."
+    }
+  },
+  "official_validators": {
+    "claude_code": {
+      "command": "claude plugin validate .",
+      "version": "2.1.331",
+      "exit_code": 0,
+      "result": "PASS WITH WARNINGS",
+      "warnings": [
+        "marketplace plugins[0].logo: unknown field 'logo' (ignored at load time)",
+        ".claude-plugin/plugin.json icon: ICON_MISSING (no square PNG/JPEG plugin icon)"
+      ],
+      "output_file": "benchmark/native-smoke/live-e2e-head-d3fcdbc-20261216/claude-plugin-validate.out"
+    },
+    "antigravity": {
+      "command": "agy plugin validate --strict .",
+      "version": "1.5.32",
+      "exit_code": 0,
+      "result": "PASS",
+      "notes": "No validation errors; generic plugin icon notice only; reports 1 skill and 9 agents.",
+      "output_file": "benchmark/native-smoke/live-e2e-head-d3fcdbc-20261216/antigravity-plugin-validate.out"
+    }
+  },
+  "related_blocked_evaluations": {
+    "cross_runtime_reviewer_test": "BLOCKED — no Claude Code run; Antigravity real requests also quota-blocked at current head; reviewer campaign remains single-runtime (Antigravity CLI 1.5.31 / gemini-4-neon-high).",
+    "c0_c3_standalone_campaigns": "BLOCKED — 12/12 in-session Antigravity pilot cells verified separately (1 run/cell, gemini-4-neon-medium); standalone 36-run/runtime campaigns blocked by quota and human approval-gate coverage requirements."
+  },
+  "historical_evidence": "benchmark/native-smoke/phase1a-20261216/ remains a separate historical PARTIALLY VERIFIED Phase 1A smoke on source head 8c2dae2 with Antigravity CLI 1.5.31; it is not replaced or counted as current-head full E2E."
+}

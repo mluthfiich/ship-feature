@@ -1,0 +1,9 @@
+{
+  "name": "notes-e2e-fixture",
+  "version": "1.0.0",
+  "private": true,
+  "scripts": {
+    "test": "node --test",
+    "build": "node -e \"console.log('build ok')\""
+  }
+}

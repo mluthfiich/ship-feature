@@ -27,6 +27,19 @@ test('reviewer ground-truth checker verifies the recorded native evaluation and 
   assert.strictEqual(out.metrics.within_one_level_severity, 0.986111);
   assert.strictEqual(out.metrics.missed_findings, 0);
   assert.strictEqual(out.metrics.reviewer_overlap, 1);
+  assert.strictEqual(out.adjudication.status, 'PARTIALLY VERIFIED');
+  assert.strictEqual(out.adjudication.ground_truth_changed, false);
+  assert.strictEqual(out.adjudication.metrics_changed, false);
+  assert.strictEqual(out.adjudication.false_positive_topics, 8);
+  assert.strictEqual(out.adjudication.false_positive_occurrences, 16);
+  assert.strictEqual(out.adjudication.false_positive_occurrences_valid_additional_finding, 16);
+  assert.strictEqual(out.adjudication.severity_mismatch_findings, 7);
+  assert.strictEqual(out.adjudication.severity_mismatch_occurrences, 23);
+  assert.strictEqual(out.adjudication.severity_mismatches_retain_expected_severity, 23);
+  assert.strictEqual(out.adjudication.severity_mismatches_levels_apart_2, 1);
+  assert.strictEqual(out.cross_runtime.status, 'BLOCKED');
+  assert.strictEqual(out.cross_runtime.claude_code_runs_recorded, 0);
+  assert.strictEqual(out.cross_runtime.antigravity_runs_recorded, 12);
 });
 
 test('reviewer ground-truth checker rejects tampered metrics, adjudication, and severity counts', () => {
@@ -34,14 +47,19 @@ test('reviewer ground-truth checker rejects tampered metrics, adjudication, and 
   try {
     fs.cpSync(dataset, copy, { recursive: true });
     const copiedStatusPath = path.join(copy, 'evaluation-status.json');
+    const copiedAdjudicationPath = path.join(copy, 'adjudication-second-pass.json');
     const copiedChecker = path.join(copy, 'check-dataset.js');
     const baseline = JSON.parse(fs.readFileSync(copiedStatusPath, 'utf8'));
+    const baselineAdjudication = JSON.parse(fs.readFileSync(copiedAdjudicationPath, 'utf8'));
     const copyRel = path.relative(repo, copy).split(path.sep).join('/');
     for (const run of baseline.runs) {
       run.output_file = `${copyRel}/runs/${path.basename(run.output_file)}`;
     }
 
     const writeStatus = (value) => fs.writeFileSync(copiedStatusPath, JSON.stringify(value, null, 2) + '\n');
+    const writeAdjudication = (value) => fs.writeFileSync(copiedAdjudicationPath, JSON.stringify(value, null, 2) + '\n');
+    const resetAdjudication = () => writeAdjudication(baselineAdjudication);
+    writeStatus(baseline);
 
     const tamperedMetric = JSON.parse(JSON.stringify(baseline));
     tamperedMetric.metrics.precision.value = 0.5;
@@ -77,8 +95,88 @@ test('reviewer ground-truth checker rejects tampered metrics, adjudication, and 
     res = runChecker(copiedChecker);
     assert.strictEqual(res.status, 1, 'tampered stability total_runs must fail');
     assert.match(res.stderr, /stability\.total_runs 11 != recorded runs 12/);
-
     writeStatus(baseline);
+
+    const missingFpTopic = JSON.parse(JSON.stringify(baselineAdjudication));
+    missingFpTopic.false_positive_adjudications.pop();
+    writeAdjudication(missingFpTopic);
+    res = runChecker(copiedChecker);
+    assert.strictEqual(res.status, 1, 'missing false-positive topic must fail');
+    assert.match(res.stderr, /adjudication missing false-positive topics/);
+    resetAdjudication();
+
+    const duplicateFpTopic = JSON.parse(JSON.stringify(baselineAdjudication));
+    duplicateFpTopic.false_positive_adjudications.push(JSON.parse(JSON.stringify(duplicateFpTopic.false_positive_adjudications[0])));
+    writeAdjudication(duplicateFpTopic);
+    res = runChecker(copiedChecker);
+    assert.strictEqual(res.status, 1, 'duplicate false-positive topic must fail');
+    assert.match(res.stderr, /duplicate false-positive id/);
+    resetAdjudication();
+
+    const wrongFpOccurrence = JSON.parse(JSON.stringify(baselineAdjudication));
+    wrongFpOccurrence.false_positive_adjudications[0].occurrences[0] = 'rgt-agy-20261216-wrong-run';
+    writeAdjudication(wrongFpOccurrence);
+    res = runChecker(copiedChecker);
+    assert.strictEqual(res.status, 1, 'wrong false-positive occurrence must fail');
+    assert.match(res.stderr, /occurrences mismatch/);
+    resetAdjudication();
+
+    const wrongFpMarker = JSON.parse(JSON.stringify(baselineAdjudication));
+    wrongFpMarker.false_positive_adjudications[0].snapshot_evidence_markers = ['NOT_IN_SNAPSHOT'];
+    writeAdjudication(wrongFpMarker);
+    res = runChecker(copiedChecker);
+    assert.strictEqual(res.status, 1, 'wrong snapshot marker must fail');
+    assert.match(res.stderr, /marker not found in case-01 snapshot/);
+    resetAdjudication();
+
+    const wrongSeverityExpected = JSON.parse(JSON.stringify(baselineAdjudication));
+    wrongSeverityExpected.severity_mismatch_adjudications[0].expected_severity = 'Critical';
+    writeAdjudication(wrongSeverityExpected);
+    res = runChecker(copiedChecker);
+    assert.strictEqual(res.status, 1, 'wrong severity adjudication expected severity must fail');
+    assert.match(res.stderr, /expected_severity mismatch/);
+    resetAdjudication();
+
+    const wrongSeverityOccurrence = JSON.parse(JSON.stringify(baselineAdjudication));
+    wrongSeverityOccurrence.severity_mismatch_adjudications[0].occurrences[0].reported = 'Low';
+    writeAdjudication(wrongSeverityOccurrence);
+    res = runChecker(copiedChecker);
+    assert.strictEqual(res.status, 1, 'wrong severity mismatch occurrence must fail');
+    assert.match(res.stderr, /occurrences mismatch/);
+    resetAdjudication();
+
+    const changedGroundTruth = JSON.parse(JSON.stringify(baselineAdjudication));
+    changedGroundTruth.ground_truth_changed = true;
+    writeAdjudication(changedGroundTruth);
+    res = runChecker(copiedChecker);
+    assert.strictEqual(res.status, 1, 'adjudication claiming ground truth changed must fail');
+    assert.match(res.stderr, /ground_truth_changed must be false/);
+    resetAdjudication();
+
+    const wrongSummary = JSON.parse(JSON.stringify(baselineAdjudication));
+    wrongSummary.summary.false_positive_topics = 7;
+    writeAdjudication(wrongSummary);
+    res = runChecker(copiedChecker);
+    assert.strictEqual(res.status, 1, 'wrong adjudication summary must fail');
+    assert.match(res.stderr, /adjudication summary\.false_positive_topics mismatch/);
+    resetAdjudication();
+
+    const invalidCrossRuntimeStatus = JSON.parse(JSON.stringify(baseline));
+    invalidCrossRuntimeStatus.cross_runtime.status = 'MAYBE';
+    writeStatus(invalidCrossRuntimeStatus);
+    res = runChecker(copiedChecker);
+    assert.strictEqual(res.status, 1, 'invalid cross-runtime status must fail');
+    assert.match(res.stderr, /cross_runtime\.status must be one of/);
+    writeStatus(baseline);
+
+    const missingCrossRuntimeEvidence = JSON.parse(JSON.stringify(baseline));
+    missingCrossRuntimeEvidence.cross_runtime.evidence_ref = 'benchmark/native-smoke/missing-evidence.json';
+    writeStatus(missingCrossRuntimeEvidence);
+    res = runChecker(copiedChecker);
+    assert.strictEqual(res.status, 1, 'missing cross-runtime evidence reference must fail');
+    assert.match(res.stderr, /cross_runtime\.evidence_ref does not exist/);
+    writeStatus(baseline);
+
     res = runChecker(copiedChecker);
     assert.strictEqual(res.status, 0, res.stderr);
   } finally {

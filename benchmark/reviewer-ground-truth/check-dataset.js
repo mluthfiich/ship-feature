@@ -11,6 +11,7 @@ const root = __dirname;
 const repoRoot = path.resolve(root, '..', '..');
 const expectedPath = path.join(root, 'expected-findings.json');
 const statusPath = path.join(root, 'evaluation-status.json');
+const adjudicationPath = path.join(root, 'adjudication-second-pass.json');
 const runsRoot = path.join(root, 'runs');
 const errors = [];
 
@@ -326,6 +327,200 @@ for (const run of runs) {
   }
 }
 
+const fpOccurrencesById = new Map();
+const severityOccurrencesById = new Map();
+for (const run of runs) {
+  for (const detail of run.false_positive_details || []) {
+    if (!fpOccurrencesById.has(detail.id)) {
+      fpOccurrencesById.set(detail.id, { caseIds: new Set(), titles: new Set(), notes: new Set(), runIds: [] });
+    }
+    const entry = fpOccurrencesById.get(detail.id);
+    entry.caseIds.add(run.case_id);
+    entry.titles.add(detail.title);
+    entry.notes.add(detail.note);
+    entry.runIds.push(run.run_id);
+  }
+  for (const mismatch of run.severity_mismatches || []) {
+    if (!severityOccurrencesById.has(mismatch.finding_id)) severityOccurrencesById.set(mismatch.finding_id, []);
+    severityOccurrencesById.get(mismatch.finding_id).push({
+      run_id: run.run_id,
+      reported: mismatch.reported,
+      levels_apart: mismatch.levels_apart,
+    });
+  }
+}
+
+const adjudicationRef = 'benchmark/reviewer-ground-truth/adjudication-second-pass.json';
+let adjudication = null;
+if (!fs.existsSync(adjudicationPath)) {
+  errors.push(`missing adjudication file: ${adjudicationRef}`);
+} else {
+  try {
+    adjudication = JSON.parse(fs.readFileSync(adjudicationPath, 'utf8'));
+  } catch (error) {
+    errors.push(`adjudication file is not valid JSON: ${error.message}`);
+  }
+}
+
+let adjudicationSummary = null;
+if (adjudication) {
+  check(adjudication.schema_version === 1, 'adjudication schema_version must be 1');
+  check(adjudication.dataset_version === status.dataset_version, 'adjudication dataset_version mismatch');
+  check(typeof adjudication.adjudicated_at === 'string' && !Number.isNaN(Date.parse(adjudication.adjudicated_at)), 'adjudication.adjudicated_at invalid');
+  check(typeof adjudication.mode === 'string' && adjudication.mode.length > 0, 'adjudication.mode missing');
+  check(typeof adjudication.scope === 'string' && adjudication.scope.length > 0, 'adjudication.scope missing');
+  check(typeof adjudication.rationale_note === 'string' || typeof adjudication.adjudicator === 'string', 'adjudication.adjudicator missing');
+  check(adjudication.ground_truth_changed === false, 'adjudication.ground_truth_changed must be false');
+  check(adjudication.metrics_changed === false, 'adjudication.metrics_changed must be false');
+  const taxonomyCategories = new Set(expected.finding_taxonomy?.categories || []);
+  check(taxonomyCategories.has('valid_additional_finding'), 'taxonomy missing valid_additional_finding');
+
+  const fpList = Array.isArray(adjudication.false_positive_adjudications) ? adjudication.false_positive_adjudications : [];
+  check(Array.isArray(adjudication.false_positive_adjudications), 'adjudication.false_positive_adjudications must be an array');
+  const seenFp = new Set();
+  for (const entry of fpList) {
+    if (!entry || typeof entry !== 'object') {
+      errors.push('adjudication false-positive entry must be an object');
+      continue;
+    }
+    const id = entry.false_positive_id;
+    check(typeof id === 'string' && id.length > 0, 'adjudication false-positive entry missing id');
+    check(!seenFp.has(id), `adjudication duplicate false-positive id: ${id}`);
+    seenFp.add(id);
+    const recorded = fpOccurrencesById.get(id);
+    check(!!recorded, `adjudication unknown false-positive id: ${id}`);
+    if (!recorded) continue;
+    check(entry.case_id === [...recorded.caseIds][0], `adjudication ${id} case_id mismatch`);
+    check(entry.title === [...recorded.titles][0], `adjudication ${id} title mismatch`);
+    check(Array.isArray(entry.occurrences) && entry.occurrences.every((x) => typeof x === 'string' && x.length > 0), `adjudication ${id} occurrences invalid`);
+    check(entry.occurrence_count === (entry.occurrences || []).length, `adjudication ${id} occurrence_count mismatch`);
+    const sortedRecordedRuns = [...recorded.runIds].sort();
+    const sortedEntryRuns = [...(entry.occurrences || [])].sort();
+    check(JSON.stringify(sortedEntryRuns) === JSON.stringify(sortedRecordedRuns), `adjudication ${id} occurrences mismatch`);
+    const snapshotTextForCase = snapshotText.get(entry.case_id);
+    const expectedSnapshot = (expected.cases || []).find((c) => c.case_id === entry.case_id)?.snapshot_path;
+    check(typeof entry.snapshot_ref === 'string' && entry.snapshot_ref === expectedSnapshot, `adjudication ${id} snapshot_ref mismatch`);
+    check(Array.isArray(entry.snapshot_evidence_markers) && entry.snapshot_evidence_markers.length > 0, `adjudication ${id} snapshot_evidence_markers missing`);
+    for (const marker of entry.snapshot_evidence_markers || []) {
+      check(typeof marker === 'string' && marker.length > 0 && !!snapshotTextForCase && snapshotTextForCase.includes(marker), `adjudication ${id} marker not found in ${entry.case_id} snapshot: ${marker}`);
+    }
+    check(taxonomyCategories.has(entry.classification), `adjudication ${id} classification not in taxonomy: ${entry.classification}`);
+    check(entry.classification === 'valid_additional_finding', `adjudication ${id} classification must be valid_additional_finding`);
+    check(entry.decision === 'valid_additional_finding', `adjudication ${id} decision must be valid_additional_finding`);
+    check(typeof entry.rationale === 'string' && entry.rationale.length > 0, `adjudication ${id} rationale missing`);
+  }
+  const missingFp = [...fpOccurrencesById.keys()].filter((id) => !seenFp.has(id)).sort();
+  check(missingFp.length === 0, `adjudication missing false-positive topics: ${missingFp.join(', ')}`);
+  check(fpList.length === fpOccurrencesById.size, `adjudication false-positive topic count ${fpList.length} != recorded ${fpOccurrencesById.size}`);
+
+  const sevList = Array.isArray(adjudication.severity_mismatch_adjudications) ? adjudication.severity_mismatch_adjudications : [];
+  check(Array.isArray(adjudication.severity_mismatch_adjudications), 'adjudication.severity_mismatch_adjudications must be an array');
+  const seenSev = new Set();
+  for (const entry of sevList) {
+    if (!entry || typeof entry !== 'object') {
+      errors.push('adjudication severity entry must be an object');
+      continue;
+    }
+    const id = entry.finding_id;
+    check(typeof id === 'string' && id.length > 0, 'adjudication severity entry missing finding_id');
+    check(!seenSev.has(id), `adjudication duplicate severity finding id: ${id}`);
+    seenSev.add(id);
+    const recorded = severityOccurrencesById.get(id);
+    const finding = findingsById.get(id);
+    check(!!recorded, `adjudication unknown severity finding id: ${id}`);
+    check(!!finding, `adjudication severity finding missing from dataset: ${id}`);
+    if (!recorded || !finding) continue;
+    check(entry.case_id === finding.case_id, `adjudication ${id} case_id mismatch`);
+    check(entry.expected_severity === finding.expected_severity, `adjudication ${id} expected_severity mismatch`);
+    check(entry.decision === 'retain_expected_severity', `adjudication ${id} decision must be retain_expected_severity`);
+    check(typeof entry.rationale === 'string' && entry.rationale.length > 0, `adjudication ${id} rationale missing`);
+    const occurrences = Array.isArray(entry.occurrences) ? entry.occurrences : [];
+    check(Array.isArray(entry.occurrences) && occurrences.every((o) => o && typeof o.run_id === 'string' && typeof o.reported === 'string' && Number.isInteger(o.levels_apart)), `adjudication ${id} occurrences invalid`);
+    check(entry.occurrence_count === occurrences.length, `adjudication ${id} occurrence_count mismatch`);
+    const keyOf = (o) => `${o.run_id}|${o.reported}|${o.levels_apart}`;
+    const recordedKeys = recorded.map(keyOf).sort();
+    const entryKeys = occurrences.map(keyOf).sort();
+    check(JSON.stringify(entryKeys) === JSON.stringify(recordedKeys), `adjudication ${id} occurrences mismatch`);
+    const expectedReportedSeverities = [...new Set(recorded.map((o) => o.reported))].sort();
+    check(Array.isArray(entry.reported_severities) && JSON.stringify([...entry.reported_severities].sort()) === JSON.stringify(expectedReportedSeverities), `adjudication ${id} reported_severities mismatch`);
+    const levels2 = recorded.filter((o) => o.levels_apart > 1).length;
+    check(entry.levels_apart_2_occurrences === levels2, `adjudication ${id} levels_apart_2_occurrences mismatch`);
+  }
+  const missingSev = [...severityOccurrencesById.keys()].filter((id) => !seenSev.has(id)).sort();
+  check(missingSev.length === 0, `adjudication missing severity finding ids: ${missingSev.join(', ')}`);
+  check(sevList.length === severityOccurrencesById.size, `adjudication severity finding count ${sevList.length} != recorded ${severityOccurrencesById.size}`);
+
+  const recomputedSummary = {
+    false_positive_topics: fpOccurrencesById.size,
+    false_positive_occurrences: [...fpOccurrencesById.values()].reduce((n, x) => n + x.runIds.length, 0),
+    false_positive_occurrences_valid_additional_finding: fpList.reduce(
+      (n, entry) => n + (entry.classification === 'valid_additional_finding' ? entry.occurrence_count || 0 : 0),
+      0
+    ),
+    severity_mismatch_findings: severityOccurrencesById.size,
+    severity_mismatch_occurrences: [...severityOccurrencesById.values()].reduce((n, x) => n + x.length, 0),
+    severity_mismatches_retain_expected_severity: sevList.reduce(
+      (n, entry) => n + (entry.decision === 'retain_expected_severity' ? entry.occurrence_count || 0 : 0),
+      0
+    ),
+    severity_mismatches_levels_apart_2: [...severityOccurrencesById.values()].reduce(
+      (n, list) => n + list.filter((o) => o.levels_apart > 1).length,
+      0
+    ),
+  };
+  for (const [key, value] of Object.entries(recomputedSummary)) {
+    check(adjudication.summary?.[key] === value, `adjudication summary.${key} mismatch: recorded ${adjudication.summary?.[key]}, recomputed ${value}`);
+  }
+  adjudicationSummary = {
+    status: status.adjudication?.status,
+    ref: adjudicationRef,
+    ground_truth_changed: adjudication.ground_truth_changed,
+    metrics_changed: adjudication.metrics_changed,
+    ...recomputedSummary,
+  };
+
+  const statusAdj = status.adjudication;
+  check(!!statusAdj && typeof statusAdj === 'object', 'evaluation status adjudication block missing');
+  if (statusAdj) {
+    check(['VERIFIED', 'PARTIALLY VERIFIED'].includes(statusAdj.status), 'evaluation status adjudication.status must be VERIFIED or PARTIALLY VERIFIED');
+    check(statusAdj.ref === adjudicationRef, `evaluation status adjudication.ref must be ${adjudicationRef}`);
+    check(statusAdj.ground_truth_changed === false, 'evaluation status adjudication.ground_truth_changed must be false');
+    check(statusAdj.metrics_changed === false, 'evaluation status adjudication.metrics_changed must be false');
+    for (const [key, value] of Object.entries(recomputedSummary)) {
+      check(statusAdj.summary?.[key] === value, `evaluation status adjudication.summary.${key} mismatch: recorded ${statusAdj.summary?.[key]}, recomputed ${value}`);
+    }
+  }
+}
+
+const crossRuntime = status.cross_runtime && typeof status.cross_runtime === 'object' ? status.cross_runtime : null;
+if (runs.length > 0) {
+  check(!!crossRuntime, 'cross_runtime missing when runs exist');
+}
+let crossRuntimeSummary = null;
+if (crossRuntime) {
+  check(statusVocabulary.includes(crossRuntime.status), `cross_runtime.status must be one of: ${statusVocabulary.join(', ')}`);
+  check(typeof crossRuntime.scope === 'string' && crossRuntime.scope.length > 0, 'cross_runtime.scope missing');
+  if (crossRuntime.status === 'BLOCKED' || crossRuntime.status === 'NOT RUN' || crossRuntime.status === 'FAILED') {
+    check(typeof crossRuntime.blocker === 'string' && crossRuntime.blocker.length > 0, 'cross_runtime.blocker missing');
+    check(typeof crossRuntime.evidence_ref === 'string' && crossRuntime.evidence_ref.length > 0, 'cross_runtime.evidence_ref missing');
+  }
+  if (typeof crossRuntime.evidence_ref === 'string' && crossRuntime.evidence_ref.length > 0) {
+    const evidenceFile = path.resolve(repoRoot, crossRuntime.evidence_ref);
+    check(fs.existsSync(evidenceFile), `cross_runtime.evidence_ref does not exist: ${crossRuntime.evidence_ref}`);
+  }
+  const claudeRuns = runs.filter((run) => /claude/i.test(run.runtime)).length;
+  const antigravityRuns = runs.filter((run) => /antigravity/i.test(run.runtime)).length;
+  check(crossRuntime.claude_code_runs_recorded === claudeRuns, `cross_runtime.claude_code_runs_recorded ${crossRuntime.claude_code_runs_recorded} != ${claudeRuns}`);
+  check(crossRuntime.antigravity_runs_recorded === antigravityRuns, `cross_runtime.antigravity_runs_recorded ${crossRuntime.antigravity_runs_recorded} != ${antigravityRuns}`);
+  crossRuntimeSummary = {
+    status: crossRuntime.status,
+    blocker: crossRuntime.blocker,
+    evidence_ref: crossRuntime.evidence_ref,
+    claude_code_runs_recorded: crossRuntime.claude_code_runs_recorded,
+    antigravity_runs_recorded: crossRuntime.antigravity_runs_recorded,
+  };
+}
+
 const campaignComplete = status.status === 'PARTIALLY VERIFIED' || status.status === 'VERIFIED';
 
 if (runs.length === 0) {
@@ -574,8 +769,10 @@ console.log(
       evaluation_status: status.status,
       runs: runs.length,
       metrics: summaryMetrics,
+      adjudication: adjudicationSummary,
+      cross_runtime: crossRuntimeSummary,
       scope:
-        'deterministic dataset and run-record integrity; metric arithmetic recomputed from recorded raw runs; reviewer accuracy remains partial when the campaign uses declared repeated runs per reviewer-case cell on one runtime/model and main-agent role variants',
+        'deterministic dataset and run-record integrity plus adjudication coverage/marker checks; metric arithmetic recomputed from recorded raw runs; adjudication judgments are recorded offline by a single adjudicator and are not independently re-scored by this checker; reviewer accuracy remains partial when the campaign uses declared repeated runs per reviewer-case cell on one runtime/model and main-agent role variants',
     },
     null,
     2
