@@ -426,3 +426,95 @@ test('P1/P2 regression: monotonic dynamic escalation, COORDINATED brief validati
     }
   }
 });
+
+test('Final hardening: intent-aware risk matrix, affectedPaths CLI reassessment, ambiguous routing, and resume', () => {
+  // Section 3.1 & 3.3: Intent-aware Risk Classification Matrix
+  const matrix = [
+    ['Explain what JWT authentication is.', 'LOW', 'QUICK', []],
+    ['Explain why irreversible database migrations are dangerous.', 'LOW', 'QUICK', []],
+    ['Explain SQL injection', 'LOW', 'QUICK', []],
+    ['Explain production database deletion risks', 'LOW', 'QUICK', []],
+    ['Analyze why the API is slow.', 'LOW', 'QUICK', []],
+    ['Find where authentication is implemented.', 'LOW', 'QUICK', []],
+    ['Update CSS on login page', 'LOW', 'QUICK', ['frontend-engineer']],
+    ['Fix alignment of the payment button.', 'LOW', 'QUICK', ['frontend-engineer']],
+    ['Refactor isolated utility function', 'LOW', 'QUICK', ['backend-engineer']],
+    ['Update documentation', 'LOW', 'QUICK', []],
+    ['Fix authentication bypass', 'HIGH', 'FULL', null],
+    ['Implement authorization checks', 'HIGH', 'FULL', null],
+    ['Update password hashing', 'HIGH', 'FULL', null],
+    ['Execute production schema migration', 'HIGH', 'FULL', null],
+    ['Change payment transaction processing logic.', 'HIGH', 'FULL', null],
+    ['Break public API compatibility', 'HIGH', 'FULL', null],
+    ['Delete production customer records', 'CRITICAL', 'FULL', null],
+  ];
+  for (const [prompt, expRisk, expProfile, expAgents] of matrix) {
+    const { routed } = routePrompt(prompt);
+    assert.strictEqual(routed.risk, expRisk, `risk for: ${prompt}`);
+    assert.strictEqual(routed.profile, expProfile, `profile for: ${prompt}`);
+    assert.strictEqual(routed.verification.approvalRequired, expRisk === 'HIGH' || expRisk === 'CRITICAL' || expProfile === 'FULL', `approval for: ${prompt}`);
+    if (expAgents !== null) {
+      assert.deepStrictEqual(routed.selectedAgents, expAgents, `agents for: ${prompt}`);
+    } else {
+      for (const m of ['pm-architect', 'spec-compliance-reviewer', 'quality-unslop-reviewer', 'qa-engineer']) {
+        assert.ok(routed.selectedAgents.includes(m), `${prompt} includes ${m}`);
+      }
+    }
+  }
+
+  // Section 4: affectedPaths integration via CLI `route --paths` (post-discovery reassessment)
+  const initialAmbiguous = routePrompt('Fix the customer issue.');
+  assert.strictEqual(initialAmbiguous.routed.needsDiscovery, true);
+  assert.deepStrictEqual(initialAmbiguous.routed.selectedAgents, []);
+  assert.strictEqual(initialAmbiguous.routed.directOrchestrator, 'targeted-discovery-or-clarify');
+
+  const reassessedCli = spawnSync('node', [
+    wfCli, 'route', '--', '--paths', 'src/auth/jwt.js,src/api/customers.js', '--risk', 'LOW', 'Fix the customer issue.',
+  ], { encoding: 'utf8' });
+  // Because discovered affectedPaths touch src/auth/jwt.js, initial LOW risk cannot downgrade HIGH!
+  assert.strictEqual(reassessedCli.status, 1);
+  assert.match(JSON.parse(reassessedCli.stdout).error, /cannot downgrade/i);
+
+  const reassessedOk = spawnSync('node', [
+    wfCli, 'route', '--', '--paths', 'src/auth/jwt.js,src/api/customers.js', 'Fix the customer issue.',
+  ], { encoding: 'utf8' });
+  assert.strictEqual(reassessedOk.status, 0);
+  const parsedReassessed = JSON.parse(reassessedOk.stdout);
+  assert.strictEqual(parsedReassessed.risk, 'HIGH');
+  assert.strictEqual(parsedReassessed.profile, 'FULL');
+  assert.ok(parsedReassessed.selectedAgents.includes('backend-engineer'));
+  assert.ok(parsedReassessed.selectedAgents.includes('qa-engineer'));
+
+  // Section 5 F & G: UI/UX & SEO scenarios
+  const uiRedesign = routePrompt('Redesign the onboarding experience.');
+  assert.deepStrictEqual(uiRedesign.routed.selectedAgents, ['ui-ux-designer']);
+  const seoAudit = routePrompt('Audit canonical URLs and structured data on public pages.');
+  assert.deepStrictEqual(seoAudit.routed.selectedAgents, ['seo-specialist']);
+
+  // Section 7 Scenario 4: Resume COORDINATED / MEDIUM with Backend COMPLETED and Frontend IN_PROGRESS
+  const coordBody = [
+    '# Task Contract',
+    '## 1. Feature summary\nAdd pagination UI.',
+    '## 2. Scope\nIn scope: pagination.',
+    '## 3. Architecture\nREST + table.',
+    '## 4. Assumptions\nNone.',
+    '## 5. Edge cases\nEmpty page.',
+    '## 6. DB schema\nNOT_APPLICABLE.',
+    '## 7. API contract\nGET /items -> 200 OK',
+    '## 8. Backend paths\n- `src/api/items.js`',
+    '## 9. Frontend paths\n- `src/ui/ItemsTable.tsx`',
+    '## 10. UI/UX and SEO requirements\nNOT_APPLICABLE.',
+    '## 11. Shared files\nNone.',
+    '## 12. Atomic tasks and dependencies\n- T1 | backend-engineer | `src/api/items.js` | deps: none | AC-1\n- T2 | frontend-engineer | `src/ui/ItemsTable.tsx` | deps: T1 | AC-2',
+    '## 13. Acceptance criteria\n- AC-1: GET /items paginates\n- AC-2: Table renders pages',
+    '## 14. Test strategy\nUnit tests.',
+    '## 15. Risks, open questions, and Workflow State',
+  ].join('\n\n');
+  const rev = wf.computeContractRevision(coordBody);
+  const coordResumeDoc = `${coordBody}\n\n### Workflow State\nPhase: PHASE_2\nProfile: COORDINATED\nRisk: MEDIUM\nSelection: AUTO\nMode: standard\nContract revision: ${rev}\nApproval: approved (${rev}, 2026-12-16T10:00:00Z)\nAgents:\n- backend-engineer | b1 | 2026-12-16T10:00:00Z | 2026-12-16T10:01:00Z | COMPLETED | native\n- frontend-engineer | f1 | 2026-12-16T10:01:05Z | - | IN_PROGRESS | native\n`;
+  const coordWs = makeWs({ 'docs/task-contract.md': coordResumeDoc });
+  const resumeRes = wf.computeResumeAction(coordWs);
+  assert.strictEqual(resumeRes.action, 'BLOCKED_ASK_USER_WORKER_RESUME');
+  assert.strictEqual(resumeRes.state.agents.find((a) => a.name === 'frontend-engineer').status, 'IN_PROGRESS');
+  assert.ok(resumeRes.completedSteps.includes('backend-engineer'));
+});
