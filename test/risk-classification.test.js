@@ -599,3 +599,181 @@ test('Round-2 adversarial matrix: destructive synonyms, security configs, natura
     assert.strictEqual(res.needsDiscovery, false, prompt);
   }
 });
+
+test('P0-A: Mixed ambiguous + affirmative intent never suppresses clarification or downgrades risk', () => {
+  const mixedAmbiguous = [
+    ['Update README to add a payment endpoint.', 1, 0, 'HIGH'],
+    ['Update README to add a payment endpoint and modify refund calculation.', 1, 1, 'HIGH'],
+    ['Modify refund calculation and update README to add a payment endpoint.', 1, 1, 'HIGH'],
+    ['Update README to add a payment endpoint, configure documentation to explain OAuth policy changes, and fix null check in API handler.', 2, 1, 'HIGH'],
+    ['Inspect auth logs, update README to add a payment endpoint, and fix null check in API handler.', 1, 1, 'HIGH'],
+    ['Perbaiki validasi null dan update README to add a payment endpoint.', 1, 1, 'HIGH'],
+    ['Do not delete production records; update README to add a payment endpoint and fix null check.', 1, 1, 'HIGH'],
+  ];
+
+  for (const [prompt, minAmbig, expAffCount, expRisk] of mixedAmbiguous) {
+    const intent = wf.classifyIntent(prompt);
+    assert.strictEqual(intent.requiresClarification, true, `requiresClarification for "${prompt}"`);
+    assert.strictEqual(intent.intentState, 'AMBIGUOUS', `intentState for "${prompt}"`);
+    assert.ok(intent.ambiguousOperations.length >= minAmbig, `ambiguousOperations for "${prompt}"`);
+    assert.strictEqual(intent.affirmativeOperations.length, expAffCount, `preserved affirmative ops for "${prompt}"`);
+
+    const routed = wf.classifyAndRoute({ featurePrompt: prompt });
+    assert.strictEqual(routed.ok, true, routed.error);
+    assert.strictEqual(routed.requiresClarification, true, prompt);
+    assert.strictEqual(routed.intentState, 'AMBIGUOUS', prompt);
+    assert.strictEqual(routed.category, 'AMBIGUOUS', prompt);
+    assert.strictEqual(routed.risk, expRisk, `risk not downgraded for "${prompt}"`);
+    assert.strictEqual(routed.profile, 'FULL', prompt);
+    assert.deepStrictEqual(routed.selectedAgents, [], `no executable agents while ambiguous for "${prompt}"`);
+    assert.strictEqual(routed.verification.approvalRequired, true, prompt);
+    assert.strictEqual(routed.verification.formalContractRequired, false, prompt);
+    assert.strictEqual(routed.verification.qaRequired, false, prompt);
+    assert.ok(typeof routed.clarificationQuestion === 'string' && routed.clarificationQuestion.length > 10, prompt);
+    if (expAffCount > 0) {
+      assert.strictEqual(routed.preservedOperations.length, expAffCount, `preservedOperations for "${prompt}"`);
+    }
+    // Risk override cannot downgrade unresolved ambiguity
+    const downgrade = wf.classifyAndRoute({ featurePrompt: prompt, riskOverride: 'LOW' });
+    assert.strictEqual(downgrade.ok, false, `downgrade blocked for "${prompt}"`);
+  }
+});
+
+test('P0-B & Section 3C: MANUAL/FULL/HIGH cannot bypass ambiguity gate, and clarification recovers cleanly', () => {
+  const { spawnSync } = require('node:child_process');
+  const path = require('node:path');
+  const wfCli = path.join(__dirname, '..', 'skills', 'ship-feature', 'scripts', 'workflow-check.js');
+
+  const blockedManualCases = [
+    ['--agent backend-engineer Update README to add a payment endpoint.', ['backend-engineer']],
+    ['--agent frontend-engineer Update README to add a payment endpoint.', ['frontend-engineer']],
+    ['--mode full --agent backend-engineer Update README to add a payment endpoint.', ['backend-engineer']],
+    ['--agent researcher Update README to add a payment endpoint and modify refund calculation.', ['researcher']],
+    ['--agents backend-engineer,qa-engineer Update README to add a payment endpoint.', ['backend-engineer', 'qa-engineer']],
+  ];
+
+  for (const [rawArgs, expPending] of blockedManualCases) {
+    const parsed = wf.parseInvocation(rawArgs);
+    assert.strictEqual(parsed.ok, true, parsed.error);
+    const routed = wf.classifyAndRoute(parsed);
+    assert.strictEqual(routed.ok, true, routed.error);
+    assert.strictEqual(routed.requiresClarification, true, rawArgs);
+    assert.strictEqual(routed.intentState, 'AMBIGUOUS', rawArgs);
+    assert.strictEqual(routed.risk, 'HIGH', rawArgs);
+    assert.strictEqual(routed.profile, 'FULL', rawArgs);
+    assert.deepStrictEqual(routed.selectedAgents, [], `manual cannot bypass ambiguity for "${rawArgs}"`);
+    assert.deepStrictEqual(routed.pendingAgents, expPending, `pendingAgents preserved for "${rawArgs}"`);
+    assert.strictEqual(routed.verification.approvalRequired, true, rawArgs);
+    assert.ok(typeof routed.clarificationQuestion === 'string' && routed.clarificationQuestion.length > 10, rawArgs);
+  }
+
+  // CLI route --brief --compact enforces the same manual ambiguity block
+  const cliManual = spawnSync(
+    process.execPath,
+    [wfCli, 'route', '--brief', '--compact', '--', '--agent', 'backend-engineer', 'Update README to add a payment endpoint.'],
+    { encoding: 'utf8' },
+  );
+  assert.strictEqual(cliManual.status, 0, cliManual.stderr);
+  const cliJson = JSON.parse(cliManual.stdout);
+  assert.strictEqual(cliJson.requiresClarification, true);
+  assert.deepStrictEqual(cliJson.selectedAgents, []);
+  assert.deepStrictEqual(cliJson.pendingAgents, ['backend-engineer']);
+  assert.strictEqual(cliJson.dailyBrief, undefined);
+
+  // Recovery Path 1: Clarification resolves ambiguous op as implementation (manual selection restored + governance intact)
+  const recoveredImpl = wf.classifyAndRoute(wf.parseInvocation(
+    '--agent backend-engineer Implement a new payment endpoint, update README, and modify refund calculation.',
+  ));
+  assert.strictEqual(recoveredImpl.ok, true);
+  assert.strictEqual(recoveredImpl.requiresClarification, false);
+  assert.strictEqual(recoveredImpl.intentState, 'IMPLEMENTATION');
+  assert.strictEqual(recoveredImpl.risk, 'HIGH');
+  assert.strictEqual(recoveredImpl.profile, 'FULL');
+  assert.ok(recoveredImpl.selectedAgents.includes('backend-engineer'));
+  for (const m of MANDATORY) assert.ok(recoveredImpl.selectedAgents.includes(m));
+  assert.strictEqual(recoveredImpl.verification.approvalRequired, true);
+  assert.strictEqual(recoveredImpl.pendingAgents, undefined);
+
+  // Recovery Path 2: Clarification resolves ambiguous op as documentation while preserving unrelated implementation
+  const recoveredMixedDoc = wf.classifyAndRoute(wf.parseInvocation(
+    'Update README to document the existing payment endpoint and modify refund calculation.',
+  ));
+  assert.strictEqual(recoveredMixedDoc.ok, true);
+  assert.strictEqual(recoveredMixedDoc.requiresClarification, false);
+  assert.strictEqual(recoveredMixedDoc.intentState, 'IMPLEMENTATION');
+  assert.strictEqual(recoveredMixedDoc.risk, 'HIGH');
+  assert.ok(recoveredMixedDoc.selectedAgents.includes('backend-engineer'));
+  assert.strictEqual(recoveredMixedDoc.verification.approvalRequired, true);
+
+  // Recovery Path 3: Pure clarification as documentation or read-only
+  const recoveredDocOnly = wf.classifyAndRoute(wf.parseInvocation('Update README to document the existing payment endpoint.'));
+  assert.strictEqual(recoveredDocOnly.requiresClarification, false);
+  assert.strictEqual(recoveredDocOnly.intentState, 'DOCUMENTATION');
+  assert.strictEqual(recoveredDocOnly.risk, 'LOW');
+  assert.deepStrictEqual(recoveredDocOnly.selectedAgents, []);
+});
+
+test('Section 3D & Section 4: Negation semantics and clause continuation audit (no silent clause drops)', () => {
+  // Section 3D exact prompts
+  const d1 = wf.classifyAndRoute({ featurePrompt: 'Do not modify the payment calculation. Inspect the payment calculation.' });
+  assert.strictEqual(d1.intentState, 'READ_ONLY');
+  assert.strictEqual(d1.risk, 'LOW');
+  assert.deepStrictEqual(d1.selectedAgents, []);
+
+  const d2Intent = wf.classifyIntent('Do not update the README, but implement the API endpoint.');
+  assert.strictEqual(d2Intent.negatedOperations.length, 1);
+  assert.strictEqual(d2Intent.documentationOperations.length, 0);
+  const d2 = wf.classifyAndRoute({ featurePrompt: 'Do not update the README, but implement the API endpoint.' });
+  assert.strictEqual(d2.intentState, 'IMPLEMENTATION');
+  assert.strictEqual(d2.risk, 'MEDIUM');
+  assert.deepStrictEqual(d2.selectedAgents, ['backend-engineer']);
+
+  const d3 = wf.classifyAndRoute({ featurePrompt: "Don't implement the feature yet. First review the architecture." });
+  assert.strictEqual(d3.intentState, 'SPECIALIST');
+  assert.strictEqual(d3.risk, 'LOW');
+  assert.deepStrictEqual(d3.selectedAgents, ['quality-unslop-reviewer']);
+
+  const d4 = wf.classifyAndRoute({ featurePrompt: 'Jangan ubah kode, cukup analisis masalahnya.' });
+  assert.strictEqual(d4.intentState, 'READ_ONLY');
+  assert.strictEqual(d4.risk, 'LOW');
+  assert.deepStrictEqual(d4.selectedAgents, []);
+
+  const d5 = wf.classifyAndRoute({ featurePrompt: 'Jangan hanya dokumentasikan, implementasikan juga endpoint tersebut.' });
+  assert.strictEqual(d5.intentState, 'IMPLEMENTATION');
+  assert.strictEqual(d5.risk, 'MEDIUM');
+  assert.deepStrictEqual(d5.selectedAgents, ['backend-engineer']);
+
+  // Section 4 exact prompts
+  const s41 = assertFullDecision('Inspect the authentication module and implement refresh-token rotation.', 'HIGH', 'SECURITY');
+  assert.ok(s41.selectedAgents.includes('backend-engineer'));
+
+  const s42 = assertFullDecision('Review the database schema, then add the missing migration.', 'HIGH', 'DATABASE');
+  assert.ok(s42.selectedAgents.includes('backend-engineer'));
+  assert.ok(s42.selectedAgents.includes('quality-unslop-reviewer'));
+
+  const s43 = wf.classifyAndRoute({ featurePrompt: 'Check the API contract and update the backend implementation.' });
+  assert.strictEqual(s43.intentState, 'IMPLEMENTATION');
+  assert.strictEqual(s43.risk, 'MEDIUM');
+  assert.deepStrictEqual(s43.selectedAgents, ['backend-engineer']);
+
+  const s44 = assertFullDecision('Periksa struktur database kemudian buat migration yang diperlukan.', 'HIGH', 'DATABASE');
+  assert.ok(s44.selectedAgents.includes('backend-engineer'));
+
+  const s45 = wf.classifyAndRoute({ featurePrompt: 'Review UI and fix the broken navigation.' });
+  assert.strictEqual(s45.intentState, 'IMPLEMENTATION');
+  assert.strictEqual(s45.requiresClarification, false);
+  assert.deepStrictEqual(s45.selectedAgents, ['frontend-engineer', 'quality-unslop-reviewer']);
+
+  // Audit of lastBucket: clauses after ".", ";", ", then" are NEVER silently dropped
+  for (const prompt of [
+    'Inspect the payment module. Refresh-token rotation.',
+    'Review the database schema, then missing migration.',
+    'Check JWT claims; OAuth policy.',
+  ]) {
+    const res = wf.classifyAndRoute({ featurePrompt: prompt });
+    assert.strictEqual(res.requiresClarification, true, `must not silently drop clause in "${prompt}"`);
+    assert.strictEqual(res.intentState, 'AMBIGUOUS', prompt);
+    assert.strictEqual(res.risk, 'HIGH', prompt);
+    assert.deepStrictEqual(res.selectedAgents, [], prompt);
+  }
+});
