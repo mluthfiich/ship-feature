@@ -2,7 +2,18 @@
 
 All notable changes to `ship-feature` are documented in this file.
 
-> Note: Entries for `1.5.2` describe the current release candidate on `main` (committed baseline `d3fcdbc`, CI run #58, 9/9 jobs; local documentation/evidence sync edits in the working tree are uncommitted; no Git tag, npm publish, or GitHub Release has been created yet).
+> Note: Entries for `1.5.2` describe the baseline release candidate on `main`; `[Unreleased]` entries cover subsequent `AUTO` routing, risk policy, and workflow consistency hardening in the working tree (no Git tag, npm publish, or GitHub Release has been created yet).
+
+## [Unreleased]
+
+### Added
+- **Automatic Agent Selection & Workflow Profiles** (`skills/ship-feature/scripts/workflow-check.js`): `classifyRisk()`, `classifyAndRoute()` (`route` CLI), and `planEscalation()` (`escalate` CLI) separating `selectionMode` (`AUTO` default | `MANUAL` via `--agent`/`--agents`), `profile` (`QUICK` | `COORDINATED` | `FULL`), and `mode` (`lean` | `standard` | `full`).
+- **Daily Task Brief** (`skills/ship-feature/scripts/context-pack.js`): `buildDailyBrief()` (`brief` CLI) with `SELECTION` tracking and explicit `relevantPaths`/`acceptance` validation for `COORDINATED` workflows.
+- **Behavioral routing & risk regression suite** (`test/routing.test.js`).
+
+### Changed
+- Hardened `classifyRisk()` and `classifyAndRoute()` to prevent `--risk` and `--profile` downgrades, avoid UI-styling false positives on payment/checkout CSS fixes, enforce all four `FULL` mandatory agents (`pm-architect`, `spec-compliance-reviewer`, `quality-unslop-reviewer`, `qa-engineer`) on `HIGH`/`CRITICAL` tasks, and keep escalation monotonic.
+- Synchronized `skills/ship-feature/references/agent-roles.md` and regenerated all 18 native agent files (`agents/` and `agents-claude/`) to follow profile- and risk-based verification instead of unconditional `FULL` requirements.
 
 ## [1.5.2] - Unreleased (Release Candidate on `main`)
 

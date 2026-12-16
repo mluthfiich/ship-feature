@@ -690,6 +690,7 @@ function buildDailyBrief({
   category = 'IMPLEMENTATION',
   profile = 'QUICK',
   risk = 'LOW',
+  selection = 'AUTO',
   selectedAgents = [],
   relevantPaths = [],
   objective = '',
@@ -699,8 +700,10 @@ function buildDailyBrief({
 } = {}) {
   const p = String(profile || '').trim().toUpperCase();
   const r = String(risk || '').trim().toUpperCase();
+  const sel = String(selection || 'AUTO').trim().toUpperCase();
   if (!VALID_DAILY_PROFILES.has(p)) return { ok: false, error: `Invalid profile "${profile}". Use QUICK, COORDINATED, or FULL.` };
   if (!VALID_DAILY_RISKS.has(r)) return { ok: false, error: `Invalid risk "${risk}". Use LOW, MEDIUM, HIGH, or CRITICAL.` };
+  if (sel !== 'AUTO' && sel !== 'MANUAL') return { ok: false, error: `Invalid selection "${selection}". Use AUTO or MANUAL.` };
   const cleanTask = String(task || '').trim();
   const cleanObjective = String(objective || cleanTask).trim();
   if (!cleanTask) return { ok: false, error: 'Missing required task description for daily brief.' };
@@ -711,23 +714,34 @@ function buildDailyBrief({
   const verList = listOption(Array.isArray(verification) ? verification : [verification]);
   const conList = listOption(Array.isArray(constraints) ? constraints : [constraints]);
 
+  if (p === 'COORDINATED') {
+    if (pathsList.length === 0) {
+      return { ok: false, error: 'COORDINATED daily brief requires explicit relevantPaths / ownership paths.' };
+    }
+    if (acList.length === 0) {
+      return { ok: false, error: 'COORDINATED daily brief requires specific testable acceptance criteria.' };
+    }
+  }
+
   const lines = [
     `TASK: ${cleanTask}`,
     `CATEGORY: ${String(category || 'IMPLEMENTATION').trim().toUpperCase()}`,
     `PROFILE: ${p}`,
     `RISK: ${r}`,
+    `SELECTION: ${sel}`,
     `SELECTED AGENTS: ${agentsList.length > 0 ? agentsList.join(', ') : 'orchestrator (read-only/docs)'}`,
     `RELEVANT PATHS: ${pathsList.length > 0 ? pathsList.join(', ') : '(inspect targeted files only)'}`,
     `OBJECTIVE: ${cleanObjective}`,
-    `ACCEPTANCE: ${acList.length > 0 ? acList.join('; ') : 'Targeted behavior verified'}`,
-    `VERIFICATION: ${verList.length > 0 ? verList.join('; ') : 'Targeted test/check + diff inspection'}`,
-    `CONSTRAINTS: ${conList.length > 0 ? conList.join('; ') : 'Ponytail simplicity, localized diff, no unrelated edits'}`,
+    `ACCEPTANCE: ${acList.length > 0 ? acList.join('; ') : `Verify "${cleanTask}" behavior with targeted test/check`}`,
+    `VERIFICATION: ${verList.length > 0 ? verList.join('; ') : 'Targeted test/check + git diff inspection'}`,
+    `CONSTRAINTS: ${conList.length > 0 ? conList.join('; ') : 'Ponytail simplicity, localized diff, preserve risk safeguards, no unrelated edits'}`,
   ];
   const markdown = `${lines.join('\n')}\n`;
   return {
     ok: true,
     profile: p,
     risk: r,
+    selection: sel,
     bytes: Buffer.byteLength(markdown, 'utf8'),
     markdown,
   };
@@ -743,6 +757,7 @@ function main(argv) {
       else if (tok === '--category' && val) { opts.category = val; i += 1; }
       else if (tok === '--profile' && val) { opts.profile = val; i += 1; }
       else if (tok === '--risk' && val) { opts.risk = val; i += 1; }
+      else if (tok === '--selection' && val) { opts.selection = val; i += 1; }
       else if (tok === '--agents' && val) { opts.selectedAgents.push(val); i += 1; }
       else if (tok === '--paths' && val) { opts.relevantPaths.push(val); i += 1; }
       else if (tok === '--objective' && val) { opts.objective = val; i += 1; }

@@ -261,3 +261,168 @@ test('20-21: QA has no write/edit tools and reviewers remain strictly read-only'
   }
   assert.strictEqual(AGENTS.length, 9, 'still exactly nine canonical agents');
 });
+
+test('P0/P1 regression: risk downgrade blocked, false positives/negatives fixed, and FULL safeguards enforced', () => {
+  // 1. HIGH/CRITICAL risk cannot be downgraded via --risk
+  const downgradeCli = spawnSync('node', [
+    wfCli, 'route', '--', '--risk', 'LOW', '--agent', 'backend-engineer', 'Fix JWT authentication bypass',
+  ], { encoding: 'utf8' });
+  assert.strictEqual(downgradeCli.status, 1);
+  assert.match(JSON.parse(downgradeCli.stdout).error, /cannot downgrade/i);
+
+  const critDowngrade = wf.classifyRisk('Drop production database', { riskOverride: 'HIGH' });
+  assert.strictEqual(critDowngrade.ok, false);
+  assert.match(critDowngrade.error, /cannot downgrade/i);
+
+  // 2. Context-aware classification table (Section 3.2)
+  const cssPayment = routePrompt('Fix CSS alignment pada payment button');
+  assert.strictEqual(cssPayment.routed.risk, 'LOW');
+  assert.strictEqual(cssPayment.routed.profile, 'QUICK');
+  assert.deepStrictEqual(cssPayment.routed.selectedAgents, ['frontend-engineer']);
+
+  const nullApi = routePrompt('Fix null check pada API handler');
+  assert.strictEqual(nullApi.routed.risk, 'LOW');
+  assert.deepStrictEqual(nullApi.routed.selectedAgents, ['backend-engineer']);
+
+  const sqlOpt = routePrompt('Optimize invoice SQL lookup');
+  assert.strictEqual(sqlOpt.routed.risk, 'MEDIUM');
+  assert.deepStrictEqual(sqlOpt.routed.selectedAgents, ['backend-engineer']);
+
+  const darkMode = routePrompt('Update dark mode toggle in settings');
+  assert.strictEqual(darkMode.routed.risk, 'LOW');
+  assert.deepStrictEqual(darkMode.routed.selectedAgents, ['frontend-engineer']);
+
+  const checkoutLayout = routePrompt('Fix responsive layout on checkout page');
+  assert.strictEqual(checkoutLayout.routed.risk, 'LOW');
+  assert.deepStrictEqual(checkoutLayout.routed.selectedAgents, ['frontend-engineer']);
+
+  for (const highTask of [
+    'Fix JWT authentication bypass',
+    'Fix object-level authorization',
+    'Change password hashing implementation',
+    'Breaking API migration',
+  ]) {
+    const res = routePrompt(highTask);
+    assert.strictEqual(res.routed.risk, 'HIGH', highTask);
+    assert.strictEqual(res.routed.profile, 'FULL', highTask);
+    for (const reqAgent of ['pm-architect', 'spec-compliance-reviewer', 'quality-unslop-reviewer', 'qa-engineer']) {
+      assert.ok(res.routed.selectedAgents.includes(reqAgent), `${highTask} includes ${reqAgent}`);
+    }
+  }
+
+  for (const critTask of [
+    'Delete all customer records from production database',
+    'Drop production database',
+  ]) {
+    const res = routePrompt(critTask);
+    assert.strictEqual(res.routed.risk, 'CRITICAL', critTask);
+    assert.strictEqual(res.routed.profile, 'FULL', critTask);
+  }
+
+  // 3. Expanded AUTO routing accuracy (Section 7)
+  const explainInv = routePrompt('Explain how the payment service calculates invoices.');
+  assert.strictEqual(explainInv.routed.category, 'ANALYSIS');
+  assert.deepStrictEqual(explainInv.routed.selectedAgents, []);
+
+  const debugApi = routePrompt('Investigate why API requests intermittently fail.');
+  assert.strictEqual(debugApi.routed.category, 'DEBUG');
+  assert.deepStrictEqual(debugApi.routed.selectedAgents, ['backend-engineer']);
+
+  const intTests = routePrompt('Write integration tests for the order service.');
+  assert.strictEqual(intTests.routed.category, 'TESTING');
+  assert.deepStrictEqual(intTests.routed.selectedAgents, ['backend-engineer']);
+
+  const sdkCompare = routePrompt('Compare current SDK with the latest official SDK.');
+  assert.strictEqual(sdkCompare.routed.category, 'RESEARCH');
+  assert.deepStrictEqual(sdkCompare.routed.selectedAgents, ['researcher']);
+
+  const seoCanon = routePrompt('Improve canonical URL handling for public product pages.');
+  assert.ok(seoCanon.routed.selectedAgents.includes('seo-specialist'));
+
+  const prReview = routePrompt('Review this pull request for security and unnecessary complexity.');
+  assert.strictEqual(prReview.routed.category, 'REVIEW');
+  assert.deepStrictEqual(prReview.routed.selectedAgents, ['quality-unslop-reviewer']);
+
+  // 4. Manual selection + explicit QA reflected in verification
+  const manualQa = routePrompt('--agents backend-engineer,qa-engineer Add API pagination');
+  assert.strictEqual(manualQa.routed.verification.qaRequired, true);
+  assert.strictEqual(manualQa.routed.profile, 'COORDINATED');
+
+  const manualFull = routePrompt('--agent backend-engineer --mode full Implement authentication');
+  assert.strictEqual(manualFull.routed.profile, 'FULL');
+  assert.ok(manualFull.routed.selectedAgents.includes('pm-architect'));
+  assert.ok(manualFull.routed.selectedAgents.includes('spec-compliance-reviewer'));
+  assert.ok(manualFull.routed.selectedAgents.includes('quality-unslop-reviewer'));
+  assert.ok(manualFull.routed.selectedAgents.includes('qa-engineer'));
+});
+
+test('P1/P2 regression: monotonic dynamic escalation, COORDINATED brief validation, and synced role instructions', () => {
+  // Escalation LOW -> MEDIUM
+  const escMed = wf.planEscalation({
+    profile: 'QUICK',
+    risk: 'LOW',
+    newRisk: 'MEDIUM',
+    selectedAgents: ['backend-engineer'],
+    completedAgents: ['backend-engineer'],
+    neededAgent: 'frontend-engineer',
+    reason: 'Endpoint response shape requires table UI update',
+  });
+  assert.strictEqual(escMed.ok, true);
+  assert.strictEqual(escMed.profile, 'COORDINATED');
+  assert.strictEqual(escMed.risk, 'MEDIUM');
+  assert.deepStrictEqual(escMed.preservedAgents, ['backend-engineer']);
+
+  // Escalation QUICK LOW -> FULL HIGH adds all 4 mandatory agents
+  const escHigh = wf.planEscalation({
+    profile: 'QUICK',
+    risk: 'LOW',
+    newRisk: 'HIGH',
+    selectedAgents: ['backend-engineer'],
+    completedAgents: ['backend-engineer'],
+    neededAgent: 'quality-unslop-reviewer',
+    reason: 'Object-level authorization bypass discovered',
+  });
+  assert.strictEqual(escHigh.ok, true);
+  assert.strictEqual(escHigh.profile, 'FULL');
+  assert.strictEqual(escHigh.risk, 'HIGH');
+  assert.strictEqual(escHigh.invalidateApproval, true);
+  for (const m of ['pm-architect', 'spec-compliance-reviewer', 'quality-unslop-reviewer', 'qa-engineer']) {
+    assert.ok(escHigh.selectedAgents.includes(m), `escalation includes ${m}`);
+  }
+
+  // Risk & profile downgrades rejected
+  assert.strictEqual(wf.planEscalation({
+    profile: 'FULL', risk: 'HIGH', newRisk: 'LOW', neededAgent: 'backend-engineer', reason: 'downgrade',
+  }).ok, false);
+  assert.strictEqual(wf.planEscalation({
+    profile: 'FULL', risk: 'MEDIUM', targetProfile: 'QUICK', neededAgent: 'backend-engineer', reason: 'downgrade',
+  }).ok, false);
+
+  // CLI escalate error handling
+  const badEsc = spawnSync('node', [wfCli, 'escalate', '--agent', 'unknown-bot', '--reason', 'test'], { encoding: 'utf8' });
+  assert.strictEqual(badEsc.status, 1);
+
+  // Daily brief: COORDINATED requires explicit paths and acceptance
+  const badCoordBrief = cp.buildDailyBrief({ task: 'Integrate UI', profile: 'COORDINATED', risk: 'MEDIUM' });
+  assert.strictEqual(badCoordBrief.ok, false);
+  const goodCoordBrief = cp.buildDailyBrief({
+    task: 'Integrate pagination',
+    profile: 'COORDINATED',
+    risk: 'MEDIUM',
+    selection: 'AUTO',
+    selectedAgents: ['backend-engineer', 'frontend-engineer'],
+    relevantPaths: ['src/api/users.js', 'src/ui/UsersTable.tsx'],
+    acceptance: ['GET /users?page=2 returns 20 items', 'Table pagination updates URL'],
+  });
+  assert.strictEqual(goodCoordBrief.ok, true);
+  assert.match(goodCoordBrief.markdown, /SELECTION: AUTO/);
+
+  // Generated agents contain no stale unconditional FULL mandatory phrasing
+  for (const dir of ['agents', 'agents-claude']) {
+    for (const f of fs.readdirSync(path.join(root, dir)).filter((n) => n.endsWith('.md'))) {
+      const body = fs.readFileSync(path.join(root, dir, f), 'utf8');
+      assert.doesNotMatch(body, /Mandatory review and QA steps stay mandatory in every mode/);
+      assert.doesNotMatch(body, /`qa-engineer` are always `REQUIRED`/);
+    }
+  }
+});

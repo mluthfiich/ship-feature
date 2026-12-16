@@ -4,11 +4,11 @@ A context pack is the smallest complete delegation brief. It replaces "read the 
 
 ## Daily Task Brief (QUICK and COORDINATED)
 
-`QUICK` and `COORDINATED` workflows do **not** require a 15-section task contract. Build a compact in-memory brief using `scripts/context-pack.js brief`:
+`QUICK` and `COORDINATED` workflows do **not** require a 15-section task contract. Build a compact in-memory brief using `scripts/context-pack.js brief` (fields: `TASK`, `CATEGORY`, `PROFILE`, `RISK`, `SELECTION`, `SELECTED AGENTS`, `RELEVANT PATHS`, `OBJECTIVE`, `ACCEPTANCE`, `VERIFICATION`, `CONSTRAINTS`). `COORDINATED` briefs require explicit `--paths` and `--acceptance` so ownership and testable criteria stay unambiguous:
 
 ```text
 node scripts/context-pack.js brief --task "Fix API validation" --category BUGFIX \
-  --profile QUICK --risk LOW --agents backend-engineer --paths "src/api/orders.js,test/orders.test.js"
+  --profile QUICK --risk LOW --selection AUTO --agents backend-engineer --paths "src/api/orders.js,test/orders.test.js"
 ```
 
 ## PM Discovery Brief (Phase 1A in FULL)

@@ -2213,8 +2213,7 @@ function routingDecision(state, agentName) {
 function mandatoryAgentsForState(state) {
   const profile = state && state.effectiveProfile ? state.effectiveProfile : 'FULL';
   const risk = state && state.effectiveRisk ? state.effectiveRisk : 'HIGH';
-  if (profile === 'FULL') return MANDATORY_AGENTS;
-  if (risk === 'HIGH' || risk === 'CRITICAL') return ['quality-unslop-reviewer', 'qa-engineer'];
+  if (profile === 'FULL' || risk === 'HIGH' || risk === 'CRITICAL') return MANDATORY_AGENTS;
   return [];
 }
 
@@ -3892,26 +3891,57 @@ function computeResumeAction(workspaceDir) {
   return { action: 'BLOCKED_ASK_USER', reason: `Workflow is ${state.phase || 'UNKNOWN'}`, completedSteps, state };
 }
 
-// Deterministic task-impact risk classifier (fail-safe on invalid explicit overrides).
-function classifyRisk(featurePrompt, { prdPath = null, riskOverride = null } = {}) {
+// Deterministic task-impact risk classifier (fail-safe on invalid explicit overrides,
+// monotonic against downgrades, and context-aware to avoid UI-styling false positives).
+function classifyRisk(featurePrompt, { prdPath = null, riskOverride = null, affectedPaths = [] } = {}) {
+  const text = `${String(featurePrompt || '')} ${Array.isArray(affectedPaths) ? affectedPaths.join(' ') : String(affectedPaths || '')}`.trim();
+
+  const destructiveRe = /\b(?:drop\s+(?:(?:production|prod)\s+)?(?:table|database|db|schema|collection)|truncate\b|rm\s+-rf|delete\s+all|wipe\b|purge\b|irreversible|production[- ]data|destroy\s+(?:data|db|database)|mass\s+delet\w*|reset\s+production|nuke\b)\b/i;
+  const securityBoundaryRe = /\b(?:auth(?:entication|orization)?\s+bypass|jwt|oauth|rbac|idor|csrf|xss|sql\s*injection|command\s*injection|path\s*traversal|ssrf|secrets?|credentials?|password\s+hash\w*|hashing|encrypt(?:ion)?|decrypt(?:ion)?|object[- ]level\s+auth\w*|permission\s+check|access\s+control|security[- ]sensitive|security\s+boundary|breaking\s+(?:api|change|migration)|schema\s+migration|database\s+migration)\b/i;
+  const authOrPaymentLogicRe = /\b(?:implement|fix|add|update|change|harden|refactor|migrate|verify|validate|bypass)\b.*\b(?:authentication|authorization|login\s+flow|session\s+token|payment\s+(?:processing|gateway|webhook|charge|refund)|billing\s+(?:engine|webhook|charge)|checkout\s+(?:flow|api|payment)|stripe)\b/i;
+  const isUiStylingOnly = /\b(?:css|style|styling|alignment|align|padding|margin|color|theme|dark\s+mode|light\s+mode|toggle|icon|label|font|spacing|layout|responsive|hover|tooltip)\b/i.test(text)
+    && !destructiveRe.test(text)
+    && !securityBoundaryRe.test(text)
+    && !/\b(?:bypass|hashing|token|secret|credential|sql|database|migration|webhook|charge|refund|gateway|endpoint)\b/i.test(text);
+  const isLocalizedNullOrTypoFix = /\b(?:null\s+check|undefined\s+check|off[- ]by[- ]one|typo|guard\s+clause|nil\s+check)\b/i.test(text)
+    && !destructiveRe.test(text)
+    && !securityBoundaryRe.test(text)
+    && !/\b(?:sql|database|migration|payment|billing|auth|jwt|oauth)\b/i.test(text);
+
+  let autoRisk = 'LOW';
+  let autoReason = 'Localized, low-impact daily engineering task';
+  if (destructiveRe.test(text)) {
+    autoRisk = 'CRITICAL';
+    autoReason = 'Destructive or irreversible production/data operation';
+  } else if (!isUiStylingOnly && (securityBoundaryRe.test(text) || authOrPaymentLogicRe.test(text))) {
+    autoRisk = 'HIGH';
+    autoReason = 'Security boundary, auth/authz, crypto, payment processing, migration, or breaking API impact';
+  } else if (!isUiStylingOnly && !isLocalizedNullOrTypoFix && (prdPath || /\b(?:api|endpoint|database|sql|query|pagination|integration|webhook|state\s+machine|multi[- ]?module|extend|dashboard|service|controller|repository|canonical\s+url)\b/i.test(text))) {
+    autoRisk = 'MEDIUM';
+    autoReason = prdPath ? 'PRD-backed or multi-component feature scope' : 'API, business logic, SQL/database, or multi-module scope';
+  }
+
   if (riskOverride !== null && riskOverride !== undefined && riskOverride !== '') {
     const norm = String(riskOverride).trim().toUpperCase();
     if (!VALID_RISK_LEVELS.has(norm)) {
       return { ok: false, error: `Invalid risk classification "${riskOverride}". Expected LOW, MEDIUM, HIGH, or CRITICAL.` };
     }
-    return { ok: true, risk: norm, reason: `Explicit risk classification: ${norm}` };
+    if (RISK_ORDER[norm] < RISK_ORDER[autoRisk]) {
+      return {
+        ok: false,
+        error: `Risk override "${norm}" cannot downgrade detected ${autoRisk} risk (${autoReason}).`,
+      };
+    }
+    return {
+      ok: true,
+      risk: norm,
+      autoRisk,
+      reason: norm === autoRisk
+        ? autoReason
+        : `Explicit risk classification: ${norm} (escalated from ${autoRisk})`,
+    };
   }
-  const text = String(featurePrompt || '');
-  if (/\b(?:drop\s+table|truncate\b|rm\s+-rf|delete\s+all|wipe\b|purge\b|irreversible|production[- ]data|destroy\s+(?:data|db|database))\b/i.test(text)) {
-    return { ok: true, risk: 'CRITICAL', reason: 'Destructive or irreversible production/data operation' };
-  }
-  if (/\b(?:auth(?:entication|orization)?|oauth|jwt|rbac|idor|csrf|xss|sql\s*injection|secrets?|credentials?|passwords?|encrypt(?:ion)?|payment|billing|checkout|migration|schema\s+migration|breaking\s+(?:api|change)|security[- ]sensitive|security\s+boundary|object[- ]level\s+auth)\b/i.test(text)) {
-    return { ok: true, risk: 'HIGH', reason: 'Security boundary, auth/authz, payment, migration, or breaking API impact' };
-  }
-  if (prdPath || /\b(?:api|endpoint|database|sql|query|pagination|integration|webhook|state\s+machine|multi[- ]?module|extend|dashboard|service|controller|repository)\b/i.test(text)) {
-    return { ok: true, risk: 'MEDIUM', reason: prdPath ? 'PRD-backed or multi-component feature scope' : 'API, business logic, SQL/database, or multi-module scope' };
-  }
-  return { ok: true, risk: 'LOW', reason: 'Localized, low-impact daily engineering task' };
+  return { ok: true, risk: autoRisk, autoRisk, reason: autoReason };
 }
 
 // Compact decision-table router separating:
@@ -3927,6 +3957,7 @@ function classifyAndRoute({
   selectedAgents = [],
   riskOverride = null,
   profileOverride = null,
+  affectedPaths = [],
 } = {}) {
   const normMode = String(mode || 'standard').trim().toLowerCase();
   if (!VALID_MODES.has(normMode)) {
@@ -3936,66 +3967,81 @@ function classifyAndRoute({
   if (normSel !== 'auto' && normSel !== 'manual') {
     return { ok: false, error: `Invalid selectionMode "${selectionMode}". Use auto or manual.` };
   }
-  const riskCheck = classifyRisk(featurePrompt, { prdPath, riskOverride });
+  const riskCheck = classifyRisk(featurePrompt, { prdPath, riskOverride, affectedPaths });
   if (!riskCheck.ok) return riskCheck;
   const risk = riskCheck.risk;
 
+  let normProfileOverride = null;
   if (profileOverride !== null && profileOverride !== undefined && profileOverride !== '') {
-    const pNorm = String(profileOverride).trim().toUpperCase();
-    if (!VALID_PROFILES.has(pNorm)) {
+    normProfileOverride = String(profileOverride).trim().toUpperCase();
+    if (!VALID_PROFILES.has(normProfileOverride)) {
       return { ok: false, error: `Invalid workflow profile "${profileOverride}". Use QUICK, COORDINATED, or FULL.` };
     }
   }
 
   const text = String(featurePrompt || '');
-  const hasActionVerb = /\b(?:fix|implement|add|create|build|refactor|optimize|update|change|remove|delete|redesign|migrate|patch|integrate|write|enable)\b/i.test(text);
-  const isExplain = /\b(?:explain|how\s+does|what\s+does|summarize|trace\s+why|diagnose|walk\s+through|understand)\b/i.test(text) && !hasActionVerb;
+  const hasActionVerb = /\b(?:fix|implement|add|create|build|refactor|optimize|update|change|remove|delete|redesign|migrate|patch|integrate|write|enable|improve|harden|investigate)\b/i.test(text);
+  const isExplain = /\b(?:explain|how\s+does|what\s+does|summarize|trace\s+why|walk\s+through|understand)\b/i.test(text) && !hasActionVerb;
   const isDocsOnly = /\b(?:docs?|documentation|readme|changelog|typo|comment)\b/i.test(text)
     && !/\b(?:api|endpoint|sql|database|backend|frontend|css|ui|auth|security|null\s+check|validation|refactor|implement|build|bug|fix\s+(?:the\s+)?(?:null|api|ui|css|sql|bug))\b/i.test(text);
-  const isReviewOnly = /\b(?:code\s+review|review\s+(?:this|the|pr|diff|commit)|audit)\b/i.test(text) && !/\b(?:implement|add|build|fix|create|refactor|optimize)\b/i.test(text);
-  const isResearchOnly = /\b(?:research|evaluate\s+(?:sdk|library|framework)|compare\s+(?:libraries|sdks|tools))\b/i.test(text) && !/\b(?:implement|add|build|fix|create)\b/i.test(text);
+  const isReviewOnly = /\b(?:code\s+review|review\s+(?:this|the|pr|pull\s+request|diff|commit)|audit)\b/i.test(text) && !/\b(?:implement|add|build|fix|create|refactor|optimize)\b/i.test(text);
+  const isResearchOnly = /\b(?:research|evaluate\s+(?:sdk|library|framework)|compare\s+(?:current\s+sdk|libraries|sdks|tools|frameworks))\b/i.test(text) && !/\b(?:implement|add|build|fix|create)\b/i.test(text);
   const isUiDesignOnly = /\b(?:ui\/ux|wireframe|design\s+spec|user\s+journey)\b/i.test(text) && !/\b(?:implement|build|code|css|component|fix|add\s+api)\b/i.test(text);
-  const isSeoOnly = /\b(?:seo|sitemap|robots\.txt|json-ld|canonical|meta\s+tags|structured\s+data)\b/i.test(text)
+  const isSeoOnly = /\b(?:seo\s+audit|audit\s+seo|sitemap|robots\.txt|json-ld|meta\s+tags|structured\s+data)\b/i.test(text)
     && !/\b(?:private\s+dashboard|authenticated|internal\s+tool)\b/i.test(text)
-    && !/\b(?:implement|build|add\s+api)\b/i.test(text);
+    && !/\b(?:implement|build|add\s+api|improve|fix|update)\b/i.test(text);
+  const isTestOnly = /\b(?:write|add)\s+(?:unit\s+|integration\s+|regression\s+)?tests?\b/i.test(text)
+    && !/\b(?:implement|build|redesign|migration)\b/i.test(text);
 
-  const needsBackend = /\b(?:backend|api|endpoint|server|sql|query|database|migration|schema|validation|pagination|auth(?:entication|orization)?|webhook|payment|invoice|controller|service|repository)\b/i.test(text);
-  const needsFrontend = /\b(?:frontend|ui\b|css|style|styling|layout|component|form|button|modal|dashboard|page|responsive|accessibility|a11y|html|react|vue|svelte|render)\b/i.test(text)
+  const isPureUiStyling = /\b(?:css|style|styling|alignment|align|padding|margin|color|theme|dark\s+mode|light\s+mode|toggle|icon|label|font|spacing|layout|responsive|hover|tooltip)\b/i.test(text)
+    && !/\b(?:api|endpoint|server|sql|query|database|migration|schema|auth(?:entication|orization)?|jwt|oauth|rbac|password|hashing|webhook|gateway|charge|refund)\b/i.test(text);
+  const needsBackend = !isPureUiStyling && /\b(?:backend|api|endpoint|server|sql|query|database|migration|schema|validation|pagination|auth(?:entication|orization)?|jwt|oauth|rbac|password|hashing|webhook|payment|invoice|order\s+service|controller|service|repository)\b/i.test(text);
+  const needsFrontend = /\b(?:frontend|ui\b|css|style|styling|alignment|dark\s+mode|toggle|layout|component|form|button|modal|dashboard|page|responsive|accessibility|a11y|html|react|vue|svelte|render)\b/i.test(text)
     && !isDocsOnly;
   const needsUiUx = /\b(?:redesign|material\s+ui|new\s+screen|ux\s+flow|wireframe|design\s+system|layout\s+overhaul)\b/i.test(text);
   const needsSeo = /\b(?:public\b.*\bpage|seo|json-ld|canonical|sitemap|robots\.txt|search[- ]engine|indexable)\b/i.test(text)
     && !/\b(?:private\s+dashboard|authenticated|internal\s+tool)\b/i.test(text);
-  const needsResearch = /\b(?:research|third[- ]party|external\s+api|oauth\s+provider|stripe|latest\s+spec|sdk\s+compatibility)\b/i.test(text);
+  const needsResearch = /\b(?:research|third[- ]party|external\s+api|oauth\s+provider|stripe|latest\s+spec|sdk\s+compatibility|compare\s+current\s+sdk)\b/i.test(text);
 
   let category = 'IMPLEMENTATION';
-  let autoAgents = [];
+  let baseAgents = [];
   let directOrchestrator = null;
+  let nonImplementationFullExempt = false;
 
   if (isExplain) {
     category = 'ANALYSIS';
     directOrchestrator = 'read-only-inspection';
+    nonImplementationFullExempt = true;
   } else if (isDocsOnly) {
     category = 'DOCUMENTATION';
     directOrchestrator = 'safe-doc-edit';
+    nonImplementationFullExempt = true;
   } else if (isReviewOnly) {
     category = 'REVIEW';
-    autoAgents = /\b(?:spec|contract|prd)\b/i.test(text)
+    baseAgents = /\b(?:spec|contract|prd)\b/i.test(text)
       ? ['spec-compliance-reviewer', 'quality-unslop-reviewer']
       : ['quality-unslop-reviewer'];
+    nonImplementationFullExempt = true;
   } else if (isResearchOnly) {
     category = 'RESEARCH';
-    autoAgents = ['researcher'];
+    baseAgents = ['researcher'];
+    nonImplementationFullExempt = true;
   } else if (isUiDesignOnly) {
     category = 'UI_UX';
-    autoAgents = ['ui-ux-designer'];
+    baseAgents = ['ui-ux-designer'];
+    nonImplementationFullExempt = true;
   } else if (isSeoOnly) {
     category = 'SEO';
-    autoAgents = ['seo-specialist'];
+    baseAgents = ['seo-specialist'];
+    nonImplementationFullExempt = true;
   } else {
-    if (/\b(?:sql|database|query|index)\b/i.test(text) && !needsFrontend) category = 'DATABASE';
-    else if (/\b(?:bug|fix|null\s+check|crash|error)\b/i.test(text)) category = 'BUGFIX';
-    else if (/\b(?:refactor|clean\s+up|simplify)\b/i.test(text)) category = 'REFACTOR';
+    if (isTestOnly) category = 'TESTING';
+    else if (/\b(?:investigate|intermittently\s+fail|debug|diagnose)\b/i.test(text)) category = 'DEBUG';
+    else if (/\b(?:sql|database|query|index)\b/i.test(text) && !needsFrontend) category = /\boptimize\b/i.test(text) ? 'DATABASE' : 'DATABASE';
+    else if (/\b(?:optimize|latency|performance|slow)\b/i.test(text)) category = 'PERFORMANCE';
     else if (risk === 'HIGH' || risk === 'CRITICAL') category = 'SECURITY';
+    else if (/\b(?:bug|fix|null\s+check|crash|error|fail)\b/i.test(text)) category = 'BUGFIX';
+    else if (/\b(?:refactor|clean\s+up|simplify)\b/i.test(text)) category = 'REFACTOR';
     else category = 'FEATURE';
 
     const set = new Set();
@@ -4003,73 +4049,89 @@ function classifyAndRoute({
     if (needsUiUx) set.add('ui-ux-designer');
     if (needsSeo) set.add('seo-specialist');
     if (needsBackend || (!needsFrontend && !needsUiUx && !needsSeo)) set.add('backend-engineer');
-    if (needsFrontend) set.add('frontend-engineer');
-
-    const complexScope = Boolean(prdPath)
-      || /\b(?:complex|full[- ]stack|end[- ]to[- ]end|cross[- ]domain|architecture|platform|multi[- ]tenant|payment)\b/i.test(text)
-      || (set.has('backend-engineer') && set.has('frontend-engineer') && (needsUiUx || needsSeo || needsResearch || risk === 'HIGH' || risk === 'CRITICAL'));
-
-    if (complexScope || normMode === 'full') {
-      set.add('pm-architect');
-      set.add('spec-compliance-reviewer');
-      set.add('quality-unslop-reviewer');
-      set.add('qa-engineer');
-    } else if (risk === 'HIGH' || risk === 'CRITICAL') {
-      set.add('quality-unslop-reviewer');
-      set.add('qa-engineer');
-    }
-    autoAgents = CANONICAL_AGENTS.filter((id) => set.has(id));
+    if (needsFrontend && !/\b(?:sql|database|query)\b/i.test(text)) set.add('frontend-engineer');
+    else if (needsFrontend && /\b(?:api|endpoint|page|table|dashboard|ui)\b/i.test(text)) set.add('frontend-engineer');
+    baseAgents = CANONICAL_AGENTS.filter((id) => set.has(id));
   }
 
-  let agents = [];
-  const escalatedSafeguards = [];
+  // Validate manual selection first
+  const selectedSet = new Set();
   if (normSel === 'manual') {
-    const manualSet = new Set(selectedAgents);
-    for (const id of manualSet) {
+    for (const id of selectedAgents) {
       if (!ALL_AGENT_IDS.has(id)) {
         return { ok: false, error: `Unknown manual agent "${id}".` };
       }
+      selectedSet.add(id);
     }
-    if (risk === 'HIGH' || risk === 'CRITICAL') {
-      for (const safeRole of ['quality-unslop-reviewer', 'qa-engineer']) {
-        if (!manualSet.has(safeRole)) {
-          manualSet.add(safeRole);
-          escalatedSafeguards.push(safeRole);
-        }
-      }
-    }
-    agents = CANONICAL_AGENTS.filter((id) => manualSet.has(id));
+    nonImplementationFullExempt = false;
   } else {
-    agents = autoAgents;
+    for (const id of baseAgents) selectedSet.add(id);
   }
 
+  const highRisk = RISK_ORDER[risk] >= RISK_ORDER.HIGH;
+  const complexScope = Boolean(prdPath)
+    || /\b(?:complex|full[- ]stack|end[- ]to[- ]end|cross[- ]domain|architecture|platform|multi[- ]tenant|payment\s+platform)\b/i.test(text)
+    || (selectedSet.has('backend-engineer') && selectedSet.has('frontend-engineer') && (needsUiUx || needsSeo || needsResearch));
+
+  // Determine workflow profile monotonically before adding mandatory safeguards
   let profile = 'QUICK';
-  if (profileOverride) {
-    profile = String(profileOverride).trim().toUpperCase();
-    if ((risk === 'HIGH' || risk === 'CRITICAL') && profile === 'QUICK') {
-      profile = 'FULL';
-    }
+  if (highRisk || normMode === 'full' || complexScope) {
+    profile = 'FULL';
   } else if (
-    normMode === 'full'
-    || risk === 'HIGH'
-    || risk === 'CRITICAL'
-    || agents.includes('pm-architect')
-    || (agents.includes('spec-compliance-reviewer') && agents.includes('quality-unslop-reviewer') && agents.includes('qa-engineer'))
+    selectedSet.has('pm-architect')
+    || (selectedSet.has('spec-compliance-reviewer') && selectedSet.has('quality-unslop-reviewer') && selectedSet.has('qa-engineer'))
   ) {
     profile = 'FULL';
-  } else if (agents.length >= 2) {
+  } else if (selectedSet.size >= 2) {
     profile = 'COORDINATED';
   }
 
-  const highRisk = risk === 'HIGH' || risk === 'CRITICAL';
+  if (normProfileOverride) {
+    if (PROFILE_ORDER[normProfileOverride] < PROFILE_ORDER[profile]) {
+      return {
+        ok: false,
+        error: `Workflow profile override "${normProfileOverride}" cannot downgrade required ${profile} profile.`,
+      };
+    }
+    profile = normProfileOverride;
+  }
+
+  // Enforce FULL mandatory safeguards whenever FULL or HIGH/CRITICAL applies
+  const escalatedSafeguards = [];
+  const needsFullMandatory = profile === 'FULL' && (!nonImplementationFullExempt || normMode === 'full' || highRisk || Boolean(normProfileOverride === 'FULL'));
+  if (needsFullMandatory) {
+    for (const reqRole of MANDATORY_AGENTS) {
+      if (!selectedSet.has(reqRole)) {
+        selectedSet.add(reqRole);
+        if (normSel === 'manual' || highRisk) escalatedSafeguards.push(reqRole);
+      }
+    }
+    // For HIGH/CRITICAL or FULL implementation with no worker yet, ensure at least one owning engineer
+    if (!nonImplementationFullExempt && !selectedSet.has('backend-engineer') && !selectedSet.has('frontend-engineer')) {
+      const fallbackWorker = needsFrontend && !needsBackend ? 'frontend-engineer' : 'backend-engineer';
+      selectedSet.add(fallbackWorker);
+    }
+  }
+
+  const agents = CANONICAL_AGENTS.filter((id) => selectedSet.has(id));
+  const reviewerSet = new Set();
+  if (profile === 'FULL' && needsFullMandatory) {
+    reviewerSet.add('spec-compliance-reviewer');
+    reviewerSet.add('quality-unslop-reviewer');
+  } else if (highRisk) {
+    reviewerSet.add('quality-unslop-reviewer');
+  }
+  for (const r of ['spec-compliance-reviewer', 'quality-unslop-reviewer']) {
+    if (selectedSet.has(r)) reviewerSet.add(r);
+  }
+
   const verification = {
     approvalRequired: profile === 'FULL' || highRisk,
-    formalContractRequired: profile === 'FULL',
-    reviewersRequired: profile === 'FULL'
-      ? ['spec-compliance-reviewer', 'quality-unslop-reviewer']
-      : (highRisk ? ['quality-unslop-reviewer'] : []),
-    qaRequired: profile === 'FULL' || highRisk,
-    targetedChecksRequired: agents.some((a) => a === 'backend-engineer' || a === 'frontend-engineer') || ['BUGFIX', 'IMPLEMENTATION', 'REFACTOR', 'DATABASE'].includes(category),
+    formalContractRequired: profile === 'FULL' && (!nonImplementationFullExempt || normMode === 'full' || highRisk || normProfileOverride === 'FULL'),
+    reviewersRequired: [...reviewerSet],
+    qaRequired: (profile === 'FULL' && needsFullMandatory) || highRisk || selectedSet.has('qa-engineer'),
+    targetedChecksRequired: agents.some((a) => a === 'backend-engineer' || a === 'frontend-engineer')
+      || ['BUGFIX', 'IMPLEMENTATION', 'REFACTOR', 'DATABASE', 'PERFORMANCE', 'TESTING', 'DEBUG'].includes(category),
     diffInspectionRequired: true,
   };
 
@@ -4082,17 +4144,20 @@ function classifyAndRoute({
     riskReason: riskCheck.reason,
     category,
     selectedAgents: agents,
-    directOrchestrator,
+    directOrchestrator: agents.length === 0 ? directOrchestrator : null,
     escalatedSafeguards,
     verification,
   };
 }
 
-// Dynamic escalation: add only the missing agent when a discovery warrants it,
-// preserving completed work and rechecking ownership/approval when material.
+// Dynamic escalation: add only missing agents when a discovery warrants it,
+// enforce monotonic risk/profile escalation, preserve completed work, and
+// require re-approval when risk or profile escalates to FULL.
 function planEscalation({
   profile = 'QUICK',
   risk = 'LOW',
+  newRisk = null,
+  targetProfile = null,
   selectedAgents = [],
   completedAgents = [],
   neededAgent,
@@ -4110,32 +4175,72 @@ function planEscalation({
   if (!VALID_PROFILES.has(pNorm) || !VALID_RISK_LEVELS.has(rNorm)) {
     return { ok: false, error: 'Invalid profile or risk level for escalation.' };
   }
-  const currentSet = new Set(selectedAgents);
-  const completedSet = new Set(completedAgents);
-  const alreadySelected = currentSet.has(agent);
-  currentSet.add(agent);
-  const updatedAgents = CANONICAL_AGENTS.filter((id) => currentSet.has(id));
-  const preservedAgents = CANONICAL_AGENTS.filter((id) => completedSet.has(id));
+
+  let nextRisk = rNorm;
+  if (newRisk !== null && newRisk !== undefined && newRisk !== '') {
+    const nrNorm = String(newRisk).trim().toUpperCase();
+    if (!VALID_RISK_LEVELS.has(nrNorm)) {
+      return { ok: false, error: `Invalid new risk level "${newRisk}". Expected LOW, MEDIUM, HIGH, or CRITICAL.` };
+    }
+    if (RISK_ORDER[nrNorm] < RISK_ORDER[rNorm]) {
+      return { ok: false, error: `Dynamic escalation cannot downgrade risk from ${rNorm} to ${nrNorm}.` };
+    }
+    nextRisk = nrNorm;
+  }
 
   let nextProfile = pNorm;
-  if (agent === 'pm-architect' || rNorm === 'HIGH' || rNorm === 'CRITICAL') {
+  if (targetProfile !== null && targetProfile !== undefined && targetProfile !== '') {
+    const tpNorm = String(targetProfile).trim().toUpperCase();
+    if (!VALID_PROFILES.has(tpNorm)) {
+      return { ok: false, error: `Invalid target profile "${targetProfile}". Use QUICK, COORDINATED, or FULL.` };
+    }
+    if (PROFILE_ORDER[tpNorm] < PROFILE_ORDER[pNorm]) {
+      return { ok: false, error: `Dynamic escalation cannot downgrade profile from ${pNorm} to ${tpNorm}.` };
+    }
+    nextProfile = tpNorm;
+  }
+
+  const currentSet = new Set(selectedAgents);
+  const completedSet = new Set(completedAgents);
+  const addedList = [];
+  if (!currentSet.has(agent)) {
+    currentSet.add(agent);
+    addedList.push(agent);
+  }
+
+  if (agent === 'pm-architect' || nextRisk === 'HIGH' || nextRisk === 'CRITICAL') {
     nextProfile = 'FULL';
-  } else if (nextProfile === 'QUICK' && updatedAgents.length >= 2) {
+  } else if (PROFILE_ORDER[nextProfile] < PROFILE_ORDER.COORDINATED && (currentSet.size >= 2 || nextRisk === 'MEDIUM')) {
     nextProfile = 'COORDINATED';
   }
 
+  if (nextProfile === 'FULL' || nextRisk === 'HIGH' || nextRisk === 'CRITICAL') {
+    for (const reqRole of MANDATORY_AGENTS) {
+      if (!currentSet.has(reqRole)) {
+        currentSet.add(reqRole);
+        addedList.push(reqRole);
+      }
+    }
+  }
+
+  const updatedAgents = CANONICAL_AGENTS.filter((id) => currentSet.has(id));
+  const preservedAgents = CANONICAL_AGENTS.filter((id) => completedSet.has(id));
+  const addedAgents = CANONICAL_AGENTS.filter((id) => addedList.includes(id));
+
   return {
     ok: true,
-    added: !alreadySelected,
-    addedAgents: alreadySelected ? [] : [agent],
+    added: addedAgents.length > 0,
+    addedAgents,
     preservedAgents,
     selectedAgents: updatedAgents,
     previousProfile: pNorm,
     profile: nextProfile,
-    risk: rNorm,
+    previousRisk: rNorm,
+    risk: nextRisk,
     reason: String(reason).trim(),
-    recheckOwnership: WORKER_AGENTS.includes(agent),
-    reassessApproval: nextProfile === 'FULL' || rNorm === 'HIGH' || rNorm === 'CRITICAL',
+    recheckOwnership: addedAgents.some((id) => WORKER_AGENTS.includes(id)),
+    reassessApproval: nextProfile === 'FULL' || nextRisk === 'HIGH' || nextRisk === 'CRITICAL',
+    invalidateApproval: pNorm !== nextProfile || RISK_ORDER[nextRisk] > RISK_ORDER[rNorm],
     restartWorkflow: false,
   };
 }
@@ -4196,8 +4301,24 @@ function main(argv) {
     let riskOverride = null;
     const cleaned = [];
     for (let i = 0; i < rawArgs.length; i += 1) {
-      if (rawArgs[i] === '--risk' && i + 1 < rawArgs.length) { riskOverride = rawArgs[++i]; }
-      else cleaned.push(rawArgs[i]);
+      const tok = rawArgs[i];
+      if (tok === '--risk') {
+        if (i + 1 >= rawArgs.length || rawArgs[i + 1].startsWith('--')) {
+          const errRes = { ok: false, error: 'Missing value for --risk. Expected LOW, MEDIUM, HIGH, or CRITICAL.' };
+          console.log(JSON.stringify(errRes, null, 2));
+          return 1;
+        }
+        riskOverride = rawArgs[++i];
+      } else if (tok.startsWith('--risk=')) {
+        riskOverride = tok.slice('--risk='.length);
+        if (!riskOverride) {
+          const errRes = { ok: false, error: 'Missing value for --risk=. Expected LOW, MEDIUM, HIGH, or CRITICAL.' };
+          console.log(JSON.stringify(errRes, null, 2));
+          return 1;
+        }
+      } else {
+        cleaned.push(tok);
+      }
     }
     const parsed = parseInvocation(cleaned);
     if (!parsed.ok) {
@@ -4216,8 +4337,15 @@ function main(argv) {
       else if (tok === '--reason' && i + 1 < argv.length) opts.reason = argv[++i];
       else if (tok === '--profile' && i + 1 < argv.length) opts.profile = argv[++i];
       else if (tok === '--risk' && i + 1 < argv.length) opts.risk = argv[++i];
+      else if (tok === '--new-risk' && i + 1 < argv.length) opts.newRisk = argv[++i];
+      else if (tok === '--target-profile' && i + 1 < argv.length) opts.targetProfile = argv[++i];
       else if (tok === '--selected' && i + 1 < argv.length) opts.selectedAgents = parseListField(argv[++i]);
       else if (tok === '--completed' && i + 1 < argv.length) opts.completedAgents = parseListField(argv[++i]);
+      else {
+        const errRes = { ok: false, error: `Unknown or incomplete escalate option "${tok}".` };
+        console.log(JSON.stringify(errRes, null, 2));
+        return 1;
+      }
     }
     const res = planEscalation(opts);
     console.log(JSON.stringify(res, null, 2));
