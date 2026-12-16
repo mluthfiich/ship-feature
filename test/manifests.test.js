@@ -149,3 +149,38 @@ test('npm pack includes the installer, skill, and both agent folders', () => {
   const unexpected = files.filter((f) => !allowed.test(f));
   assert.deepStrictEqual(unexpected, [], 'the package ships only the installer, the skill, the agents, and the standard files');
 });
+
+test('documentation and evidence files do not label historical commits as current HEAD or stale 4-run counts', () => {
+  const docsToCheck = [
+    'README.md',
+    'docs/improvement-audit.md',
+    'docs/optimization-report.md',
+    'docs/runtime-reliability-report.md',
+    'docs/security-hardening-report.md',
+    'docs/reviewer-evaluation.md',
+    'benchmark/results/benchmark-report.md',
+    'benchmark/results/post-improvement-results.json',
+  ];
+  const staleHeadPattern = /(?:4405056|64df22d|39311f2|8c2dae2)[^\n]{0,60}\bHEAD\b|\bcurrent_repository_head"\s*:\s*"(?:4405056|64df22d|39311f2|8c2dae2)/i;
+  const staleFourRunPattern = /\b(four Antigravity runs|four recorded runs|24\/28|16\/24)\b/i;
+
+  for (const rel of docsToCheck) {
+    const text = fs.readFileSync(path.join(root, rel), 'utf8');
+    assert.ok(!staleHeadPattern.test(text), `${rel} must not label a historical commit as current HEAD`);
+    assert.ok(!staleFourRunPattern.test(text), `${rel} must not contain stale 4-run reviewer metrics`);
+  }
+
+  const readJsonFile = (rel) => JSON.parse(fs.readFileSync(path.join(root, rel), 'utf8'));
+  const evalStatus = readJsonFile('benchmark/reviewer-ground-truth/evaluation-status.json');
+  const postResults = readJsonFile('benchmark/results/post-improvement-results.json');
+  assert.strictEqual(evalStatus.runs.length, 12, 'evaluation-status.json should record 12 reviewer runs');
+  assert.strictEqual(
+    postResults.current_hardening_verification.native_reviewer_evaluation.runs,
+    evalStatus.runs.length,
+    'post-improvement-results.json reviewer run count must match evaluation-status.json'
+  );
+
+  const corpus = readJsonFile('test/fixtures/windows-arg-corpus.json');
+  assert.ok(Array.isArray(corpus.cases) && corpus.cases.length === 62, 'windows-arg-corpus.json must contain 62 cases');
+  assert.strictEqual(new Set(corpus.cases.map((c) => c.id)).size, 62, 'windows-arg-corpus.json case IDs must be unique');
+});

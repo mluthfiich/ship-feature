@@ -1,11 +1,11 @@
 # Ship-Feature Optimization Report
 
-**Current baseline:** `main` at `4405056384c8b57815ef7134a8c4e27878de47ad` (HEAD; Windows QA hardening SF-D22 + doc sync; prior: reviewer evaluation `39311f2`; hardening source `f5ae049046c7cd2e037832545ac0b8def2e9c31b`; CI #46 passed on `8c2dae2`, CI #47 `49668367716` passed on `39311f2`, CI #48 `49704907651` passed on `4405056`)
+**Committed CI baseline:** `main` at `2134af671798c3c9d8deab65ac64d486d218f619` (CI #50, 9/9 jobs; historical milestones: `4405056` Windows QA hardening SF-D22 CI #48, `39311f2` CI #47, `8c2dae2` CI #46, `f5ae049` CI #45)
 **Historical phase baseline:** `b141525970a90764548beefc05498b8a316011f6`
 **Date:** 2026-12-16
 **Scope:** deterministic orchestration/context overhead and diagnostics; no weakening of approval, review, QA, ownership, or security safeguards.
 
-This report explains what was optimized, how it was measured, what the measurements do and do not prove, and what remains blocked. Historical deterministic measurements were captured on committed `77d7989`; the hardening tree (`44bb97f`/`f5ae049`) retains those optimizations and adds QA hardening (including a 13-byte log-suffix cost). The documentation/evidence commit `8c2dae2` passed CI #46, the reviewer-evaluation commit `39311f2` passed CI #47, and the Windows QA hardening commit `4405056` (HEAD) passed CI #48 after 141/141 local Windows tests (no new measurement impact beyond tests). The full benchmark status is in [`benchmark/results/benchmark-report.md`](../benchmark/results/benchmark-report.md); raw values are in [`benchmark/results/post-improvement-results.json`](../benchmark/results/post-improvement-results.json).
+This report explains what was optimized, how it was measured, what the measurements do and do not prove, and what remains blocked. Historical deterministic measurements were captured on committed `77d7989`; the hardening tree (`44bb97f`/`f5ae049`) retains those optimizations and adds QA hardening (including a 13-byte log-suffix cost). Subsequent commits (`8c2dae2` CI #46, `39311f2` CI #47, `4405056` CI #48, and `2134af6` CI #50) each passed 9/9 CI jobs without regressing those deterministic measurements. The full benchmark status is in [`benchmark/results/benchmark-report.md`](../benchmark/results/benchmark-report.md); raw values are in [`benchmark/results/post-improvement-results.json`](../benchmark/results/post-improvement-results.json).
 
 ---
 
@@ -165,11 +165,12 @@ This is a disclosed cost: the extra text documents the single-call check, Lean a
 | Documentation/evidence `8c2dae2` | **PASS** — CI #46 (`49652614449`), 9/9 jobs; Windows 133/133 pass, 0 skipped |
 | `39311f2` (committed) tests | Local macOS Node 24.22.1: **135 tests: 134 pass, 0 fail, 1 skip**; duration 2331.435875 ms; log `/private/tmp/sf-final-npm-test.log` |
 | `39311f2` CI | **PASS** — CI #47 (`49668367716`), 9/9 jobs, created `2026-12-15T22:55:35Z` |
-| `4405056` tests (HEAD) | Local Windows Node 22.23.2 and Node 24.24.0: **141 tests: 141 pass, 0 fail, 0 skipped** (SF-D22 Windows QA hardening +6 tests); CI **PASS** — run #48 (`49704907651`), 9/9 jobs, created `2026-12-16T02:50:14Z` |
+| `4405056` tests (historical) | Local Windows Node 22.23.2 and Node 24.24.0: **141 tests: 141 pass, 0 fail, 0 skipped** (SF-D22 Windows QA hardening +6 tests); CI **PASS** — run #48 (`49704907651`), 9/9 jobs, created `2026-12-16T02:50:14Z` |
+| `2134af6` CI #50 & current working tree | CI #50 **PASS** (9/9 jobs; Windows Node 24: 141/141, 0 skipped, no DEP0190); current working tree **144/144 pass** locally on Windows Node 22.23.2 |
 | Agent generation sync | PASS (hardening source tree `f5ae049`) `/private/tmp/sf-postci-agent-check.log` |
 | Antigravity plugin validator | PASS (hardening source tree; 1.5.31; icon note) `/private/tmp/sf-postci-agy-validate.log` |
 | Claude Code plugin validator | PASS (hardening source tree; 2.1.331; icon warning) `/private/tmp/sf-postci-claude-validate.log` |
-| Reviewer ground-truth dataset check | PASS (`VERIFIED`; 2 cases, 12 findings, 5 non-findings; four raw Antigravity runs recomputed) `/private/tmp/sf-postci-reviewer-ground-truth-check.log` |
+| Reviewer ground-truth dataset check | PASS (`VERIFIED`; 2 cases, 12 findings, 5 non-findings; twelve raw Antigravity runs recomputed via `node benchmark/reviewer-ground-truth/check-dataset.js`) |
 
 ---
 

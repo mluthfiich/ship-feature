@@ -27,10 +27,12 @@ All fields are required: ID; severity; rank (1 is fix first); file and location;
 
 ## Severity
 
-- **Critical**: data loss or corruption, or an outage that normal use can reach.
-- **High**: wrong results, or a failure that normal growth will trigger.
-- **Medium**: slow or fragile code that works today.
-- **Low**: cleanup candidates.
+Calibrate every audit finding by **impact, likelihood/trigger preconditions, and affected scope**—never inflate routine robustness or style issues into Critical or High:
+
+- **Critical**: data loss, data corruption, or an outage reachable under normal production use with no unusual preconditions.
+- **High**: demonstrably wrong business/calculation results, broken core contract behavior, or a failure triggered reliably under normal growth/inputs.
+- **Medium**: real but bounded defect (wrong HTTP status on edge error, incomplete test coverage, fragile/slow path, or out-of-scope file edit) that does not corrupt data or cause an outage today.
+- **Low**: cleanup, readability, or minor defense-in-depth candidates.
 
 ## What happens to a finding
 

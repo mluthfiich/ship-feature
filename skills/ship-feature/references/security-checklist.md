@@ -52,9 +52,11 @@ Review rules:
 
 ## Severity guide for security findings
 
-- **Critical:** exploitable without authentication, exposes secrets or personal data, or allows arbitrary code or query execution.
-- **High:** exploitable with a normal account: broken authorization, injection that needs a login, missing validation on a trust boundary, sensitive data in logs.
-- **Medium:** hardening gap with no direct exploit path.
-- **Low:** note or recommendation.
+Calibrate every security finding by **impact, exploitability, affected scope, and preconditions**—never inflate severity to make a note look urgent:
 
-Critical and High security findings follow the normal remediation policy: fixed by the owning agent before QA, then re-reviewed.
+- **Critical:** exploitable without authentication (or trivial unauthenticated precondition), exposes secrets/credentials or sensitive personal data at scale, or allows arbitrary command/code/query execution.
+- **High:** exploitable with a normal authenticated account or concrete untrusted input path: broken object-level authorization (IDOR), authenticated injection, path traversal, stored XSS, missing validation on a trust boundary, or sensitive tokens/credentials written to logs.
+- **Medium:** real hardening or defense-in-depth gap (e.g., missing body-size limit, overly broad error detail, weak header/flag) with limited impact or requiring non-trivial preconditions and no direct exploit path.
+- **Low:** minor hygiene note, informational observation, or defense-in-depth improvement with negligible standalone risk.
+
+Do not label routine robustness or missing-test observations Critical or High unless a concrete exploit path or contract-breaking failure is demonstrated with file-and-line evidence. Critical and High security findings follow the normal remediation policy: fixed by the owning agent before QA, then re-reviewed.

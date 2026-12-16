@@ -1,7 +1,7 @@
 # Ship-Feature Reviewer Evaluation Report
 
 **Repository:** `mluthfiich/ship-feature`
-**Baseline:** `main` at `64df22da3f40c997e0db68855cca8a153476039c` (HEAD; CI #48 doc sync on top of Windows QA hardening `4405056`; prior: reviewer evaluation `39311f2`, hardening source `f5ae049046c7cd2e037832545ac0b8def2e9c31b`; CI #46 passed on `8c2dae2`, CI #47 `49668367716` passed on `39311f2`, CI #48 `49704907651` passed on `4405056`)
+**Committed CI baseline:** `main` at `2134af671798c3c9d8deab65ac64d486d218f619` (CI #50, 9/9 jobs; historical milestones: `64df22d` doc sync, `4405056` Windows QA hardening SF-D22 CI #48, `39311f2` initial 4-run reviewer evaluation CI #47, `8c2dae2` CI #46, `f5ae049` CI #45)
 **Date:** 2026-12-16
 **Overall status:** deterministic **ground-truth dataset and run-record integrity `VERIFIED`**; **native reviewer evaluation `PARTIALLY VERIFIED`** from twelve actual Antigravity CLI runs (both reviewer roles × both cases × three runs per cell). The measured values are precision 81.8% (72/88), recall 100% (72/72), false-positive rate 18.2% (16/88), exact severity 68.1% (49/72), within-one-level severity 98.6% (71/72), and zero missed expected findings. The evaluation is not marked `VERIFIED` because it covers one runtime/model, uses main-agent variants of the reviewer roles, runs 02/03 used a reconstructed prompt, and adjudication was performed by one adjudicator against author-assigned ground truth. Claude Code reviewer execution is `BLOCKED` by a real HTTP 429 weekly limit until `2026-12-17 07:00 Asia/Jakarta`.
 
@@ -43,8 +43,8 @@ Location: [`benchmark/reviewer-ground-truth/`](../benchmark/reviewer-ground-trut
 | `cases/case-01-security-boundaries/snapshot.md` | Inert Markdown fixture with seeded authorization, command-injection, path-traversal, XSS, logging, and body-limit defects, plus safe patterns (parameterized SQL, `randomUUID`, `textContent`). |
 | `cases/case-02-correctness-and-regressions/snapshot.md` | Inert Markdown fixture with seeded discount-compounding/validation, sparse-array, non-finite input, HTTP-status, test-encoding, and scope-violation defects, plus safe patterns. |
 | `expected-findings.json` | Dataset metadata, matching protocol, severity levels, case index, 12 expected findings (`RGT-01`–`RGT-12`), 5 known non-findings (`NF-01`–`NF-05`) with files, evidence markers, rationale, and remediation. |
-| `evaluation-status.json` | Current evaluation lifecycle: `status: PARTIALLY VERIFIED`, four recorded runs, measured metrics, limitations, and blockers. |
-| `runs/` | Raw Antigravity CLI JSON outputs for the four runs, copied from the isolated harness. |
+| `evaluation-status.json` | Current evaluation lifecycle: `status: PARTIALLY VERIFIED`, twelve recorded Antigravity runs (3 runs/cell), measured metrics, limitations, and blockers. |
+| `runs/` | Raw Antigravity CLI JSON outputs for the twelve runs (3 per reviewer-case cell), copied from the isolated harness. |
 | `check-dataset.js` | Deterministic integrity checker for schema/references/evidence markers, raw run records, adjudication IDs, severity counts, and metric arithmetic. It does not re-execute reviewers or independently validate adjudication judgments. |
 
 Fixtures are intentionally defective, inert Markdown snapshots for review only. They are not shipped code, are not executed by `npm test`, and must not be copied or deployed.

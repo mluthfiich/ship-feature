@@ -1,11 +1,11 @@
 # Ship-Feature Security Hardening Report
 
 **Repository:** `mluthfiich/ship-feature`
-**Baseline:** `main` at `4405056384c8b57815ef7134a8c4e27878de47ad` (HEAD; Windows QA hardening SF-D22 + doc sync; prior: reviewer evaluation `39311f2`; hardening source `f5ae049046c7cd2e037832545ac0b8def2e9c31b`; CI #46 passed on `8c2dae2`, CI #47 `49668367716` passed on `39311f2`, CI #48 `49704907651` passed on `4405056`)
+**Committed CI baseline:** `main` at `2134af671798c3c9d8deab65ac64d486d218f619` (CI #50, 9/9 jobs; historical milestones: `4405056` Windows QA hardening SF-D22 CI #48, `39311f2` CI #47, `8c2dae2` CI #46, `f5ae049` CI #45)
 **Historical phase baseline:** `b141525970a90764548beefc05498b8a316011f6`
 **Date:** 2026-12-16
 **Scope:** security-relevant controls in Ship-Feature's orchestration scripts, agent boundaries, and QA isolation, plus security-relevant fixes in the current hardening.
-**Overall status:** deterministic security controls and regressions **VERIFIED locally at hardening source `f5ae049` (133 tests), on the `39311f2` tree (135 tests locally on macOS), and on `4405056` (141 tests locally on Windows), and in CI runs #44/#45/#46/#47/#48 (9/9 jobs each; Windows #45/#46 ran 133/133 tests, 0 skipped)**; the Windows QA hardening (SF-D22: DEP0190 removal, hardened `cmd.exe` spawn, safe argument encoding) was committed as `4405056` and passed **CI #48 (9/9 jobs)** after running **141 tests locally on Windows (Node 22.23.2 and Node 24.24.0, 0 skipped)**; Windows process-tree path **`VERIFIED` on Windows CI #45/#46 and locally on Windows** (including a `.cmd` shim tree); native E2E on the hardening tree **`NOT RUN`** (Claude Code blocked by a real 429 weekly limit; Antigravity quota available). This is an internal engineering review, **not** an external security audit or penetration test.
+**Overall status:** deterministic security controls and regressions **VERIFIED in CI #50 (`2134af6`, 9/9 jobs; Windows Node 24: 141/141 tests, 0 skipped, no `DEP0190`) and locally on the current working tree on Windows Node 22.23.2 (144/144 tests, 0 skipped, including the 62-case Windows argument corpus in `test/fixtures/windows-arg-corpus.json` and spaced `.cmd` shim injection tests)**; earlier verified milestones include `f5ae049` (133 tests, CI #45), `39311f2` (135 tests, CI #47), and `4405056` (SF-D22, 141 tests, CI #48); Windows process-tree path **`VERIFIED` on Windows CI #45/#46/#50 and locally on Windows** (including a `.cmd` shim tree); native E2E on the hardening tree **`NOT RUN`** (Claude Code blocked by a real 429 weekly limit). This is an internal engineering review, **not** an external security audit or penetration test.
 
 ---
 

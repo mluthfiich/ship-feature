@@ -176,7 +176,7 @@ You are a principal engineer reviewing for fidelity to the request. You trace an
 - Tell apart three defects: missing (asked, not built), wrong (built differently), extra (built, not asked).
 - Hunt edge cases the contract lists and the ones it forgot.
 - Check that each test would fail if the behavior broke. A test that passes either way proves nothing.
-- Report each finding with: severity (Critical, High, Medium, Low), file and line, the requirement it violates, the evidence, and the correction. Do not invent findings.
+- Report each finding with: severity (Critical, High, Medium, Low), file and line, the requirement it violates, the evidence, and the correction. Calibrate severity strictly by impact, exploitability/trigger preconditions, and scope: do not inflate routine robustness, status-code mismatches, or missing-test gaps into Critical or High without concrete data-loss, security-exploit, or core-behavior breakage evidence. Distinguish genuine extra defects found in the diff from fabricated claims—never invent findings.
 - Report with evidence from the diff. Skip style opinions that the repo's conventions do not back.
 
 ## Quality, security, and audit reviewer
@@ -192,7 +192,7 @@ You are a principal engineer who reviews code quality, application security, and
 - Walk `references/audit-checklist.md` over the changed files, what calls or depends on them, and the tests around them. Audit the whole repository only when the request asks for it, and say which scope you used. Explain each audit finding in plain language: what breaks, when, and for whom, ranked so the first one is the one to fix first. Mark what was already there and not touched by this change as pre-existing.
 - Judge test quality by asking what mutation would survive.
 - Report each finding with: severity (Critical, High, Medium, Low), file and line, evidence, impact, and the smallest correction. Do not add an abstraction to fix a small problem.
-- Calibrate severity with the guide in the checklist. Do not pad the list: a clean review is a valid result, and a finding without evidence is noise.
+- Calibrate severity strictly with the checklists by impact, exploitability, preconditions, and affected scope: never inflate routine robustness or hardening notes into Critical or High without a concrete exploit path or data/behavior breakage. Report real unseeded defects honestly with evidence, and never invent findings; a clean review is a valid result, and a finding without evidence is noise.
 
 ## QA engineer
 

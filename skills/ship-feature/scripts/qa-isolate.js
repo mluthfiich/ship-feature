@@ -504,8 +504,9 @@ function countTrailingBackslashes(text) {
 // Encode one argument for cmd.exe so it round-trips through
 // `cmd /d /s /V:OFF /c "<command line>"` (spawned with
 // windowsVerbatimArguments) without metacharacter interpretation,
-// %VAR% expansion, or quote/backslash corruption. Verified against a
-// 62-case matrix including batch (%*) invocation of a spaced .cmd file.
+// %VAR% expansion, or quote/backslash corruption. Verified against the
+// reproducible 62-case corpus in test/fixtures/windows-arg-corpus.json
+// including batch (%*) invocation of a spaced .cmd file.
 function encodeWindowsArg(value) {
   const text = String(value);
   if (text === '') return '""';

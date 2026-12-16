@@ -698,3 +698,58 @@ test('timeout terminates a .cmd shim process tree, including a background grandc
     } catch { /* already terminated */ }
   }
 });
+
+test('reproducible 62-case Windows argument corpus has unique IDs and round-trips through hardened cmd.exe without sentinel injection', () => {
+  const corpusPath = path.join(__dirname, 'fixtures', 'windows-arg-corpus.json');
+  const corpus = JSON.parse(fs.readFileSync(corpusPath, 'utf8'));
+  assert.strictEqual(corpus.cases.length, 62, 'corpus must contain all 62 deterministic cases');
+  const ids = new Set(corpus.cases.map((c) => c.id));
+  assert.strictEqual(ids.size, 62, 'all 62 corpus case IDs must be unique');
+  for (const c of corpus.cases) {
+    assert.strictEqual(typeof c.value, 'string', `${c.id} value is string`);
+    assert.strictEqual(typeof qa.encodeWindowsArg(c.value), 'string', `${c.id} encodes cleanly`);
+  }
+  if (process.platform !== 'win32') return;
+
+  const { base } = makeWorkspace();
+  const sentinelDir = path.join(base, 'sentinel-check');
+  fs.mkdirSync(sentinelDir, { recursive: true });
+  const sentinelFile = path.join(sentinelDir, 'sentinel.txt');
+  const probe = 'process.stdout.write(JSON.stringify(process.argv.slice(1)))';
+
+  for (const c of corpus.cases) {
+    const commandLine = [process.execPath, '-e', probe, c.value].map(qa.encodeWindowsArg).join(' ');
+    const res = spawnSync(qa.resolveWindowsComspec(), ['/d', '/s', '/V:OFF', '/c', `"${commandLine}"`], {
+      cwd: sentinelDir,
+      encoding: 'utf8',
+      windowsVerbatimArguments: true,
+      shell: false,
+    });
+    assert.strictEqual(res.status, 0, `${c.id} (${c.category}) exit: ${res.stderr}`);
+    assert.deepStrictEqual(JSON.parse(res.stdout), [c.value], `${c.id} (${c.category}) exact argv round-trip`);
+    assert.strictEqual(fs.existsSync(sentinelFile), false, `${c.id} must not execute injected command or create sentinel`);
+  }
+});
+
+test('runIsolated executes direct .exe without cmd.exe and resists sentinel injection through a spaced .cmd shim', { skip: process.platform !== 'win32' }, async () => {
+  const { base, ws, logDir } = makeWorkspace();
+  const shimDir = path.join(base, 'spaced tools');
+  fs.mkdirSync(shimDir, { recursive: true });
+  fs.writeFileSync(path.join(shimDir, 'dump.js'), 'process.stdout.write(JSON.stringify(process.argv.slice(2)));');
+  fs.writeFileSync(path.join(shimDir, 'echo shim.cmd'), '@echo off\r\nnode "%~dp0dump.js" %*\r\n');
+
+  // Direct .exe execution passes arguments verbatim without cmd.exe
+  const exeArgs = ['a&b', '%PATH%', '!ComSpec!', 'x"y', 'trail\\', 'cmd & type nul > sentinel.txt'];
+  const exeRes = await qa.runIsolated(ws, process.execPath, ['-e', 'process.stdout.write(JSON.stringify(process.argv.slice(1)))', ...exeArgs], { logDir });
+  assert.strictEqual(exeRes.status, 'PASS');
+  assert.deepStrictEqual(JSON.parse(exeRes.stdout), exeArgs);
+  assert.strictEqual(fs.existsSync(path.join(ws, 'sentinel.txt')), false);
+
+  // Spaced .cmd shim execution routes through hardened cmd.exe and preserves injection payloads as literal data
+  const corpus = JSON.parse(fs.readFileSync(path.join(__dirname, 'fixtures', 'windows-arg-corpus.json'), 'utf8'));
+  const injectionValues = corpus.cases.filter((c) => ['injection', 'percent', 'metachars', 'unicode'].includes(c.category)).map((c) => c.value);
+  const shimRes = await qa.runIsolated(ws, path.join(shimDir, 'echo shim.cmd'), injectionValues, { logDir });
+  assert.strictEqual(shimRes.status, 'PASS', `shim stderr: ${shimRes.stderr}`);
+  assert.deepStrictEqual(JSON.parse(shimRes.stdout), injectionValues, 'all injection/percent/metachar/unicode args survive spaced .cmd shim unchanged');
+  assert.strictEqual(fs.existsSync(path.join(ws, 'sentinel.txt')), false, 'no sentinel created in workspace');
+});
