@@ -206,7 +206,8 @@ Last checked on 2026-12-16. Historical milestones are preserved below with their
 - Version 1.4.0 was never published. The nine-agent release is 1.5.0; 1.5.1 is the current hardening patch, so a project on 1.3.0 or 1.5.0 upgrades with `--force`.
 - The severity scale is Critical, High, Medium, Low. The 1.3.0 terms Major, Minor, and Informational are gone from the skill and the checklists.
 
-## Audit and benchmark reports
+```
+
 
 - [`docs/improvement-audit.md`](docs/improvement-audit.md) — confirmed defects SF-D01–SF-D22, fixes, regression tests, and validation evidence.
 - [`docs/optimization-report.md`](docs/optimization-report.md) — deterministic orchestration/context overhead measurements and their limits.

@@ -17,7 +17,5 @@
       "homepage": "https://github.com/mluthfiich/ship-feature",
       "license": "MIT",
       "category": "development",
-      "source": "./"
-    }
-  ]
-}
+      "source": "./",
+      "logo": "data:image/svg+xml;base64,PHN2ZyB3aWR0aD0iNDgiIGhlaWdodD0iNDgiIHZpZXdCb3g9IjAgMCA0OCA0OCI+PHJlY3QgaWQ9IlNhZmVfZm9vIiB3aWR0aD0iNDgiIGhlaWdodD0iNDgiIHtwNC0yLTEgXSAuaXNvbjQ4IHN0cm9rZS0zMiA9IDI0IHN0cm9rZS0zMiA9IDQiPjx0ZXh0IHg9Ii0uMiIgeT0iLTEuIgP3aW5uZXJlciA8dGV4dCB4PSItLjYiIHk9Ii0uNGUiIGZpbGw9IiNmZmYwIiBmaWxsPSIjNjE0NkNFIi8+dHJhbnNmb3JtIHN0cm9rZT0icm91bmRiYXNgIiBnPSJtMCAwLTEuNSAzIGwxIC0xLTEuNSIvPjwvdGV4dD48L3N2Zz4="
