@@ -374,3 +374,74 @@ test('context-pack: canonical agent role aliases, deduplication, default role bu
     fs.rmSync(dir, { recursive: true, force: true });
   }
 });
+
+test('context-pack: adaptive task/AC/dependency packing and SHA-256 verified specialist artifact reuse', () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'sf-adaptive-'));
+  try {
+    const docsDir = path.join(dir, 'docs');
+    fs.mkdirSync(docsDir, { recursive: true });
+    const uiSpec = '# UI/UX Spec\nKeep search input accessible.\n';
+    fs.writeFileSync(path.join(docsDir, 'ui-ux-spec.md'), uiSpec, 'utf8');
+    const uiHash = require('node:crypto').createHash('sha256').update(uiSpec.trim(), 'utf8').digest('hex').slice(0, 12);
+
+    const contractText = [
+      '## 1. Summary\nAdd notes search.',
+      '## 2. Scope\nSearch API and UI.',
+      '## 3. Architecture\nNode HTTP + static JS.',
+      '## 4. Assumptions\nZero deps.',
+      '## 5. Edge cases\nEmpty query.',
+      '## 6. DB\nNone.',
+      '## 7. API contract\nAPI status: AGREED\nInterface: HTTP\nMethod: GET\nRoute: /api/notes\nResponse DTO: { notes: [] }\nValidation: max 200\nErrors: 400 BAD_REQUEST\nAuthentication: none\nUnresolved decisions: none',
+      '## 8. Backend\nAllowed write paths: src/server.js, test/server.test.js',
+      '## 9. Frontend\nAllowed write paths: public/index.html, public/app.js',
+      '## 10. UI/UX and SEO\nUI/UX: docs/ui-ux-spec.md\nSEO: NOT_APPLICABLE',
+      '## 11. Shared\nNone.',
+      '## 12. Task graph\nTask graph:\n- T1 | backend-engineer | deps: none | paths: src/server.js, test/server.test.js | ac: AC-1 | check: npm test\n- T2 | frontend-engineer | deps: T1 | paths: public/index.html, public/app.js | ac: AC-2 | check: npm test\n- T3 | backend-engineer | deps: none | paths: src/metrics.js | ac: AC-3 | check: npm test',
+      '## 13. Acceptance criteria\n- AC-1: Backend filters notes.\n- AC-2: Frontend renders live search.\n- AC-3: Unrelated metrics endpoint.',
+      '## 14. Tests\nnpm test',
+      `## 15. Workflow State\n### Workflow State\nPhase: PHASE_2\nMode: standard\nArtifacts:\n- ui-ux-spec | COMPLETED | sha256:${uiHash}\n`,
+    ].join('\n\n') + '\n';
+
+    const adapted = cp.buildContextPack({
+      role: 'frontend-engineer',
+      contractText,
+      tasks: ['T2'],
+      workspaceDir: dir,
+      compact: true,
+    });
+    assert.strictEqual(adapted.ok, true);
+    assert.deepStrictEqual(adapted.adaptive.tasks, ['T2']);
+    assert.deepStrictEqual(adapted.adaptive.dependencyTasks, ['T1']);
+    assert.deepStrictEqual(adapted.adaptive.acIds, ['AC-2']);
+    assert.strictEqual(adapted.adaptive.omittedAcCount, 2);
+    assert.match(adapted.markdown, /- public\/index\.html/, 'paths auto-derived from selected task');
+    assert.match(adapted.markdown, /AC-2: Frontend renders live search/);
+    assert.doesNotMatch(adapted.markdown, /AC-3: Unrelated metrics endpoint/);
+    assert.doesNotMatch(adapted.markdown, /T3 \| backend-engineer/);
+    assert.match(adapted.markdown, /## Reused artifacts \(valid — do not re-run discovery\)/);
+    assert.match(adapted.markdown, new RegExp(`docs/ui-ux-spec\\.md \\(valid, sha256:${uiHash}`));
+    assert.strictEqual(adapted.adaptive.reusedArtifacts.length, 1);
+    assert.strictEqual(adapted.adaptive.staleArtifacts.length, 0);
+
+    // Mutate artifact on disk -> must detect STALE and NOT reuse it
+    fs.writeFileSync(path.join(docsDir, 'ui-ux-spec.md'), uiSpec + 'Tampered.\n', 'utf8');
+    const stale = cp.buildContextPack({
+      role: 'frontend-engineer',
+      contractText,
+      tasks: ['T2'],
+      workspaceDir: dir,
+      compact: true,
+    });
+    assert.strictEqual(stale.ok, true);
+    assert.strictEqual(stale.adaptive.reusedArtifacts.length, 0);
+    assert.strictEqual(stale.adaptive.staleArtifacts.length, 1);
+    assert.doesNotMatch(stale.markdown, /## Reused artifacts/);
+
+    // Unknown task ID fails closed
+    const badTask = cp.buildContextPack({ role: 'backend', contractText, tasks: ['T99'] });
+    assert.strictEqual(badTask.ok, false);
+    assert.match(badTask.error, /T99/);
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});

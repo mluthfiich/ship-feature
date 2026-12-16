@@ -3257,3 +3257,60 @@ test('workflow-check handles native LLM bold-colon fields, backtick path lists, 
   const rev2 = wf.computeContractRevision(contractBase.replace('rev-000000000000', rev1));
   assert.strictEqual(rev2, rev1, '## 15. Workflow State updates must not change contract revision');
 });
+
+test('per-agent token telemetry parses contract blocks, extracts JSONL transcripts, and preserves NOT AVAILABLE without fabrication', () => {
+  const wsBlock = [
+    '### Workflow State',
+    'Phase: DONE',
+    'Token telemetry:',
+    '- pm-architect | input: 12000 | output: 1500 | cached: 4000 | total: 13500 | model: gemini-4-neon-medium',
+    '- backend-engineer | input: 8000 | output: 2000 | cached: 3000 | model: gemini-4-neon-medium',
+    '- researcher | NOT AVAILABLE',
+  ].join('\n');
+  const parsed = wf.parseTokenTelemetry(wsBlock);
+  assert.strictEqual(parsed.present, true);
+  assert.strictEqual(parsed.available, true);
+  assert.deepStrictEqual(parsed.problems, []);
+  assert.strictEqual(parsed.agents.length, 3);
+  assert.strictEqual(parsed.agents[1].totalTokens, 10000, 'computes input+output when total omitted');
+  assert.strictEqual(parsed.agents[2].available, false);
+  assert.strictEqual(parsed.agents[2].totalTokens, null);
+  assert.deepStrictEqual(parsed.unavailableAgents, ['researcher']);
+  assert.deepStrictEqual(parsed.totals, {
+    inputTokens: 20000,
+    outputTokens: 3500,
+    cachedTokens: 7000,
+    totalTokens: 23500,
+  });
+
+  const jsonl = [
+    JSON.stringify({ model: 'gemini-4-neon-medium', input_tokens: 10000, cache_read_tokens: 2000, output_tokens: 500 }),
+    JSON.stringify({ model: 'gemini-4-neon-medium', input_tokens: 4000, cache_read_tokens: 8000, output_tokens: 300 }),
+    'not-json-line',
+  ].join('\n');
+  const extracted = wf.extractTranscriptTelemetry(jsonl);
+  assert.strictEqual(extracted.available, true);
+  assert.strictEqual(extracted.model, 'gemini-4-neon-medium');
+  assert.strictEqual(extracted.turns, 2);
+  assert.strictEqual(extracted.inputTokens, 14000);
+  assert.strictEqual(extracted.outputTokens, 800);
+  assert.strictEqual(extracted.cachedTokens, 10000);
+  assert.strictEqual(extracted.totalTokens, 14800);
+
+  const empty = wf.extractTranscriptTelemetry(JSON.stringify({ step_index: 1, type: 'GENERIC' }));
+  assert.strictEqual(empty.available, false);
+  assert.strictEqual(empty.totalTokens, null);
+
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'sf-tele-'));
+  try {
+    const tPath = path.join(dir, 'transcript.jsonl');
+    fs.writeFileSync(tPath, jsonl, 'utf8');
+    const cli = spawnSync(process.execPath, [WF_SCRIPT, 'telemetry', tPath, '--compact'], { encoding: 'utf8' });
+    assert.strictEqual(cli.status, 0, cli.stderr);
+    const out = JSON.parse(cli.stdout);
+    assert.strictEqual(out.kind, 'transcript');
+    assert.strictEqual(out.totalTokens, 14800);
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});

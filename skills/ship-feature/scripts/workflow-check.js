@@ -1806,6 +1806,7 @@ function parseWorkflowState(contractMarkdown) {
   );
 
   const dependencies = parseContractDependencies(src);
+  const tokenTelemetry = parseTokenTelemetry(block);
 
   return {
     phase,
@@ -1817,6 +1818,7 @@ function parseWorkflowState(contractMarkdown) {
     discovery,
     reuse,
     tokenUsage,
+    tokenTelemetry,
     recordedRevision,
     computedRevision,
     contractDrifted,
@@ -1833,6 +1835,166 @@ function parseWorkflowState(contractMarkdown) {
     routing,
     dependencies,
     findings,
+  };
+}
+
+// Parse per-agent Token telemetry rows from Workflow State without fabricating missing data.
+// Format:
+//   Token telemetry:
+//   - pm-architect | input: 12000 | output: 1500 | cached: 4000 | total: 13500 | model: gemini-4-neon-medium
+//   - researcher | NOT AVAILABLE
+function parseTokenTelemetry(wsText) {
+  const src = lf(wsText || '');
+  const lines = src.split('\n');
+  let inBlock = false;
+  const agents = [];
+  const unavailableAgents = [];
+  const problems = [];
+  let sumInput = 0;
+  let sumOutput = 0;
+  let sumCached = 0;
+  let sumTotal = 0;
+  let hasInput = false;
+  let hasOutput = false;
+  let hasCached = false;
+  let hasTotal = false;
+
+  const parseOptInt = (raw) => {
+    if (raw === undefined || raw === null) return null;
+    const cleaned = String(raw).trim();
+    if (!cleaned || /^(?:not[_\s-]?available|n\/a|none|null|-)$/i.test(cleaned)) return null;
+    const n = Number(cleaned.replace(/,/g, ''));
+    return Number.isInteger(n) && n >= 0 ? n : NaN;
+  };
+
+  for (const rawLine of lines) {
+    const trimmed = rawLine.trim();
+    if (!inBlock) {
+      if (/^Token\s+telemetry:\s*$/i.test(trimmed)) {
+        inBlock = true;
+      }
+      continue;
+    }
+    if (!trimmed) continue;
+    if (/^[A-Za-z][A-Za-z0-9 _-]*:\s*/.test(trimmed) && !/^[-*]/.test(trimmed)) {
+      inBlock = false;
+      continue;
+    }
+    if (!/^[-*]/.test(trimmed)) continue;
+    const content = trimmed.replace(/^[-*]\s+/, '').trim();
+    const parts = content.split('|').map((s) => s.trim()).filter(Boolean);
+    if (parts.length < 2) {
+      problems.push(`malformed token telemetry row "${content}"`);
+      continue;
+    }
+    const agent = parts[0].replace(/^`|`$/g, '').replace(/^ship-feature:/i, '').trim();
+    if (parts.length === 2 && /^(?:not[_\s-]?available|n\/a|unavailable)$/i.test(parts[1])) {
+      unavailableAgents.push(agent);
+      agents.push({
+        agent,
+        available: false,
+        inputTokens: null,
+        outputTokens: null,
+        cachedTokens: null,
+        totalTokens: null,
+        model: null,
+      });
+      continue;
+    }
+    const kv = {};
+    for (const seg of parts.slice(1)) {
+      const m = /^([a-zA-Z _-]+)\s*:\s*(.+)$/.exec(seg);
+      if (m) kv[m[1].trim().toLowerCase()] = m[2].trim();
+    }
+    const inputTokens = parseOptInt(kv.input ?? kv['input tokens'] ?? kv.input_tokens);
+    const outputTokens = parseOptInt(kv.output ?? kv['output tokens'] ?? kv.output_tokens);
+    const cachedTokens = parseOptInt(kv.cached ?? kv['cached tokens'] ?? kv.cache_read_tokens ?? kv.cached_tokens);
+    let totalTokens = parseOptInt(kv.total ?? kv['total tokens'] ?? kv.total_tokens);
+    const model = kv.model || null;
+    if ([inputTokens, outputTokens, cachedTokens, totalTokens].some((v) => Number.isNaN(v))) {
+      problems.push(`invalid non-integer token count for agent "${agent}"`);
+      continue;
+    }
+    if (totalTokens === null && inputTokens !== null && outputTokens !== null) {
+      totalTokens = inputTokens + outputTokens;
+    }
+    const rowAvailable = inputTokens !== null || outputTokens !== null || cachedTokens !== null || totalTokens !== null;
+    if (!rowAvailable) unavailableAgents.push(agent);
+    if (inputTokens !== null) { sumInput += inputTokens; hasInput = true; }
+    if (outputTokens !== null) { sumOutput += outputTokens; hasOutput = true; }
+    if (cachedTokens !== null) { sumCached += cachedTokens; hasCached = true; }
+    if (totalTokens !== null) { sumTotal += totalTokens; hasTotal = true; }
+    agents.push({
+      agent,
+      available: rowAvailable,
+      inputTokens,
+      outputTokens,
+      cachedTokens,
+      totalTokens,
+      model,
+    });
+  }
+
+  return {
+    present: agents.length > 0,
+    available: hasInput || hasOutput || hasCached || hasTotal,
+    agents,
+    unavailableAgents,
+    totals: {
+      inputTokens: hasInput ? sumInput : null,
+      outputTokens: hasOutput ? sumOutput : null,
+      cachedTokens: hasCached ? sumCached : null,
+      totalTokens: hasTotal ? sumTotal : null,
+    },
+    problems,
+  };
+}
+
+// Extract real per-step token telemetry from an Antigravity or Claude Code JSONL transcript.
+// Returns available: false with null totals when the transcript does not expose token data.
+function extractTranscriptTelemetry(jsonlText) {
+  const lines = lf(jsonlText || '').split('\n').map((l) => l.trim()).filter(Boolean);
+  let inputTokens = 0;
+  let outputTokens = 0;
+  let cachedTokens = 0;
+  let turns = 0;
+  let model = null;
+  let hasInput = false;
+  let hasOutput = false;
+  let hasCached = false;
+
+  for (const line of lines) {
+    let rec;
+    try {
+      rec = JSON.parse(line);
+    } catch {
+      continue;
+    }
+    if (!rec || typeof rec !== 'object') continue;
+    const u = rec.usage && typeof rec.usage === 'object' ? rec.usage : rec;
+    const inp = Number.isInteger(u.input_tokens) ? u.input_tokens : null;
+    const out = Number.isInteger(u.output_tokens) ? u.output_tokens : null;
+    const cac = Number.isInteger(u.cache_read_tokens)
+      ? u.cache_read_tokens
+      : (Number.isInteger(u.cache_read_input_tokens) ? u.cache_read_input_tokens : null);
+    if (inp === null && out === null && cac === null) continue;
+    turns += 1;
+    if (!model && (rec.model || u.model)) model = String(rec.model || u.model);
+    if (inp !== null) { inputTokens += inp; hasInput = true; }
+    if (out !== null) { outputTokens += out; hasOutput = true; }
+    if (cac !== null) { cachedTokens += cac; hasCached = true; }
+  }
+
+  const available = hasInput || hasOutput || hasCached;
+  const totalTokens = (hasInput && hasOutput) ? (inputTokens + outputTokens) : null;
+  return {
+    available,
+    model,
+    turns,
+    inputTokens: hasInput ? inputTokens : null,
+    outputTokens: hasOutput ? outputTokens : null,
+    cachedTokens: hasCached ? cachedTokens : null,
+    totalTokens,
   };
 }
 
@@ -3774,6 +3936,29 @@ function main(argv) {
     }
     return 0;
   }
+  if (cmd === 'telemetry') {
+    const teleUsage = 'Usage: node workflow-check.js telemetry <task-contract.md|transcript.jsonl> [--compact]';
+    const unknownFlag = argv.slice(1).find((a) => a.startsWith('-') && a !== '--compact');
+    if (unknownFlag) {
+      console.error(`Unknown option for telemetry: ${unknownFlag}\n${teleUsage}`);
+      return 1;
+    }
+    const compact = argv.includes('--compact');
+    const posArgs = argv.slice(1).filter((a) => a !== '--compact');
+    if (posArgs.length !== 1) {
+      console.error(teleUsage);
+      return 1;
+    }
+    const file = posArgs[0];
+    const content = readCliTextFile(file, teleUsage);
+    if (content === null) return 1;
+    const isJsonl = /\.jsonl$/i.test(file) || content.trimStart().startsWith('{');
+    const result = isJsonl
+      ? { kind: 'transcript', ...extractTranscriptTelemetry(content) }
+      : { kind: 'contract', ...parseTokenTelemetry(parseWorkflowState(content).tokenTelemetry ? content.slice(Math.max(0, content.search(/^(?:###\s+Workflow State|##\s+15\.\s+Workflow State)\b/im))) : '') };
+    console.log(compact ? JSON.stringify(result) : JSON.stringify(result, null, 2));
+    return (result.problems && result.problems.length > 0) ? 1 : 0;
+  }
   console.error(`Unknown command: ${cmd}`);
   return 1;
 }
@@ -3807,6 +3992,8 @@ module.exports = {
   computeSchedule,
   computeTiming,
   computeResumeAction,
+  parseTokenTelemetry,
+  extractTranscriptTelemetry,
 };
 
 if (require.main === module) {

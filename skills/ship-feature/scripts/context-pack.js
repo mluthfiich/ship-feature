@@ -56,6 +56,8 @@ const USAGE = [
   '  --paths <a,b>         Allowed paths for this task (repeatable)',
   '  --refs <a,b>          Reference documents to name, not copy (repeatable)',
   '  --ac <AC-1,AC-2>      Focus acceptance criteria; must exist in the contract',
+  '  --task <T1,T2>        Adaptive task filter: include only these tasks, their transitive deps, paths, and ACs',
+  '  --workspace <dir>     Optional workspace root to verify valid specialist artifact hashes for context reuse',
   '  --mode <lean|standard|full> Auto-enable --compact in lean mode (defaults to contract Mode:)',
   '  --compact             Elide NOT_APPLICABLE/None sections, normalize blank lines, and filter Task graph to role tasks',
   '  --max-bytes <N>       Soft byte budget; defaults to role budget and reports budgetExceeded/budgetStatus in --json output',
@@ -157,9 +159,12 @@ function isPurelyNotApplicable(body) {
 
 const VALID_MODES = new Set(['lean', 'standard', 'full']);
 
-function filterTaskGraphForRole(sectionBody, role) {
+function filterTaskGraphForRole(sectionBody, role, requestedTasks = []) {
   const owner = role === 'backend' ? 'backend-engineer' : (role === 'frontend' ? 'frontend-engineer' : null);
-  if (!owner) return { ok: true, text: sectionBody, unknownDependencies: [] };
+  const reqIds = [...new Set(listOption(requestedTasks).map((id) => id.toUpperCase()))];
+  if (!owner && reqIds.length === 0) {
+    return { ok: true, text: sectionBody, selectedTasks: [], dependencyTasks: [], taskPaths: [], taskAcs: [], unknownDependencies: [] };
+  }
   const lines = lf(sectionBody || '').split('\n');
   const taskRows = [];
   for (const line of lines) {
@@ -176,19 +181,47 @@ function filterTaskGraphForRole(sectionBody, role) {
           .split(/[;,]/)
           .map((s) => s.replace(/^`|`$/g, '').trim().toUpperCase())
           .filter((s) => s && s !== 'NONE' && s !== 'N/A' && s !== '-');
-        taskRows.push({ line, id, owner: rowOwner, deps });
+        const pathSeg = parts.slice(2).find((p) => /^paths?\s*:/i.test(p)) || '';
+        const paths = pathSeg
+          .replace(/^paths?\s*:/i, '')
+          .split(/[;,]/)
+          .map((s) => s.replace(/^`|`$/g, '').trim())
+          .filter((s) => s && !/^(?:none|n\/a|-)$/i.test(s));
+        const acSeg = parts.slice(2).find((p) => /^acs?\s*:/i.test(p)) || '';
+        const acs = [...acSeg.matchAll(/\bAC-(?:(?:UX|SEO)-)?\d+\b/gi)].map((m) => m[0].toUpperCase());
+        taskRows.push({ line, id, owner: rowOwner, deps, paths, acs });
       }
     }
   }
-  if (taskRows.length === 0) return { ok: true, text: sectionBody, unknownDependencies: [] };
+  if (taskRows.length === 0) {
+    if (reqIds.length > 0) {
+      return { ok: false, error: `Requested task(s) not found in section 12 Task graph: ${reqIds.join(', ')}` };
+    }
+    return { ok: true, text: sectionBody, selectedTasks: [], dependencyTasks: [], taskPaths: [], taskAcs: [], unknownDependencies: [] };
+  }
 
   const byId = new Map(taskRows.map((row) => [row.id, row]));
   const keepIds = new Set();
+  const seedIds = new Set();
   const queue = [];
-  for (const row of taskRows) {
-    if (row.owner === owner) {
-      keepIds.add(row.id);
-      queue.push(row.id);
+
+  if (reqIds.length > 0) {
+    const missingReq = reqIds.filter((id) => !byId.has(id));
+    if (missingReq.length > 0) {
+      return { ok: false, error: `Requested task(s) not found in section 12 Task graph: ${missingReq.join(', ')}` };
+    }
+    for (const id of reqIds) {
+      seedIds.add(id);
+      keepIds.add(id);
+      queue.push(id);
+    }
+  } else {
+    for (const row of taskRows) {
+      if (row.owner === owner) {
+        seedIds.add(row.id);
+        keepIds.add(row.id);
+        queue.push(row.id);
+      }
     }
   }
 
@@ -226,7 +259,14 @@ function filterTaskGraphForRole(sectionBody, role) {
     };
   }
 
-  if (keepIds.size === taskRows.length) return { ok: true, text: sectionBody, unknownDependencies: [] };
+  const selectedTasks = [...seedIds];
+  const dependencyTasks = [...keepIds].filter((id) => !seedIds.has(id));
+  const taskPaths = listOption(selectedTasks.flatMap((id) => (byId.get(id)?.paths || [])));
+  const taskAcs = [...new Set(selectedTasks.flatMap((id) => (byId.get(id)?.acs || [])))];
+
+  if (keepIds.size === taskRows.length) {
+    return { ok: true, text: sectionBody, selectedTasks, dependencyTasks, taskPaths, taskAcs, unknownDependencies: [] };
+  }
   const keptLines = [];
   let omitted = 0;
   for (const line of lines) {
@@ -236,7 +276,70 @@ function filterTaskGraphForRole(sectionBody, role) {
     else omitted += 1;
   }
   if (omitted > 0) keptLines.push(`- (${omitted} unrelated task(s) omitted; see contract section 12)`);
-  return { ok: true, text: keptLines.join('\n').trim(), unknownDependencies: [] };
+  return { ok: true, text: keptLines.join('\n').trim(), selectedTasks, dependencyTasks, taskPaths, taskAcs, unknownDependencies: [] };
+}
+
+function filterAcceptanceCriteria(section13Body, targetAcIds, contractPath) {
+  const wanted = new Set(targetAcIds.map((id) => id.toUpperCase()));
+  if (wanted.size === 0) return { text: section13Body, omittedCount: 0 };
+  const lines = lf(section13Body || '').split('\n');
+  const kept = [];
+  let omittedCount = 0;
+  for (const line of lines) {
+    const ids = [...line.matchAll(/\bAC-(?:(?:UX|SEO)-)?\d+\b/gi)].map((m) => m[0].toUpperCase());
+    if (ids.length === 0) {
+      if (line.trim()) kept.push(line);
+      continue;
+    }
+    if (ids.some((id) => wanted.has(id))) kept.push(line);
+    else omittedCount += 1;
+  }
+  if (omittedCount > 0) {
+    kept.push(`- (${omittedCount} out-of-scope AC(s) omitted; full list in ${contractPath} §13)`);
+  }
+  return { text: kept.join('\n').trim(), omittedCount };
+}
+
+function extractReusableArtifacts(contractText, workspaceDir = '') {
+  const src = lf(contractText || '');
+  const wsCut = src.search(/^(?:###\s+Workflow State|##\s+15\.\s+Workflow State)\b/im);
+  if (wsCut === -1) return { reused: [], stale: [] };
+  const wsLines = src.slice(wsCut).split('\n');
+  let inArtifacts = false;
+  const reused = [];
+  const stale = [];
+  for (const raw of wsLines) {
+    const line = raw.trim();
+    if (!inArtifacts) {
+      if (/^Artifacts:\s*$/i.test(line)) inArtifacts = true;
+      continue;
+    }
+    if (!line) continue;
+    if (/^[A-Za-z][A-Za-z0-9 _-]*:\s*/.test(line) && !/^[-*]/.test(line)) break;
+    if (!/^[-*]/.test(line)) continue;
+    const parts = line.replace(/^[-*]\s+/, '').split('|').map((s) => s.trim());
+    if (parts.length < 3) continue;
+    const kind = parts[0].replace(/^`|`$/g, '').trim();
+    const status = parts[1].toUpperCase();
+    const hashMatch = /^sha256:([a-f0-9]{12})$/i.exec(parts[2]);
+    if (status !== 'COMPLETED' || !hashMatch) continue;
+    const recordedHash = hashMatch[1].toLowerCase();
+    const relPath = `docs/${kind}.md`;
+    if (workspaceDir) {
+      const fullPath = path.join(path.resolve(workspaceDir), relPath);
+      if (!fs.existsSync(fullPath)) {
+        stale.push({ kind, path: relPath, reason: 'missing on disk' });
+        continue;
+      }
+      const actualHash = crypto.createHash('sha256').update(lf(fs.readFileSync(fullPath, 'utf8')).trim(), 'utf8').digest('hex').slice(0, 12);
+      if (actualHash !== recordedHash) {
+        stale.push({ kind, path: relPath, recordedHash, actualHash, reason: 'sha256 mismatch' });
+        continue;
+      }
+    }
+    reused.push({ kind, path: relPath, sha256: recordedHash });
+  }
+  return { reused, stale };
 }
 
 function extractAgentProfile({ agent, rolesFile = path.join(__dirname, '..', 'references', 'agent-roles.md') }) {
@@ -325,6 +428,8 @@ function buildContextPack({
   paths = [],
   refs = [],
   focus = [],
+  tasks = [],
+  workspaceDir = '',
   mode = '',
   compact = undefined,
   maxBytes = 0,
@@ -337,7 +442,9 @@ function buildContextPack({
   role = resolvedRole;
   const dedupedPaths = listOption(paths);
   const dedupedRefs = listOption(refs);
+  const requestedTasks = [...new Set(listOption(tasks).map((id) => id.toUpperCase()))];
   const effectiveBudget = maxBytes > 0 ? maxBytes : (DEFAULT_ROLE_MAX_BYTES[role] || 24000);
+  const reuseInfo = extractReusableArtifacts(contractText, workspaceDir);
   let cacheFile = '';
   if (cacheDir) {
     const cacheKey = crypto.createHash('sha256').update(JSON.stringify({
@@ -348,6 +455,9 @@ function buildContextPack({
       paths: dedupedPaths,
       refs: dedupedRefs,
       focus: [...new Set(listOption(focus).map((id) => id.toUpperCase()))],
+      tasks: requestedTasks,
+      reused: reuseInfo.reused,
+      stale: reuseInfo.stale,
       mode: String(mode || '').trim().toLowerCase(),
       compact: compact === undefined ? 'auto' : Boolean(compact),
       effectiveBudget,
@@ -392,6 +502,20 @@ function buildContextPack({
     return { ok: false, error: `Focus acceptance criteria not found in contract sections 10 and 13: ${missingFocus.join(', ')}` };
   }
 
+  // Adaptive task/dependency/AC pre-filtering when --task is given (or role-filtered in compact mode).
+  let taskFilterResult = null;
+  if (requestedTasks.length > 0 && sections.has(12)) {
+    taskFilterResult = filterTaskGraphForRole(sections.get(12).body, role, requestedTasks);
+    if (!taskFilterResult.ok) return { ok: false, error: taskFilterResult.error };
+  }
+  const effectivePaths = dedupedPaths.length > 0
+    ? dedupedPaths
+    : (taskFilterResult && taskFilterResult.taskPaths.length > 0 ? taskFilterResult.taskPaths : []);
+  const adaptiveAcIds = [...new Set([
+    ...focusIds,
+    ...(taskFilterResult ? taskFilterResult.taskAcs : []),
+  ])];
+
   const output = [];
   output.push(`# Context pack: ${role}`);
   output.push('');
@@ -403,14 +527,21 @@ function buildContextPack({
   output.push(`Objective: ${objective || firstMeaningfulLine(sections.get(1).body)}`);
   output.push('');
   output.push('## Allowed paths');
-  output.push(dedupedPaths.length > 0
-    ? dedupedPaths.map((entry) => `- ${entry}`).join('\n')
+  output.push(effectivePaths.length > 0
+    ? effectivePaths.map((entry) => `- ${entry}`).join('\n')
     : '- (none declared; stop and report NEXT_ACTION instead of guessing)');
   output.push('');
   output.push('## Reference documents');
   output.push(dedupedRefs.length > 0
     ? dedupedRefs.map((entry) => `- ${entry}`).join('\n')
     : '- (none)');
+  if (reuseInfo.reused.length > 0) {
+    output.push('');
+    output.push('## Reused artifacts (valid — do not re-run discovery)');
+    for (const art of reuseInfo.reused) {
+      output.push(`- ${art.path} (valid, sha256:${art.sha256}; read only if a task AC requires verbatim details)`);
+    }
+  }
   output.push('');
   const rawContractMode = state.Mode ? state.Mode.split(/[\s|]+/)[0].trim().toLowerCase() : '';
   if (!mode && rawContractMode && !VALID_MODES.has(rawContractMode)) {
@@ -419,6 +550,7 @@ function buildContextPack({
   const effectiveMode = String(mode || rawContractMode || 'standard').trim().toLowerCase();
   const useCompact = compact === true ? true : (compact === false ? false : effectiveMode === 'lean');
   const elidedSections = [];
+  let omittedAcCount = 0;
   const rawOutput = [];
   output.push('## Contract context');
   for (const number of wanted) {
@@ -434,10 +566,15 @@ function buildContextPack({
       } else {
         output.push(compactWhitespace(fullBody));
       }
-    } else if (useCompact && number === 12 && (role === 'backend' || role === 'frontend')) {
-      const filtered = filterTaskGraphForRole(fullBody, role);
+    } else if (number === 12 && (requestedTasks.length > 0 || (useCompact && (role === 'backend' || role === 'frontend')))) {
+      const filtered = taskFilterResult || filterTaskGraphForRole(fullBody, role, requestedTasks);
       if (!filtered.ok) return { ok: false, error: filtered.error };
-      output.push(compactWhitespace(filtered.text));
+      taskFilterResult = filtered;
+      output.push(useCompact ? compactWhitespace(filtered.text) : filtered.text);
+    } else if (number === 13 && adaptiveAcIds.length > 0 && (requestedTasks.length > 0 || useCompact)) {
+      const filteredAc = filterAcceptanceCriteria(fullBody, adaptiveAcIds, contractPath);
+      omittedAcCount = filteredAc.omittedCount;
+      output.push(useCompact ? compactWhitespace(filteredAc.text) : filteredAc.text);
     } else {
       output.push(useCompact ? compactWhitespace(fullBody) : fullBody);
     }
@@ -477,6 +614,14 @@ function buildContextPack({
     role,
     sections: wanted,
     focus: focusIds,
+    adaptive: {
+      tasks: taskFilterResult ? taskFilterResult.selectedTasks : [],
+      dependencyTasks: taskFilterResult ? taskFilterResult.dependencyTasks : [],
+      acIds: adaptiveAcIds,
+      omittedAcCount,
+      reusedArtifacts: reuseInfo.reused,
+      staleArtifacts: reuseInfo.stale,
+    },
   };
   if (cacheFile) {
     try {
@@ -501,6 +646,8 @@ function parseArgs(argv) {
     paths: [],
     refs: [],
     focus: [],
+    tasks: [],
+    workspaceDir: '',
     mode: '',
     compact: undefined,
     maxBytes: 0,
@@ -518,6 +665,8 @@ function parseArgs(argv) {
     else if (token === '--paths' && value) { options.paths.push(value); index += 1; }
     else if (token === '--refs' && value) { options.refs.push(value); index += 1; }
     else if (token === '--ac' && value) { options.focus.push(value); index += 1; }
+    else if (token === '--task' && value) { options.tasks.push(value); index += 1; }
+    else if (token === '--workspace' && value) { options.workspaceDir = value; index += 1; }
     else if (token === '--mode' && value) { options.mode = value; index += 1; }
     else if (token === '--compact') { options.compact = true; }
     else if (token === '--no-compact') { options.compact = false; }
@@ -582,6 +731,8 @@ function main(argv) {
     paths: listOption(options.paths),
     refs: listOption(options.refs),
     focus: options.focus,
+    tasks: options.tasks,
+    workspaceDir: options.workspaceDir,
     mode: options.mode,
     compact: options.compact,
     maxBytes: options.maxBytes,
