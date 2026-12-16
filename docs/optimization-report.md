@@ -1,11 +1,11 @@
 # Ship-Feature Optimization Report
 
-**Current baseline:** `main` at `39311f29bd132ef95c3d0ef0b5ae45a837837c4f` (HEAD; reviewer evaluation, native smoke evidence, benchmark instrumentation; hardening source `f5ae049046c7cd2e037832545ac0b8def2e9c31b`; CI #46 passed on `8c2dae2`, CI #47 `49668367716` passed on `39311f2`)
+**Current baseline:** `main` at `4405056384c8b57815ef7134a8c4e27878de47ad` (HEAD; Windows QA hardening SF-D22 + doc sync; prior: reviewer evaluation `39311f2`; hardening source `f5ae049046c7cd2e037832545ac0b8def2e9c31b`; CI #46 passed on `8c2dae2`, CI #47 `49668367716` passed on `39311f2`, CI #48 `49704907651` passed on `4405056`)
 **Historical phase baseline:** `b141525970a90764548beefc05498b8a316011f6`
 **Date:** 2026-12-16
 **Scope:** deterministic orchestration/context overhead and diagnostics; no weakening of approval, review, QA, ownership, or security safeguards.
 
-This report explains what was optimized, how it was measured, what the measurements do and do not prove, and what remains blocked. Historical deterministic measurements were captured on committed `77d7989`; the hardening tree (`44bb97f`/`f5ae049`) retains those optimizations and adds QA hardening (including a 13-byte log-suffix cost). The documentation/evidence commit `8c2dae2` passed CI #46 and the reviewer-evaluation commit `39311f2` (HEAD) passed CI #47; the current working tree adds uncommitted Windows QA hardening (SF-D22, no new measurement impact beyond tests). The full benchmark status is in [`benchmark/results/benchmark-report.md`](../benchmark/results/benchmark-report.md); raw values are in [`benchmark/results/post-improvement-results.json`](../benchmark/results/post-improvement-results.json).
+This report explains what was optimized, how it was measured, what the measurements do and do not prove, and what remains blocked. Historical deterministic measurements were captured on committed `77d7989`; the hardening tree (`44bb97f`/`f5ae049`) retains those optimizations and adds QA hardening (including a 13-byte log-suffix cost). The documentation/evidence commit `8c2dae2` passed CI #46, the reviewer-evaluation commit `39311f2` passed CI #47, and the Windows QA hardening commit `4405056` (HEAD) passed CI #48 after 141/141 local Windows tests (no new measurement impact beyond tests). The full benchmark status is in [`benchmark/results/benchmark-report.md`](../benchmark/results/benchmark-report.md); raw values are in [`benchmark/results/post-improvement-results.json`](../benchmark/results/post-improvement-results.json).
 
 ---
 
@@ -49,7 +49,7 @@ The historical Antigravity B-baseline Bug Fixing run produced an **18,286-byte**
 
 ### 2.7 Stale documentation counts
 
-Earlier README working-tree statements cited outdated test counts (83/118) and older CLI behavior. Current docs now separate historical baselines (`b141525` 118 tests; `77d7989` 122 tests, CI #43) from the committed hardening tree (`44bb97f`/`f5ae049`: 133 tests locally on macOS with 1 Windows-only skip, CI runs #44/#45 9/9 jobs each, Windows CI #45 133/133 with 0 skipped), the `39311f2` tree (135 tests, CI #47 9/9 jobs), and the current working tree (141 tests locally on Windows, CI `NOT RUN`).
+Earlier README working-tree statements cited outdated test counts (83/118) and older CLI behavior. Current docs now separate historical baselines (`b141525` 118 tests; `77d7989` 122 tests, CI #43) from the committed hardening tree (`44bb97f`/`f5ae049`: 133 tests locally on macOS with 1 Windows-only skip, CI runs #44/#45 9/9 jobs each, Windows CI #45 133/133 with 0 skipped), the `39311f2` tree (135 tests, CI #47 9/9 jobs), and `4405056` (141 tests locally on Windows, CI #48 9/9 jobs).
 
 ### 2.8 Compact error output could hide diagnostics
 
@@ -163,9 +163,9 @@ This is a disclosed cost: the extra text documents the single-call check, Lean a
 | Hardening commits `44bb97f`/`f5ae049` tests | Local macOS Node 24.22.1: **133 tests: 132 pass, 0 fail, 1 skip** (Windows-only shim); duration 2329.48925 ms; log `/private/tmp/sf-postci-npm-test.log`. Windows CI #45: **133/133 pass, 0 fail, 0 skipped** including process-tree test |
 | Hardening CI | **PASS** — runs #44 (`44bb97f`, `49587526720`) and #45 (`f5ae049`, `49587908435`), 9/9 jobs each (Ubuntu/Windows/macOS 15 Intel × Node 18/22/24) |
 | Documentation/evidence `8c2dae2` | **PASS** — CI #46 (`49652614449`), 9/9 jobs; Windows 133/133 pass, 0 skipped |
-| `39311f2` (HEAD) tests | Local macOS Node 24.22.1: **135 tests: 134 pass, 0 fail, 1 skip**; duration 2331.435875 ms; log `/private/tmp/sf-final-npm-test.log` |
+| `39311f2` (committed) tests | Local macOS Node 24.22.1: **135 tests: 134 pass, 0 fail, 1 skip**; duration 2331.435875 ms; log `/private/tmp/sf-final-npm-test.log` |
 | `39311f2` CI | **PASS** — CI #47 (`49668367716`), 9/9 jobs, created `2026-12-15T22:55:35Z` |
-| Current working-tree tests (uncommitted) | Local Windows Node 22.23.2 and Node 24.24.0: **141 tests: 141 pass, 0 fail, 0 skipped** (SF-D22 Windows QA hardening +6 tests); CI `NOT RUN` |
+| `4405056` tests (HEAD) | Local Windows Node 22.23.2 and Node 24.24.0: **141 tests: 141 pass, 0 fail, 0 skipped** (SF-D22 Windows QA hardening +6 tests); CI **PASS** — run #48 (`49704907651`), 9/9 jobs, created `2026-12-16T02:50:14Z` |
 | Agent generation sync | PASS (hardening source tree `f5ae049`) `/private/tmp/sf-postci-agent-check.log` |
 | Antigravity plugin validator | PASS (hardening source tree; 1.5.31; icon note) `/private/tmp/sf-postci-agy-validate.log` |
 | Claude Code plugin validator | PASS (hardening source tree; 2.1.331; icon warning) `/private/tmp/sf-postci-claude-validate.log` |
@@ -189,7 +189,7 @@ This is a disclosed cost: the extra text documents the single-call check, Lean a
 - **End-to-end speedup.** The 71% figure is CLI time for four gate calls vs one, not feature delivery time.
 - **Quality improvement.** No improved implementation was completed or scored on the current rubric; historical blind scores are legacy 0–10 and baseline-only plus one partial artifact.
 - **Generalization.** Deterministic measurements used one workspace/contract; different contracts may save more or less.
-- **Cross-platform/CI behavior.** The committed `39311f2` tree passed CI #47 (9/9 jobs; `8c2dae2` passed CI #46 before it); the current uncommitted working-tree edits were exercised locally on Windows (Node 22.23.2 and Node 24.24.0, 141/141) only and have no CI run; macOS/Linux were not re-run for those edits.
+- **Cross-platform/CI behavior.** The committed `4405056` tree passed CI #48 (9/9 jobs; `39311f2` passed CI #47 and `8c2dae2` CI #46 before it); the Windows QA hardening edits were exercised locally on Windows (Node 22.23.2 and Node 24.24.0, 141/141) before commit; macOS/Linux were not re-run for those edits.
 - **Reviewer accuracy.** The native reviewer evaluation is `PARTIALLY VERIFIED` from four Antigravity runs: precision 85.7%, recall 100%, exact severity 66.7%, within-one severity 100%, zero missed expected findings. It is one run per reviewer-case cell on one runtime/model with main-agent role variants; no Claude Code run or repeated-run variance exists.
 - **Native runtime coverage.** One isolated Antigravity Phase 1A PM/Architect smoke is `PARTIALLY VERIFIED`: it returned a validator-accepted 15-section contract with 8 ACs in 92.662735 s using 29,684 total tokens, without changing tracked fixture files. It is one run, uses a main-agent variant, and does not cover the orchestrator, approval gate, implementation, review, or QA; it is not a speed or token-efficiency measurement.
 
@@ -282,7 +282,7 @@ Evidence:
 - [`docs/runtime-reliability-report.md`](runtime-reliability-report.md) — reliability analysis and platform boundaries.
 - [`docs/security-hardening-report.md`](security-hardening-report.md) — security controls, hardening, non-claims.
 - [`docs/reviewer-evaluation.md`](reviewer-evaluation.md) — reviewer evaluation design, dataset check, measured metrics, limitations.
-- `/private/tmp/sf-postci-npm-test.log` — hardening 133-test log; `/private/tmp/sf-final-npm-test.log` — `39311f2` 135-test log; `C:\Users\m.ichsanudin\AppData\Local\Temp\sf-win-node22-test.log` and `sf-win-node24-test.log` — current working-tree 141-test logs (Windows Node 22/Node 24).
+- `/private/tmp/sf-postci-npm-test.log` — hardening 133-test log; `/private/tmp/sf-final-npm-test.log` — `39311f2` 135-test log; `C:\Users\m.ichsanudin\AppData\Local\Temp\sf-win-node22-test.log` and `sf-win-node24-test.log` — `4405056` 141-test logs (Windows Node 22/Node 24).
 - `/private/tmp/sf-postci-agent-check.log`, `/private/tmp/sf-postci-agy-validate.log`, `/private/tmp/sf-postci-claude-validate.log` — current validator logs.
 - `/private/tmp/sf-current-qa-measurements.json` — current QA remeasurement source.
 - `/private/tmp/sf-postci-reviewer-ground-truth-check.log` — dataset/run-record integrity output.
@@ -293,4 +293,4 @@ Evidence:
 
 ## 9. Conclusion
 
-The optimization work is measurable and conservative: fewer gate calls, consistent Lean compaction, stricter fail-closed validation, safer QA cleanup/process handling, and smaller routine QA output with full failure diagnostics retained. It does not establish a live performance, token, quality, or reviewer-accuracy superiority. Historical exploratory runs are excluded from the pilot-first 12-cell/36-run protocol, and both runtime campaigns are `NOT RUN`; Antigravity quota is available, while Claude Code is blocked by the weekly limit until `2026-12-17T07:00 Asia/Jakarta`. The correct status is: **deterministic engineering improvements measured and verified locally; native reviewer evaluation `PARTIALLY VERIFIED` (four Antigravity runs; precision 85.7%, recall 100%, exact severity 66.7%); one Phase 1A smoke `PARTIALLY VERIFIED` (valid 15-section contract, one run, no full E2E); live protocol treatment effect `NOT AVAILABLE`; current-tree CI `NOT RUN` for the uncommitted Windows QA hardening (committed `39311f2` CI #47 passed 9/9; `8c2dae2` CI #46 passed 9/9).**
+The optimization work is measurable and conservative: fewer gate calls, consistent Lean compaction, stricter fail-closed validation, safer QA cleanup/process handling, and smaller routine QA output with full failure diagnostics retained. It does not establish a live performance, token, quality, or reviewer-accuracy superiority. Historical exploratory runs are excluded from the pilot-first 12-cell/36-run protocol, and both runtime campaigns are `NOT RUN`; Antigravity quota is available, while Claude Code is blocked by the weekly limit until `2026-12-17T07:00 Asia/Jakarta`. The correct status is: **deterministic engineering improvements measured and verified locally; native reviewer evaluation `PARTIALLY VERIFIED` (four Antigravity runs; precision 85.7%, recall 100%, exact severity 66.7%); one Phase 1A smoke `PARTIALLY VERIFIED` (valid 15-section contract, one run, no full E2E); live protocol treatment effect `NOT AVAILABLE`; committed through `4405056` with CI #44/#45/#46/#47/#48 all passed 9/9 (Windows QA hardening locally 141/141 on Windows, CI #48).**

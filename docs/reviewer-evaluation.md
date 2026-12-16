@@ -1,7 +1,7 @@
 # Ship-Feature Reviewer Evaluation Report
 
 **Repository:** `mluthfiich/ship-feature`
-**Baseline:** `main` at `39311f29bd132ef95c3d0ef0b5ae45a837837c4f` (HEAD; reviewer evaluation records, native smoke evidence, benchmark instrumentation; hardening source `f5ae049046c7cd2e037832545ac0b8def2e9c31b`; docs commit passed CI #46, this commit passed CI #47 `49668367716`)
+**Baseline:** `main` at `4405056384c8b57815ef7134a8c4e27878de47ad` (HEAD; Windows QA hardening SF-D22 + doc sync; prior: reviewer evaluation `39311f2`; hardening source `f5ae049046c7cd2e037832545ac0b8def2e9c31b`; docs commit passed CI #46, `39311f2` passed CI #47 `49668367716`, `4405056` passed CI #48 `49704907651`)
 **Date:** 2026-12-16
 **Overall status:** deterministic **ground-truth dataset and run-record integrity `VERIFIED`**; **native reviewer evaluation `PARTIALLY VERIFIED`** from four actual Antigravity CLI runs (both reviewer roles × both cases). The measured values are precision 85.7%, recall 100%, false-positive rate 14.3%, exact severity 66.7%, within-one-level severity 100%, and zero missed expected findings. The evaluation is not marked `VERIFIED` because it has one run per reviewer-case cell, covers one runtime/model, uses main-agent variants of the reviewer roles, and was adjudicated by one adjudicator against author-assigned ground truth. Claude Code reviewer execution is `BLOCKED` by a real HTTP 429 weekly limit until `2026-12-17 07:00 Asia/Jakarta`.
 

@@ -33,6 +33,19 @@
       "log": "/private/tmp/sf-postci-npm-test.log",
       "note": "Hardening commits 44bb97f/f5ae049 on top of 77d7989, local macOS Node 24.22.1; 1 skip is the Windows-only platform test. CI runs #44/#45 passed 9/9 jobs each; Windows CI #45 ran 133/133 with 0 skipped."
     },
+    "head_commit_tests_4405056": {
+      "command": "node --test",
+      "result": "PASS",
+      "tests": 141,
+      "pass": 141,
+      "fail": 0,
+      "skipped": 0,
+      "logs": [
+        "C:\\Users\\m.ichsanudin\\AppData\\Local\\Temp\\sf-win-node22-test.log",
+        "C:\\Users\\m.ichsanudin\\AppData\\Local\\Temp\\sf-win-node24-test.log"
+      ],
+      "note": "Windows QA hardening SF-D22 committed at 4405056; local Windows Node 22.23.2 and Node 24.24.0; 0 DEP0190 under Node 24. CI run #48 (49704907651) passed 9/9 jobs; per-job test counts not retrieved."
+    },
     "initial_fixture_baseline_tests": {
       "greenfield": "1/1 pass",
       "brownfield": "1/1 pass",
@@ -1645,8 +1658,8 @@
     "Partial/timeout context (Antigravity A greenfield summary timeout; Antigravity B-baseline bugfix incomplete review/QA) was disclosed after scoring."
   ],
   "documented_at": "2026-12-16",
-  "current_repository_head": "39311f29bd132ef95c3d0ef0b5ae45a837837c4f",
-  "working_tree_state": "Hardening source commits 44bb97f and f5ae049, documentation/evidence sync 8c2dae2, and reviewer/native-smoke/benchmark commit 39311f2 are pushed to origin/main; CI runs #44/#45/#46/#47 passed 9/9 jobs each (Windows #45/#46 ran 133/133 tests with 0 skipped including the QA process-tree test). The current working tree holds uncommitted Windows QA hardening (SF-D22; 141/141 tests locally on Windows Node 22/24). No merge, release, publish, or deploy performed.",
+  "current_repository_head": "4405056384c8b57815ef7134a8c4e27878de47ad",
+  "working_tree_state": "Hardening source commits 44bb97f and f5ae049, documentation/evidence sync 8c2dae2, reviewer/native-smoke/benchmark commit 39311f2, and Windows QA hardening commit 4405056 are pushed to origin/main; CI runs #44/#45/#46/#47/#48 passed 9/9 jobs each (Windows #45/#46 ran 133/133 tests with 0 skipped including the QA process-tree test). Local Windows verification at 4405056: 141/141 tests on Node 22.23.2 and Node 24.24.0 (SF-D22 +6 tests, 0 DEP0190 under Node 24). No merge, release, publish, or deploy performed.",
   "protocol_version": "C0-C3-pilot-12x3-v1",
   "protocol_mapping": {
     "protocol_version": "C0-C3-pilot-12x3-v1",
@@ -1679,7 +1692,7 @@
   "comparison_csv": "benchmark/results/comparison.csv",
   "protocol_status_ref": "benchmark/results/protocol-status.json",
   "current_container_context": {
-    "base_commit": "39311f29bd132ef95c3d0ef0b5ae45a837837c4f",
+    "base_commit": "4405056384c8b57815ef7134a8c4e27878de47ad",
     "branch": "main",
     "hardening_commits": [
       "44bb97f8f22a55b9f704417700ee501a467bf714",
@@ -1738,10 +1751,24 @@
         "updated_at": "2026-12-15T22:56:30Z",
         "url": "https://github.com/mluthfiich/ship-feature/actions/runs/49668367716",
         "note": "per-job test counts not retrieved; job conclusions all success"
+      },
+      {
+        "provider": "GitHub Actions",
+        "run_id": 49704907651,
+        "run_number": 48,
+        "head_sha": "4405056384c8b57815ef7134a8c4e27878de47ad",
+        "status": "completed",
+        "conclusion": "success",
+        "jobs_passed": 9,
+        "jobs_total": 9,
+        "created_at": "2026-12-16T02:50:14Z",
+        "updated_at": "2026-12-16T02:50:58Z",
+        "url": "https://github.com/mluthfiich/ship-feature/actions/runs/49704907651",
+        "note": "per-job test counts not retrieved; all 9 job conclusions success (Node 18/22/24 x Ubuntu/Windows/macOS 15 Intel)"
       }
     ],
-    "windows_process_tree_verification": "VERIFIED on Windows CI runs #45/#46 (Node 22 log) and locally on the Windows host (current working tree, 141/141 tests).",
-    "current_source_ci": "PASS (hardening commits 44bb97f and f5ae049; documentation/evidence commit 8c2dae2 passed CI #46; reviewer/native-smoke commit 39311f2 passed CI #47 49668367716 9/9 jobs; no CI run yet for the current uncommitted Windows working tree)",
+    "windows_process_tree_verification": "VERIFIED on Windows CI runs #45/#46 (Node 22 log) and locally on the Windows host at 4405056 (141/141 tests).",
+    "current_source_ci": "PASS (hardening commits 44bb97f and f5ae049; documentation/evidence commit 8c2dae2 passed CI #46; reviewer/native-smoke commit 39311f2 passed CI #47 49668367716 9/9 jobs; Windows QA hardening commit 4405056 passed CI #48 49704907651 9/9 jobs)",
     "historical_target_ci": {
       "provider": "GitHub Actions",
       "run_id": 49578083414,
@@ -1756,6 +1783,6 @@
       "url": "https://github.com/mluthfiich/ship-feature/actions/runs/49578083414"
     },
     "documentation_evidence_commit": "8c2dae2f1612534f810a1f509d4bdf7185549630",
-    "head_commit": "39311f29bd132ef95c3d0ef0b5ae45a837837c4f"
+    "head_commit": "4405056384c8b57815ef7134a8c4e27878de47ad"
   }
 }
