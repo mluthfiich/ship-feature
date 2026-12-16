@@ -19,12 +19,12 @@ test('reviewer ground-truth checker verifies the recorded native evaluation and 
   assert.strictEqual(out.ok, true);
   assert.strictEqual(out.status, 'VERIFIED');
   assert.strictEqual(out.evaluation_status, 'PARTIALLY VERIFIED');
-  assert.strictEqual(out.runs, 4);
-  assert.strictEqual(out.metrics.precision, 0.857143);
+  assert.strictEqual(out.runs, 12);
+  assert.strictEqual(out.metrics.precision, 0.818182);
   assert.strictEqual(out.metrics.recall, 1);
-  assert.strictEqual(out.metrics.false_positive_rate, 0.142857);
-  assert.strictEqual(out.metrics.severity_accuracy, 0.666667);
-  assert.strictEqual(out.metrics.within_one_level_severity, 1);
+  assert.strictEqual(out.metrics.false_positive_rate, 0.181818);
+  assert.strictEqual(out.metrics.severity_accuracy, 0.680556);
+  assert.strictEqual(out.metrics.within_one_level_severity, 0.986111);
   assert.strictEqual(out.metrics.missed_findings, 0);
   assert.strictEqual(out.metrics.reviewer_overlap, 1);
 });
@@ -63,6 +63,20 @@ test('reviewer ground-truth checker rejects tampered metrics, adjudication, and 
     res = runChecker(copiedChecker);
     assert.strictEqual(res.status, 1, 'tampered severity count must fail');
     assert.match(res.stderr, /severity_exact_matches/);
+
+    const tamperedStability = JSON.parse(JSON.stringify(baseline));
+    tamperedStability.stability.runs_per_cell = 4;
+    writeStatus(tamperedStability);
+    res = runChecker(copiedChecker);
+    assert.strictEqual(res.status, 1, 'tampered stability runs_per_cell must fail');
+    assert.match(res.stderr, /must have exactly 4 run\(s\)/);
+
+    const tamperedTotalRuns = JSON.parse(JSON.stringify(baseline));
+    tamperedTotalRuns.stability.total_runs = 11;
+    writeStatus(tamperedTotalRuns);
+    res = runChecker(copiedChecker);
+    assert.strictEqual(res.status, 1, 'tampered stability total_runs must fail');
+    assert.match(res.stderr, /stability\.total_runs 11 != recorded runs 12/);
 
     writeStatus(baseline);
     res = runChecker(copiedChecker);

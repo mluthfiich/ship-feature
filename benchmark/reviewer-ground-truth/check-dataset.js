@@ -352,12 +352,24 @@ if (runs.length === 0) {
   }
 }
 
+const stability = status.stability && typeof status.stability === 'object' ? status.stability : null;
+const declaredRunsPerCell =
+  stability && Number.isInteger(stability.runs_per_cell) && stability.runs_per_cell >= 1 ? stability.runs_per_cell : 1;
+if (stability) {
+  check(Number.isInteger(stability.runs_per_cell) && stability.runs_per_cell >= 1, 'stability.runs_per_cell must be an integer >= 1');
+  check(stability.total_runs === runs.length, `stability.total_runs ${stability.total_runs} != recorded runs ${runs.length}`);
+  check(typeof stability.scope === 'string' && stability.scope.length > 0, 'stability.scope missing');
+}
+
 if (campaignComplete) {
   check(runs.length > 0, 'a completed or partial campaign must record at least one run');
   for (const reviewer of reviewerRoles) {
     for (const caseId of caseIds) {
       const cell = runs.filter((run) => run.reviewer === reviewer && run.case_id === caseId);
-      check(cell.length === 1, `campaign cell ${reviewer}/${caseId} must have exactly one run, found ${cell.length}`);
+      check(
+        cell.length === declaredRunsPerCell,
+        `campaign cell ${reviewer}/${caseId} must have exactly ${declaredRunsPerCell} run(s), found ${cell.length}`
+      );
     }
   }
 }
@@ -563,7 +575,7 @@ console.log(
       runs: runs.length,
       metrics: summaryMetrics,
       scope:
-        'deterministic dataset and run-record integrity; metric arithmetic recomputed from recorded raw runs; reviewer accuracy remains partial when the campaign has one run per reviewer-case cell on one runtime/model and uses main-agent role variants',
+        'deterministic dataset and run-record integrity; metric arithmetic recomputed from recorded raw runs; reviewer accuracy remains partial when the campaign uses declared repeated runs per reviewer-case cell on one runtime/model and main-agent role variants',
     },
     null,
     2

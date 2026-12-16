@@ -158,8 +158,8 @@ Historical `77d7989` values remain 1,183 / 238 / 1,187 bytes; the +13 bytes is t
 - **Windows process-tree path:** QA process-tree test and Windows-only npm shim test both pass on Windows CI runs #45 and #46 (Node 22: 133 tests, 133 pass, 0 fail, 0 skipped); `taskkill /pid <pid> /T /F` runs before direct `child.kill`. **Also executed locally on Windows at `4405056`** (141/141 pass, including the `.cmd` shim tree-kill test).
 - **Linux path:** CI #44/#45/#46/#47/#48 Ubuntu jobs passed (133 tests at `f5ae049`/`8c2dae2`, 1 Windows-only shim skip; #47/#48 runs concluded success, per-job test counts not retrieved); not executed locally.
 - **Native Phase 1A smoke (current role prompt):** **`PARTIALLY VERIFIED`** — one Antigravity CLI 1.5.31 / Gemini 4 Neon (High) run on a disposable brownfield fixture returned a 15-section lean contract with 8 ACs and a nine-agent routing plan; `validate task-contract` passed (`a0e0c9c3744f`, zero warnings), exit 0, 92.662735 s, 29,684 total tokens. It used a temporary main-agent variant and did not change tracked fixture files. It does not exercise the orchestrator, approval gate, remaining eight roles, or Phases 2–4. Evidence: [`benchmark/native-smoke/phase1a-20261216/`](../benchmark/native-smoke/phase1a-20261216/status.json).
-- **Native runtime E2E on hardening tree:** **`NOT RUN`**. Claude Code is blocked by a real HTTP 429 `usage_limit_reached` weekly limit until `2026-12-17 07:00 Asia/Jakarta`; Antigravity quota is available. Historical native E2E runs predate hardening commits `44bb97f`/`f5ae049`. The four Antigravity reviewer runs and the isolated Phase 1A smoke are not full workflow E2E.
-- **Native reviewer evaluation:** **`PARTIALLY VERIFIED`** — four Antigravity CLI 1.5.31 runs (both reviewer roles × both cases), precision 85.7%, recall 100%, exact severity 66.7%, within-one severity 100%, zero missed expected findings. One run per reviewer-case cell, one runtime/model, main-agent role variants. See [`docs/reviewer-evaluation.md`](reviewer-evaluation.md).
+- **Native runtime E2E on hardening tree:** **`NOT RUN`**. Claude Code is blocked by a real HTTP 429 `usage_limit_reached` weekly limit until `2026-12-17 07:00 Asia/Jakarta`; Antigravity quota is available. Historical native E2E runs predate hardening commits `44bb97f`/`f5ae049`. The twelve Antigravity reviewer runs (3 runs/cell) and the isolated Phase 1A smoke are not full workflow E2E.
+- **Native reviewer evaluation:** **`PARTIALLY VERIFIED`** — twelve Antigravity CLI 1.5.31 runs (both reviewer roles × both cases × 3 runs/cell), precision 81.8% (72/88), recall 100% (72/72), exact severity 68.1% (49/72), within-one severity 98.6% (71/72), zero missed expected findings. Covers one runtime/model, main-agent role variants, and reconstructed prompts for runs 02/03. See [`docs/reviewer-evaluation.md`](reviewer-evaluation.md).
 
 ---
 
@@ -173,7 +173,7 @@ Historical `77d7989` values remain 1,183 / 238 / 1,187 bytes; the +13 bytes is t
 - Concurrent QA runs do not overwrite each other's logs; log files are `0600` and exclusive (current tree test).
 - Gate/state logic is exercised by a broad deterministic suite (133 tests at `f5ae049`, 135 at `39311f2`, 141 at `4405056` locally on Windows; 122 committed tests previously passed 9/9 CI jobs).
 - Windows QA command execution never uses `shell:true`; arguments round-trip through a hardened `cmd.exe` without metacharacter injection or `%VAR%` expansion (SF-D22, tests at `4405056`).
-- The reviewer-ground-truth checker recomputes precision, recall, false-positive rate, severity accuracy, overlap, evidence completeness, and actionability from four raw Antigravity runs, and the regression test requires tampered metrics, finding IDs, and severity counts to fail.
+- The reviewer-ground-truth checker recomputes precision, recall, false-positive rate, severity accuracy, overlap, evidence completeness, and actionability from all twelve raw Antigravity runs, and the regression test requires tampered metrics, finding IDs, and severity counts to fail.
 
 ---
 
@@ -183,7 +183,7 @@ Historical `77d7989` values remain 1,183 / 238 / 1,187 bytes; the +13 bytes is t
 |---|---|---|
 | Native runtime orchestration of current tree | `NOT RUN` (full E2E); Phase 1A smoke `PARTIALLY VERIFIED` | No full workflow E2E exists on the hardening commits. One isolated Antigravity PM/Architect run returned a valid contract; the orchestrator, approval gate, other agents, review, and QA were not exercised. Claude Code is blocked by a real 429 weekly limit; Antigravity quota is available. |
 | Windows process-tree termination | `VERIFIED` on Windows CI #45/#46 and locally on Windows (`4405056`) | `taskkill /T /F` path passed on Windows CI and in local runs (direct child and `.cmd` shim tree); POSIX process-group behavior verified locally on macOS; Windows shim test is skipped on macOS. |
-| Reviewer precision/recall | `PARTIALLY VERIFIED` | Four actual Antigravity runs: precision 85.7%, recall 100%, exact severity 66.7%, within-one 100%, missed 0. One run per reviewer-case cell, one runtime/model, main-agent variants, one adjudicator. |
+| Reviewer precision/recall | `PARTIALLY VERIFIED` | Twelve actual Antigravity runs (3 runs/cell): precision 81.8%, recall 100%, exact severity 68.1%, within-one 98.6%, missed 0. One runtime/model, main-agent variants, reconstructed prompts for runs 02/03, one adjudicator. |
 | Escaped/new-session descendants | Known limitation | POSIX process-group kill covers the QA group; a descendant that deliberately starts a new session/process group or daemonizes is outside group cleanup. No kernel/cgroup sandbox is claimed. |
 | Ownership marker threat model | Known limitation | Markers prevent accidental deletion of unrelated temp-prefix directories and prove copy provenance for normal operation. They are not a hostile same-user security boundary; a same-user process able to read/write the temp directory could create a plausible marker. Marker checks reject symlinks/non-regular/oversized/mismatched records. |
 | Filesystem copy isolation | Known limitation | QA works in a disposable copy without `.git`, credential files/directories, with symlink-escape blocking, environment allowlist, secret redaction, logs outside copy, and before/after fingerprints. It is **not** a kernel/network sandbox; external side effects (shared DB, network) are not prevented unless host sandboxing is used. |
@@ -208,7 +208,7 @@ Historical `77d7989` values remain 1,183 / 238 / 1,187 bytes; the +13 bytes is t
 | Committed `4405056` (Windows QA hardening) CI | `VERIFIED` | GitHub Actions run #48 (`49704907651`), 9/9 |
 | Committed `39311f2` CI | `VERIFIED` | GitHub Actions run #47 (`49668367716`), 9/9 |
 | Reviewer ground-truth dataset/run arithmetic | `VERIFIED` | `check-dataset.js`; regression test |
-| Native reviewer precision/recall | `PARTIALLY VERIFIED` | Four Antigravity runs; one per reviewer-case cell |
+| Native reviewer precision/recall | `PARTIALLY VERIFIED` | Twelve Antigravity runs (3 runs/cell); one runtime/model |
 | Native Phase 1A PM/Architect smoke | `PARTIALLY VERIFIED` | One Antigravity run; valid 15-section contract, 8 ACs; main-agent variant |
 | Native runtime E2E on hardening commits | `NOT RUN` | Full orchestrator/approval/implementation/review/QA path not run; Claude Code 429; Antigravity available |
 | Kernel/network sandbox | `NOT AVAILABLE` / not claimed | Documented limitation |
@@ -219,7 +219,7 @@ Historical `77d7989` values remain 1,183 / 238 / 1,187 bytes; the +13 bytes is t
 
 1. The Windows QA hardening is committed (`4405056`) and CI-verified (#48, 9/9 jobs), including the Windows-only shim, `taskkill /T /F`, and SF-D22 hardened-spawn paths on the CI matrix.
 2. The isolated Phase 1A smoke is recorded; extend it to the orchestrator, approval gate, implementation, two-stage review, and QA in Antigravity while quota is available. Do not claim full native E2E for current edits until observed, and retry Claude Code after `2026-12-17 07:00 Asia/Jakarta`.
-3. Repeat the four Antigravity reviewer-case cells at least three times each and add a second adjudicator before treating precision/severity values as stable or calibrated.
+3. Run the same reviewer-case cells on Claude Code after its weekly limit resets and add a second adjudicator before treating precision/severity values as cross-runtime calibrated.
 4. Keep structured `BLOCKED` fields in future QA changes; add tests whenever a new failure path is introduced.
 5. Preserve the explicit non-claim that QA isolation is disposable-copy integrity, not a kernel/network sandbox.
 

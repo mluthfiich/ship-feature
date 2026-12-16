@@ -35,7 +35,7 @@
 - No claim of kernel, VM, container, or network isolation. QA isolation is filesystem copy isolation plus verification.
 - No claim that ownership markers defend against a hostile same-user attacker; they are deletion-safety/provenance checks.
 - No penetration test, fuzzing campaign, dependency CVE scan, or external security review was performed. The repository has zero runtime dependencies.
-- No claim that platform-enforced tool allowlists or `inheritMcp: false` were runtime-observed on hardening commits `44bb97f`/`f5ae049`; full native E2E is `NOT RUN`. The four Antigravity reviewer runs and the isolated Phase 1A smoke preserved the declared read-only tool lists but did not exercise platform allowlist enforcement. Historical observations predate these commits.
+- No claim that platform-enforced tool allowlists or `inheritMcp: false` were runtime-observed on hardening commits `44bb97f`/`f5ae049`; full native E2E is `NOT RUN`. The twelve Antigravity reviewer runs (3 runs/cell) and the isolated Phase 1A smoke preserved the declared read-only tool lists but did not exercise platform allowlist enforcement. Historical observations predate these commits.
 - Antigravity `commandExecutionPolicy: sandbox` runtime effect is not verified end to end.
 
 ---
@@ -148,7 +148,7 @@ Implementation: `skills/ship-feature/scripts/qa-isolate.js`.
 
 - Committed `77d7989` had 122 tests and passed CI run #43 (9/9 matrix) including Windows.
 - Historical native E2E observations (Claude Code / Antigravity) showed read-only agents using only read tools, QA cleanup/workspace fingerprint behavior, and reviewer parallel execution. These predate hardening commits `44bb97f`/`f5ae049` and the `39311f2` tree; they do not prove current-tree native behavior.
-- The four Antigravity reviewer runs on 2026-12-16 are isolated reviewer-accuracy evidence, not a security assessment or full E2E; they did not exercise platform tool-allowlist enforcement.
+- The twelve Antigravity reviewer runs (2026-12-15/16, 3 runs/cell) are isolated reviewer-accuracy evidence, not a security assessment or full E2E; they did not exercise platform tool-allowlist enforcement.
 - The isolated Phase 1A PM/Architect smoke on 2026-12-16 is native role-prompt evidence with a read-only tool list, not a security assessment; it did not exercise platform tool-allowlist enforcement, `inheritMcp: false`, approval, implementation, review, or QA.
 - Historical blind quality evaluation and exploratory benchmark runs are documented separately; they are not security assessments.
 

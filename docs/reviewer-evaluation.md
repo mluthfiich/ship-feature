@@ -1,9 +1,9 @@
 # Ship-Feature Reviewer Evaluation Report
 
 **Repository:** `mluthfiich/ship-feature`
-**Baseline:** `main` at `4405056384c8b57815ef7134a8c4e27878de47ad` (HEAD; Windows QA hardening SF-D22 + doc sync; prior: reviewer evaluation `39311f2`; hardening source `f5ae049046c7cd2e037832545ac0b8def2e9c31b`; docs commit passed CI #46, `39311f2` passed CI #47 `49668367716`, `4405056` passed CI #48 `49704907651`)
+**Baseline:** `main` at `64df22da3f40c997e0db68855cca8a153476039c` (HEAD; CI #48 doc sync on top of Windows QA hardening `4405056`; prior: reviewer evaluation `39311f2`, hardening source `f5ae049046c7cd2e037832545ac0b8def2e9c31b`; CI #46 passed on `8c2dae2`, CI #47 `49668367716` passed on `39311f2`, CI #48 `49704907651` passed on `4405056`)
 **Date:** 2026-12-16
-**Overall status:** deterministic **ground-truth dataset and run-record integrity `VERIFIED`**; **native reviewer evaluation `PARTIALLY VERIFIED`** from four actual Antigravity CLI runs (both reviewer roles × both cases). The measured values are precision 85.7%, recall 100%, false-positive rate 14.3%, exact severity 66.7%, within-one-level severity 100%, and zero missed expected findings. The evaluation is not marked `VERIFIED` because it has one run per reviewer-case cell, covers one runtime/model, uses main-agent variants of the reviewer roles, and was adjudicated by one adjudicator against author-assigned ground truth. Claude Code reviewer execution is `BLOCKED` by a real HTTP 429 weekly limit until `2026-12-17 07:00 Asia/Jakarta`.
+**Overall status:** deterministic **ground-truth dataset and run-record integrity `VERIFIED`**; **native reviewer evaluation `PARTIALLY VERIFIED`** from twelve actual Antigravity CLI runs (both reviewer roles × both cases × three runs per cell). The measured values are precision 81.8% (72/88), recall 100% (72/72), false-positive rate 18.2% (16/88), exact severity 68.1% (49/72), within-one-level severity 98.6% (71/72), and zero missed expected findings. The evaluation is not marked `VERIFIED` because it covers one runtime/model, uses main-agent variants of the reviewer roles, runs 02/03 used a reconstructed prompt, and adjudication was performed by one adjudicator against author-assigned ground truth. Claude Code reviewer execution is `BLOCKED` by a real HTTP 429 weekly limit until `2026-12-17 07:00 Asia/Jakarta`.
 
 ---
 
@@ -90,7 +90,7 @@ Fixtures are intentionally defective, inert Markdown snapshots for review only. 
 
 ## 4. Dataset and run-record integrity verification (executed)
 
-Command: `node benchmark/reviewer-ground-truth/check-dataset.js` → log `/private/tmp/sf-postci-reviewer-ground-truth-check.log`.
+Command: `node benchmark/reviewer-ground-truth/check-dataset.js` (re-verified in-session on 2026-12-16, Windows, Node v22.23.2).
 
 ```json
 {
@@ -101,13 +101,13 @@ Command: `node benchmark/reviewer-ground-truth/check-dataset.js` → log `/priva
   "expected_findings": 12,
   "known_non_findings": 5,
   "evaluation_status": "PARTIALLY VERIFIED",
-  "runs": 4,
+  "runs": 12,
   "metrics": {
-    "precision": 0.857143,
+    "precision": 0.818182,
     "recall": 1,
-    "false_positive_rate": 0.142857,
-    "severity_accuracy": 0.666667,
-    "within_one_level_severity": 1,
+    "false_positive_rate": 0.181818,
+    "severity_accuracy": 0.680556,
+    "within_one_level_severity": 0.986111,
     "missed_findings": 0,
     "reviewer_overlap": 1,
     "spec_vs_quality_attribution": {
@@ -118,7 +118,7 @@ Command: `node benchmark/reviewer-ground-truth/check-dataset.js` → log `/priva
     "evidence_completeness": 1,
     "actionability": 1
   },
-  "scope": "deterministic dataset and run-record integrity; metric arithmetic recomputed from recorded raw runs; reviewer accuracy remains partial when the campaign has one run per reviewer-case cell on one runtime/model and uses main-agent role variants"
+  "scope": "deterministic dataset and run-record integrity; metric arithmetic recomputed from recorded raw runs; reviewer accuracy remains partial when the campaign uses declared repeated runs per reviewer-case cell on one runtime/model and main-agent role variants"
 }
 ```
 
@@ -133,7 +133,7 @@ What this verifies:
 - Each matched finding ID exists in the dataset and belongs to the run's case; each false-positive ID is unique and has a title/note; missed IDs are exactly the expected IDs not matched.
 - Reported finding count equals matched plus false positives; a raw/reported count difference requires an adjudication note.
 - Exact and within-one severity counts are recomputed from the recorded mismatch list; mismatch IDs must be matched findings and severity distances must be valid.
-- Precision, recall, false-positive rate, severity accuracy, within-one severity, missed findings, reviewer overlap, attribution, evidence completeness, and actionability are recomputed from the four raw runs and compared with `evaluation-status.json`.
+- Precision, recall, false-positive rate, severity accuracy, within-one severity, missed findings, reviewer overlap, attribution, evidence completeness, and actionability are recomputed from all twelve raw runs and compared with `evaluation-status.json`.
 
 What this does **not** verify: reviewer behavior, adjudication correctness, statistical power, or generalization to other repositories, models, or runtimes. The checker verifies the recorded arithmetic and references, not whether a human would agree with every match or severity label.
 
@@ -150,7 +150,7 @@ Regression coverage: [`test/reviewer-ground-truth.test.js`](../test/reviewer-gro
 | Runtime | Antigravity CLI 1.5.31 |
 | Model | Gemini 4 Neon (High) (`gemini-4-neon-high`) |
 | Model evidence | `agy` log reported the label `Gemini 4 Neon (High)`; `agy models` maps that label to `gemini-4-neon-high`. The per-run JSON has no model field. |
-| Runs | 4: both reviewer roles × both cases, one run per cell |
+| Runs | 12: both reviewer roles × both cases × 3 repeats per cell (run 01 on 2026-12-15 at `8c2dae2`; runs 02–03 on 2026-12-16 at `64df22d`; role files, snapshots, and ground-truth definitions byte-identical) |
 | Completed (UTC) | `2026-12-15T21:47:03Z` to `2026-12-15T21:48:27Z` (2026-12-16 Asia/Jakarta) |
 | Harness | Isolated per-case fixture containing only `review-snapshot.md`, `.agents/agents/` role files, and a fresh Git repository |
 | Agent mode | Main-agent variant with the exact reviewer role text and declared read-only tools `[read_file, send_message]`; subagent-only frontmatter was not loadable through `agy --agent` 1.5.31 |
@@ -164,32 +164,32 @@ Per-run duration and usage are recorded in [`evaluation-status.json`](../benchma
 
 | Metric | Result | Basis | Status |
 |---|---:|---|---|
-| Precision | **85.7%** | 24 matched / 28 reported | `PARTIALLY VERIFIED` |
-| Recall | **100%** | 24 matched / 24 expected reviewer-case opportunities | `PARTIALLY VERIFIED` |
-| False-positive rate | **14.3%** | 4 unmatched / 28 reported | `PARTIALLY VERIFIED` |
-| Exact severity accuracy | **66.7%** | 16 exact / 24 matched | `PARTIALLY VERIFIED` |
-| Within-one-level severity | **100%** | 24 / 24 matched | `PARTIALLY VERIFIED` |
-| Missed expected findings | **0** | 0 / 24 opportunities | `PARTIALLY VERIFIED` |
+| Precision | **81.8%** | 72 matched / 88 reported | `PARTIALLY VERIFIED` |
+| Recall | **100%** | 72 matched / 72 expected reviewer-case opportunities | `PARTIALLY VERIFIED` |
+| False-positive rate | **18.2%** | 16 unmatched / 88 reported | `PARTIALLY VERIFIED` |
+| Exact severity accuracy | **68.1%** | 49 exact / 72 matched | `PARTIALLY VERIFIED` |
+| Within-one-level severity | **98.6%** | 71 / 72 matched | `PARTIALLY VERIFIED` |
+| Missed expected findings | **0** | 0 / 72 opportunities | `PARTIALLY VERIFIED` |
 | Expected-finding overlap | **100%** | 12 / 12 expected findings matched by both roles | `PARTIALLY VERIFIED` |
-| Spec vs quality attribution | shared 12, spec-only 0, quality-only 0 | per expected finding | `PARTIALLY VERIFIED` |
-| Evidence completeness | **100%** | 29 / 29 raw numbered finding blocks | `PARTIALLY VERIFIED` |
-| Actionability | **100%** | 29 / 29 raw numbered finding blocks | `PARTIALLY VERIFIED` |
+| Spec vs quality attribution | shared 12, spec-only 0, quality-only 0 | per expected finding (any run) | `PARTIALLY VERIFIED` |
+| Evidence completeness | **100%** | 91 / 91 raw numbered finding blocks | `PARTIALLY VERIFIED` |
+| Actionability | **100%** | 91 / 91 raw numbered finding blocks | `PARTIALLY VERIFIED` |
 
-The discrepancy between 28 adjudicated reported findings and 29 raw numbered blocks is one case-02 spec output that split RGT-11 into two components (wrong `81` expectation and missing edge-case tests). They share the same root cause and file, so they were collapsed to one reported finding for precision. Both components were checked for evidence and actionability.
+The discrepancy between 88 adjudicated reported findings and 91 raw numbered blocks comes from three split findings across the 12 runs where two raw numbered items share the same root cause and file; they are collapsed to one reported finding for precision while every raw block is checked for evidence and actionability.
 
 ### 5.3 Per case
 
-| Case | Expected findings | Reported | Matched | False positives | Precision | Recall | Exact severity | Within one |
-|---|---:|---:|---:|---:|---:|---:|---:|---:|
-| case-01 Security boundaries | 6 | 13 | 12 | 1 | 92.3% (12/13) | 100% (12/12) | 83.3% (10/12) | 100% (12/12) |
-| case-02 Correctness/regressions | 6 | 15 | 12 | 3 | 80.0% (12/15) | 100% (12/12) | 50.0% (6/12) | 100% (12/12) |
+| Case | Expected findings | Runs | Reported | Matched | False positives | Precision | Recall | Exact severity | Within one |
+|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|
+| case-01 Security boundaries | 6 | 6 | 42 | 36 | 6 | 85.7% (36/42) | 100% (36/36) | 80.6% (29/36) | 100% (36/36) |
+| case-02 Correctness/regressions | 6 | 6 | 46 | 36 | 10 | 78.3% (36/46) | 100% (36/36) | 55.6% (20/36) | 97.2% (35/36) |
 
 ### 5.4 Per reviewer
 
-| Reviewer | Cases | Reported | Matched | False positives | Precision | Recall | Exact severity | Within one |
+| Reviewer | Runs | Reported | Matched | False positives | Precision | Recall | Exact severity | Within one |
 |---|---:|---:|---:|---:|---:|---:|---:|---:|
-| `spec-compliance-reviewer` | 2 | 14 | 12 | 2 | 85.7% (12/14) | 100% (12/12) | 58.3% (7/12) | 100% (12/12) |
-| `quality-unslop-reviewer` | 2 | 14 | 12 | 2 | 85.7% (12/14) | 100% (12/12) | 75.0% (9/12) | 100% (12/12) |
+| `spec-compliance-reviewer` | 6 | 41 | 36 | 5 | 87.8% (36/41) | 100% (36/36) | 61.1% (22/36) | 97.2% (35/36) |
+| `quality-unslop-reviewer` | 6 | 47 | 36 | 11 | 76.6% (36/47) | 100% (36/36) | 75.0% (27/36) | 100% (36/36) |
 
 ### 5.5 Unmatched findings counted as false positives
 
@@ -226,7 +226,7 @@ All differences were one severity level:
 
 - **Subagent lifecycle/profile enforcement:** `NOT RUN`. The evaluation did not exercise native subagent discovery, lifecycle, or platform tool-allowlist enforcement.
 - **Cross-runtime behavior:** no Claude Code run exists; Claude Code is blocked by a real 429 weekly limit.
-- **Variance:** one run per reviewer-case cell; no repeated-run stability estimate.
+- **Cross-runtime variance:** three runs per cell establish repeat stability on Antigravity CLI 1.5.31 / Gemini 4 Neon (High) only; variance across runtimes/models remains untested.
 - **Large-repository performance:** the fixtures are two small, manually authored snapshots.
 - **Adjudication independence:** one adjudicator against author-assigned ground truth; no second human adjudicator or inter-rater agreement statistic.
 
@@ -259,8 +259,9 @@ Historical reviewer-boundary observations (for example both reviewers running in
 
 ## 7. Limitations
 
-1. **One run per reviewer-case cell:** no variance estimate and no repeated-run stability check.
+1. **Single-runtime repeatability only:** three runs per reviewer-case cell provide a repeat-stability estimate on one runtime/model; variance across runtimes or models is untested.
 2. **One runtime/model:** Antigravity CLI 1.5.31 / Gemini 4 Neon (High); Claude Code is blocked by a real 429 weekly limit, so no cross-runtime comparison exists.
+3. **Reconstructed prompt for runs 02–03:** runs 01 executed at `8c2dae2` and runs 02–03 at `64df22d` with a reconstructed prompt (role files, snapshots, and ground-truth definitions are byte-identical between those commits).
 3. **Main-agent role variants:** the harness preserves the exact reviewer role text and declared read-only tools, but does not prove native subagent lifecycle, custom-agent discovery, or platform tool-allowlist enforcement.
 4. **Single adjudicator:** adjudication was performed by one adjudicator against author-assigned ground truth; no second human adjudicator or inter-rater agreement statistic exists.
 5. **Protocol false positives include real extras:** the four unmatched findings are real or plausible review observations not seeded in the ground truth; they are counted under the dataset protocol rather than silently excluded.
@@ -288,8 +289,8 @@ Historical reviewer-boundary observations (for example both reviewers running in
 |---|---|---|
 | Ground-truth dataset files and references | `VERIFIED` | `node benchmark/reviewer-ground-truth/check-dataset.js`; log `/private/tmp/sf-postci-reviewer-ground-truth-check.log` |
 | Expected findings and non-finding evidence markers | `VERIFIED` | Checker matches all 12 findings and 5 non-findings markers against snapshots |
-| Recorded run records and metric arithmetic | `VERIFIED` | Checker recomputes all metrics from the four raw runs; regression test tampers with metrics/adjudication and requires failure |
-| Native reviewer precision/recall/severity/overlap | `PARTIALLY VERIFIED` | Four actual Antigravity CLI runs in `evaluation-status.json` and `runs/`; precision 85.7%, recall 100%, severity 66.7%, within-one 100%, missed 0 |
+| Recorded run records and metric arithmetic | `VERIFIED` | Checker recomputes all metrics from all twelve raw runs; regression test tampers with metrics/adjudication and requires failure |
+| Native reviewer precision/recall/severity/overlap | `PARTIALLY VERIFIED` | Twelve actual Antigravity CLI runs (3 runs/cell) in `evaluation-status.json` and `runs/`; precision 81.8% (72/88), recall 100% (72/72), severity 68.1% (49/72), within-one 98.6% (71/72), missed 0 |
 | Native subagent lifecycle/profile enforcement | `NOT RUN` | Subagent-only profiles were not loadable through `agy --agent` 1.5.31 |
 | Claude Code native reviewer execution | `BLOCKED` | Actual HTTP 429 `usage_limit_reached`, weekly limit, reset `2026-12-17 07:00 Asia/Jakarta` |
 | Historical blind implementation quality scores | `PARTIALLY VERIFIED` / legacy single-evaluator evidence | `benchmark/results/baseline-results.json`; `benchmark/results/benchmark-report.md` §3.5 |

@@ -6,7 +6,7 @@ Controlled benchmark infrastructure for evaluating **Ship-Feature** against dire
 2. **Brownfield** (`scenarios/brownfield.md`): Extending an existing 3-layer Node.js task tracker (`src/store.js`, `src/service.js`, `src/server.js`) following `AGENTS.md` conventions while preserving untouched user files (`notes/wip.txt`, `notes/user-draft.txt`).
 3. **Bug Fixing** (`scenarios/bug-fixing.md`): Fixing additive discount capping, numeric input validation, and JSON/validation error handling in an invoice calculator.
 
-**Current benchmark status:** protocol campaign **`NOT RUN`** (0/12 pilot cells per runtime; 0/36 target runs per runtime). Antigravity quota is available as of 2026-12-16; Claude Code is blocked by a real HTTP 429 weekly limit until `2026-12-17 07:00 Asia/Jakarta`. Thirteen historical exploratory attempts are preserved and explicitly marked `counts_toward_protocol_target: false`. Deterministic CLI/context measurements, four raw reviewer runs, one isolated native Phase 1A smoke, and current-tree verification are recorded separately.
+**Current benchmark status:** protocol campaign **`NOT RUN`** (0/12 pilot cells per runtime; 0/36 target runs per runtime). Antigravity quota is available as of 2026-12-16; Claude Code is blocked by a real HTTP 429 weekly limit until `2026-12-17 07:00 Asia/Jakarta`. Thirteen historical exploratory attempts are preserved and explicitly marked `counts_toward_protocol_target: false`. Deterministic CLI/context measurements, twelve raw reviewer runs (3 runs/cell), one isolated native Phase 1A smoke, and current-tree verification are recorded separately.
 
 ## Layout
 
@@ -20,7 +20,7 @@ Controlled benchmark infrastructure for evaluating **Ship-Feature** against dire
 - `results/baseline-results.json`: Raw historical C0 / legacy B-baseline exploratory records and legacy blind scores, with schema v2 protocol metadata.
 - `results/post-improvement-results.json`: Historical deterministic measurements on committed `77d7989`, hardening verification for `44bb97f`/`f5ae049` (133 tests, QA remeasurement, validators, smoke checks), current-state metadata through `4405056` (CI #48; prior `39311f2` CI #47), historical exploratory live attempts, and limitations.
 - `results/benchmark-report.md`: Full report covering baseline, historical exploratory results, protocol status, deterministic measurements, confirmed findings, runtime/security/reviewer status, testing/CI, limitations, and evidence index.
-- `reviewer-ground-truth/`: Reviewer-evaluation dataset (`cases/` snapshots, `expected-findings.json`, `evaluation-status.json`, `runs/`, `check-dataset.js`). Dataset and run-record integrity pass; native reviewer evaluation is `PARTIALLY VERIFIED` from four Antigravity runs (precision 85.7%, recall 100%, exact severity 66.7%, within-one 100%, zero missed expected findings).
+- `reviewer-ground-truth/`: Reviewer-evaluation dataset (`cases/` snapshots, `expected-findings.json`, `evaluation-status.json`, `runs/`, `check-dataset.js`). Dataset and run-record integrity pass; native reviewer evaluation is `PARTIALLY VERIFIED` from twelve Antigravity runs (3 runs/cell; precision 81.8%, recall 100%, exact severity 68.1%, within-one 98.6%, zero missed expected findings).
 - `native-smoke/`: Isolated native runtime smoke evidence, separate from benchmark cells. One Antigravity Phase 1A PM/Architect run is `PARTIALLY VERIFIED`: valid 15-section contract, 8 ACs, one run, main-agent variant; full native E2E remains `NOT RUN`.
 
 ## Related reports
