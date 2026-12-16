@@ -134,7 +134,7 @@ Each fixed runtime/model campaign has **12 cells** (C0–C3 × 3 scenarios). The
 
 ### 2.3 Current protocol status
 
-Source: [`protocol-status.json`](protocol-status.json). **Overall status: `NOT RUN`.**
+Source: [`protocol-status.json`](protocol-status.json) & [`c0-c3-antigravity-pilot.json`](c0-c3-antigravity-pilot.json). **Overall status: `PARTIAL`** — **12/12 Google Antigravity in-session pilot cells `VERIFIED`** (1 run/cell across C0–C3 × greenfield, brownfield, bugfix on `gemini-4-neon-medium`); standalone `claude-code` and `antigravity-cli` 36-run (3 runs/cell) campaigns remain **`NOT RUN`**.
 
 | Campaign | Runtime / model | Pilot cells completed | Valid runs / target | Status | Blocker |
 |---|---|---:|---:|---|---|

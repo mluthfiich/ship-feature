@@ -2,7 +2,7 @@
   "$schema": "https://antigravity.google/schemas/v1/plugin.json",
   "name": "ship-feature",
   "displayName": "Ship Feature",
-  "version": "1.5.1",
+  "version": "1.5.2",
   "description": "End-to-end feature workflow with nine specialized agents: PM & Architect, Researcher, UI/UX Designer, SEO Specialist, Backend, Frontend, Spec Reviewer, Quality/Security/Audit Reviewer, and QA with one human approval gate.",
   "author": {
     "name": "mluthfiich",

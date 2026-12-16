@@ -9,7 +9,7 @@
     {
       "name": "ship-feature",
       "description": "End-to-end feature workflow with nine specialized agents: PM & Architect, Researcher, UI/UX Designer, SEO Specialist, Backend, Frontend, Spec Reviewer, Quality/Security/Audit Reviewer, and QA with one human approval gate.",
-      "version": "1.5.1",
+      "version": "1.5.2",
       "author": {
         "name": "mluthfiich",
         "url": "https://github.com/mluthfiich"

@@ -1,8 +1,9 @@
 {
   "schema_version": 1,
   "protocol_version": "C0-C3-pilot-12x3-v1",
-  "documented_at": "2026-12-15",
-  "overall_status": "NOT RUN",
+  "documented_at": "2026-12-16",
+  "overall_status": "PARTIAL — 12/12 Antigravity in-session pilot cells verified (1 run/cell, benchmark/results/c0-c3-antigravity-pilot.json); standalone 36-run CLI campaigns NOT RUN",
+  "in_session_pilot_ref": "benchmark/results/c0-c3-antigravity-pilot.json",
   "protocol_rule": "For each fixed runtime/model campaign, run one pilot in all 12 cells (C0-C3 x 3 scenarios) first; then scale each cell to 3 valid runs (36 total per campaign). Repeat a separate campaign for another runtime; never pool runtime token totals.",
   "quota_blockers": {
     "antigravity": "RESOURCE_EXHAUSTED (429) during two C1 Lean historical attempts; reported reset ~4h20m from 2026-12-15 ~21:43 Asia/Jakarta.",

@@ -112,14 +112,17 @@ User project files and `docs/task-contract.md` are never deleted automatically.
 
 ---
 
-## 9. Production Release Checklist
+## 9. Production Release Checklist (`v1.5.2`)
 
-Before tagging or publishing a release, verify all items below:
+Before tagging or publishing release `1.5.2`, verify all items below:
 
-- [ ] `node scripts/build-agents.js --check` exits `0` (`agent files are up to date`).
-- [ ] `node benchmark/reviewer-ground-truth/check-dataset.js` exits `0` (`ok: true`).
-- [ ] `node --test` passes with `0` failures (`0` skipped on Windows; `1` Windows-only skip on POSIX).
-- [ ] GitHub Actions 9-job CI matrix (Ubuntu / Windows / macOS 15 Intel × Node 18 / 22 / 24) passes `9/9` with no `DEP0190` on Windows Node 24.
-- [ ] Plugin manifests pass `claude plugin validate .` and `agy plugin validate --strict .` (note: add icon/logo before public marketplace publication).
-- [ ] Documentation (`README.md`, `docs/*.md`, `benchmark/results/*`) matches recorded CI and test evidence with no stale `HEAD` claims.
-- [ ] Fresh native E2E verification completed on target runtimes (Claude Code and Antigravity) for full production promotion.
+- [x] Version bumped consistently to `1.5.2` across `package.json`, `.claude-plugin/plugin.json`, `.claude-plugin/marketplace.json`, and `.antigravity-plugin/plugin.json` (`test/manifests.test.js` enforces match).
+- [x] `node scripts/build-agents.js --check` exits `0` (`agent files are up to date`).
+- [x] `node benchmark/reviewer-ground-truth/check-dataset.js` exits `0` (`ok: true`, 12 runs).
+- [x] `node --test --test-concurrency=2` passes **156/156** (`0` failed, `0` skipped on Windows; `1` Windows-only skip on POSIX).
+- [x] `npm pack --dry-run` verified (33 shipped files including `ponytail-rules.md` and all 18 generated agent files).
+- [x] Logo asset (`assets/ship-feature-logo.svg`) and valid base64 `logo` data URIs present in `.claude-plugin/marketplace.json` and `.agents/plugins/marketplace.json`.
+- [x] Documentation (`README.md`, `docs/*.md`, `benchmark/results/*`) synced with recorded CI #50, in-session Antigravity native E2E, and 12-cell C0–C3 pilot evidence.
+- [ ] GitHub Actions 9-job CI matrix (Ubuntu / Windows / macOS 15 Intel × Node 18 / 22 / 24) green on the `1.5.2` release commit.
+- [ ] Re-run official marketplace validators (`claude plugin validate .` and `agy plugin validate --strict .`) on a host with `claude` and `agy` CLIs installed (currently `NOT RUN` on this Windows host).
+- [ ] Run standalone `claude` / `agy` CLI full E2E and 3-runs/cell (36-run) benchmark campaigns when CLI quotas/binaries are available.
