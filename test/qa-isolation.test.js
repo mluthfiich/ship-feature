@@ -437,7 +437,8 @@ test('timeout terminates the QA child process tree, including a background grand
   ].join('\n'));
 
   try {
-    const timeoutMs = process.platform === 'win32' ? 1200 : 400;
+    // Generous timeout so cold Node startup for parent + grandchild cannot race the kill on loaded CI runners.
+    const timeoutMs = 5000;
     const res = await qa.runIsolated(ws, process.execPath, [parentScript], { logDir, timeoutMs });
     assert.strictEqual(res.status, 'INTERRUPTED');
     assert.strictEqual(res.timedOut, true);
@@ -682,7 +683,7 @@ test('timeout terminates a .cmd shim process tree, including a background grandc
   fs.writeFileSync(path.join(shimDir, 'run tree.cmd'), '@echo off\r\nnode "%~dp0parent.js" %*\r\n');
 
   try {
-    const res = await qa.runIsolated(ws, path.join(shimDir, 'run tree.cmd'), [], { logDir, timeoutMs: 1200 });
+    const res = await qa.runIsolated(ws, path.join(shimDir, 'run tree.cmd'), [], { logDir, timeoutMs: 5000 });
     assert.strictEqual(res.status, 'INTERRUPTED');
     assert.strictEqual(res.timedOut, true);
     assert.strictEqual(res.isolation.cleanedUp, true);
