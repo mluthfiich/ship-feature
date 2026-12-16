@@ -9,7 +9,7 @@
 
 ## Parsing and recording
 
-- Parse and route `$ARGUMENTS` once with `node scripts/workflow-check.js route -- <arguments>` (or `mode -- <arguments>` for parser-only output). It returns `mode`, `modeSource`, `selectionMode`, `selectedAgents`, `selectionSource`, `profile`, `risk`, `category`, `verification`, `featurePrompt`, and `prdPath`.
+- Parse and route `$ARGUMENTS` once with `node scripts/workflow-check.js route -- <arguments>` (or `mode -- <arguments>` for parser-only output). It returns `intentState` (`IMPLEMENTATION` | `TESTING` | `DOCUMENTATION` | `READ_ONLY` | `SPECIALIST` | `NEGATED` | `AMBIGUOUS`), `clarificationQuestion`, `mode`, `modeSource`, `selectionMode`, `selectedAgents`, `selectionSource`, `profile`, `risk`, `category`, `verification`, `featurePrompt`, and `prdPath`.
 - Accepts `--mode lean|standard|full` (`--mode=lean`), `--agent <id>`, `--agents <id,id>`, quoted prompts, and `@path-to-prd.md`. Rejects unknown `--*` options, unknown agents, duplicate/conflicting flags, and empty list entries.
 - Legacy contracts without `Profile:` default to `FULL` so historical formal-contract rules remain intact.
 

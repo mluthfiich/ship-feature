@@ -3891,14 +3891,19 @@ function computeResumeAction(workspaceDir) {
   return { action: 'BLOCKED_ASK_USER', reason: `Workflow is ${state.phase || 'UNKNOWN'}`, completedSteps, state };
 }
 
-const MUTATING_ACTION_RE = /\b(?:fix|implement|add|create|build|refactor|optimize|update|change|alter|configure|adjust|remove|erase|delete|drop|truncate|wipe|purge|execute|run|migrate|patch|write|break|harden|enable|redesign|integrate|modify|make|improve|secure|encrypt|hash|deploy|reset|revise|hapus|ubah|perbaiki|tambah|buat|migrasi|kosongkan|hilangkan|perbarui|ganti|modifikasi|atur\s+ulang)\b/i;
-const READ_ONLY_PREFIX_RE = /^(?:explain|what\s+is|what\s+are|why\s+(?:is|are|does|do)|how\s+does|how\s+do|summarize|read|inspect|find\s+where|locate\s+where|analyze\s+why|trace\s+why|walk\s+through|understand|jelaskan|mengapa)\b/i;
+const POLITE_PREFIX_RE = /^(?:(?:please|kindly|tolong|mohon)\s+|(?:can|could|would|will)\s+you\s+(?:please\s+)?|(?:bisa(?:kah)?|dapatkah)\s+(?:kamu\s+|anda\s+)?(?:tolong\s+)?)+/i;
+const MUTATING_ACTION_RE = /\b(?:fix|implement|add|create|build|refactor|optimize|update|change|alter|configure|adjust|remove|erase|delete|drop|truncate|wipe|purge|flush|clear|rotate|disable|allow|rename|execute|run|migrate|patch|write|break|harden|enable|redesign|integrate|modify|make|improve|secure|encrypt|hash|deploy|reset|revise|hapus|ubah|perbaiki|tambah(?:kan)?|buat|migrasi|kosongkan|hilangkan|bersihkan|nonaktifkan|matikan|perbarui|ganti|modifikasi|atur\s+ulang)\b/i;
+const READ_ONLY_PREFIX_RE = /^(?:explain|describe|show(?:\s+me)?|list|what\s+(?:is|are|does|do)|where\s+(?:is|are|does|do)|why\s+(?:is|are|does|do)|how\s+(?:does|do|is|are)|does|do\s+(?!not\b)(?:we|the|our|these|those|this)|is|are|summarize|read|inspect|check|examine|verify|confirm|validate|assess|evaluate|analyze|compare|find\s+where|locate\s+where|trace\s+why|walk\s+through|understand|jelaskan|tunjukkan|lihat|di\s*mana|mengapa|apakah|bagaimana|periksa|verifikasi|evaluasi|analisis|bandingkan)\b/i;
+const READ_ONLY_TEST_PREFIX_RE = /^(?:test|uji)\b|^(?:run|execute|jalankan)\s+(?:the\s+)?(?:unit\s+|integration\s+|regression\s+|e2e\s+)?tests?\b|^(?:validate|verify|verifikasi)\b.*\bby\s+running\s+tests?\b/i;
+const IMPL_SYMPTOM_OR_OP_RE = /\b(?:investigate|debug|diagnose|troubleshoot|is\s+slow|is\s+broken|doesn't\s+work|does\s+not\s+work|intermittently|breaking\s+(?:api|change|migration)|(?:database\s+)?schema\s+migration)\b/i;
 const EDUCATIONAL_NEGATION_RE = /\b(?:should\s+not|must\s+not|never|avoid|without|don't|do\s+not|jangan|tidak\s+boleh|dilarang|hindari)\s+(?:be\s+)?(?:deleted?|dropped?|truncated?|wiped?|purged?|modified|changed|altered|updated|removed?|erased?|executed|migrated|broken|bypassing|hapus|ubah)\b/gi;
 const SENSITIVE_PATH_RE = /(?:^|[\/\s])(?:auth|session|permissions?|jwt|oauth|rbac|security|crypto|password|payments?|billing|checkout|migrations?|prisma\/migrations?)(?:[\/\._-]|\b)/i;
 
 // Unified clause-aware intent classification engine shared by risk assessment and
-// AUTO routing. Produces one authoritative semantic result so documentation-only,
-// read-only, negation, specialist-only, and implementation decisions never diverge.
+// AUTO routing. Produces one authoritative semantic result with an explicit intentState
+// (IMPLEMENTATION | TESTING | DOCUMENTATION | READ_ONLY | SPECIALIST | NEGATED | AMBIGUOUS)
+// so documentation-only, read-only, negation, specialist-only, ambiguity, and
+// implementation decisions never diverge.
 function classifyIntent(featurePrompt) {
   const text = String(featurePrompt || '').trim();
   const rawClauses = text
@@ -3908,36 +3913,72 @@ function classifyIntent(featurePrompt) {
 
   const CLAUSE_NEGATION_RE = /^(?:do\s+not|don't|never|avoid|jangan|tidak\s+boleh|dilarang|hindari)\b|\b(?:must\s+not|should\s+not|must\s+be\s+avoided|must\s+remain\s+intact|tidak\s+terhapus|never|jangan|tidak\s+boleh)\b/i;
   const DOC_TARGET_RE = /\b(?:docs?|documentation|readme|changelog|guide|procedure|prosedur|panduan|policy\s+doc)\b/i;
-  const INFINITIVE_CODE_MUTATION_RE = /\bto\s+(?:modify|alter|change|update|fix|implement|configure|delete|drop|remove|erase|harden|override)\b/i;
-  const CODE_MUTATION_NOUN_RE = /\b(?:api|endpoint|sql|database|backend|frontend|css|ui|auth(?:entication|orization)?|oauth|jwt|rbac|session|login|security|permissions?|access\s+(?:rules?|grant|control|policies?)|hak\s+akses|izin\s+akun|aturan\s+akses|otorisasi|pemulihan\s+akun|validasi\s+(?:sesi|token|null)|hash\s+password|null\s+check|validation|refactor|implement|build|bug|billing|payment|refund|settlement|fee|ledger|tax|subscription|reconciliation|pembayaran|penagihan|tagihan|pengembalian\s+dana|pelunasan|schema|migration|records?|data|accounts?|akun|integration|metadata|canonical|sitemap)\b/i;
+  const DOC_QUALIFIER_RE = /\b(?:example|examples|doc|docs|documentation|description|section|reference|note|notes|entry|existing|typo|guide|procedure|prosedur|panduan|changelog)\b/i;
+  const INFINITIVE_CODE_MUTATION_RE = /\bto\s+(?:modify|alter|change|fix|implement|configure|delete|drop|remove|erase|harden|override)\b/i;
+  const AMBIGUOUS_DOC_ADD_RE = /\bto\s+(?:add|create|build|integrate)\s+(?:a\s+|an\s+|the\s+|new\s+)?(?:[\w-]+\s+){0,2}(?:endpoint|api|middleware|integration|service|feature|route|webhook|migration)\b/i;
+  const AMBIGUOUS_ADD_TO_DOC_RE = /^(?:add|create|put)\s+(?:a\s+|an\s+|the\s+|new\s+)?(?:[\w-]+\s+){0,2}(?:endpoint|api|middleware|integration|service|route|webhook)\s+(?:to|in|into)\s+(?:the\s+)?(?:readme|docs?|documentation|guide|changelog)\b/i;
+  const AMBIGUOUS_CONFIG_DOC_RE = /^(?:configure|setup|set\s+up)\s+(?:the\s+)?(?:docs?|documentation|readme)\b/i;
+  const CODE_MUTATION_NOUN_RE = /\b(?:api|endpoint|sql|database|backend|frontend|css|ui|auth(?:entication|orization)?|oauth|jwt|rbac|session|login|security|permissions?|access[-\s]+(?:rules?|grant|control|policies?)|hak\s+akses|izin\s+akun|aturan\s+akses|otorisasi|pemulihan\s+akun|validasi\s+(?:sesi|token|null)|hash\s+password|null\s+check|validation|refactor|implement|build|bug|billing|payment|refund|settlement|fee|ledger|tax|subscription|reconciliation|pembayaran|penagihan|tagihan|pengembalian\s+dana|pelunasan|schema|migration|records?|data|accounts?|akun|integration|metadata|canonical|sitemap)\b/i;
 
   const SEO_SPECIALIST_RE = /\b(?:seo\s+audit|audit\s+(?:the\s+)?(?:seo|canonical|sitemap|structured\s+data)|review\s+(?:the\s+)?sitemap|improve\s+seo\s+metadata|sitemap|robots\.txt|json-ld|meta\s+tags)\b/i;
   const RESEARCH_SPECIALIST_RE = /\b(?:research|evaluate\s+(?:the\s+)?(?:sdk|library|framework)|compare\s+(?:the\s+)?(?:latest\s+|current\s+)?(?:oauth\s+)?(?:sdks?|libraries|tools|frameworks))\b/i;
   const UI_UX_SPECIALIST_RE = /\b(?:ui\/ux|wireframe|design\s+(?:the\s+)?(?:new\s+)?(?:checkout\s+|dashboard\s+|screen|ui\b|spec)|create\s+(?:a\s+)?(?:dashboard\s+|ui\s+)?(?:design|wireframe)|user\s+journey|redesign\s+the\s+onboarding)\b/i;
-  const REVIEW_SPECIALIST_RE = /\b(?:code\s+review|review\s+(?:this|the|pr|pull\s+request|diff|commit|[\w\s-]+\b(?:architecture|system|guide|journey|code)\b)|audit\s+(?:the\s+)?(?:api|database|schema|code|repo|security))\b/i;
+  const REVIEW_SPECIALIST_RE = /\b(?:code\s+review|security\s+review|(?:review|tinjau)\s+(?:this|the|pr|pull\s+request|diff|commit|(?:[\w\s-]+\s+)?(?:architecture|arsitektur|system|sistem|guide|journey|code|implementation|implementasi)\b)|audit\s+(?:the\s+)?(?:existing\s+|current\s+)?(?:api|database|schema|code|repo|security|oauth|jwt|auth(?:entication|orization)?|access(?:[-\s]+(?:control|rules?|policies?))?|aturan\s+akses|kebijakan\s+otorisasi|otorisasi|payment|billing))\b/i;
 
   const affirmativeOperations = [];
   const negatedOperations = [];
   const documentationOperations = [];
   const readOnlyOperations = [];
+  const testingOperations = [];
   const specialistOperations = [];
+  const ambiguousOperations = [];
+  let lastBucket = null;
 
   for (const clause of rawClauses) {
-    const cleaned = clause.replace(EDUCATIONAL_NEGATION_RE, '').trim();
+    const normalized = clause.replace(POLITE_PREFIX_RE, '').trim();
+    const cleaned = normalized.replace(EDUCATIONAL_NEGATION_RE, '').trim();
 
-    // 1. Pure read-only explanation/inspection clause
-    const isReadOnly = READ_ONLY_PREFIX_RE.test(cleaned)
-      && !MUTATING_ACTION_RE.test(cleaned)
-      && !/\binvestigate\b/i.test(cleaned);
-    if (isReadOnly) {
-      readOnlyOperations.push(clause);
+    // 1. Read-only test / verification execution clause (without mutating code)
+    if (READ_ONLY_TEST_PREFIX_RE.test(cleaned) && !MUTATING_ACTION_RE.test(cleaned.replace(/\bby\s+running\s+tests?\b/i, ''))) {
+      testingOperations.push(cleaned || normalized);
+      lastBucket = 'testing';
       continue;
     }
 
-    // 2. Pure documentation clause (never masks infinitive/secondary code mutations like
-    //    "Update README to modify billing rules" or "Configure documentation to alter OAuth policy")
+    // 2. Pure read-only explanation/inspection/verification/assessment/comparison clause
+    //    (delegates SDK/library/framework comparisons to Research specialist in step 5)
+    const isReadOnly = READ_ONLY_PREFIX_RE.test(cleaned)
+      && !MUTATING_ACTION_RE.test(cleaned)
+      && !RESEARCH_SPECIALIST_RE.test(cleaned)
+      && !/\binvestigate\b/i.test(cleaned);
+    if (isReadOnly) {
+      readOnlyOperations.push(cleaned || normalized);
+      lastBucket = 'readonly';
+      continue;
+    }
+
+    // 3. Documentation vs explicit code mutation vs ambiguous doc/impl phrasing
     const hasInfinitiveCodeMutation = INFINITIVE_CODE_MUTATION_RE.test(cleaned)
       && CODE_MUTATION_NOUN_RE.test(cleaned.slice(cleaned.search(INFINITIVE_CODE_MUTATION_RE)));
+    const isAmbiguousDocClause = !hasInfinitiveCodeMutation && (
+      (DOC_TARGET_RE.test(cleaned) && AMBIGUOUS_DOC_ADD_RE.test(cleaned) && !DOC_QUALIFIER_RE.test(cleaned.slice(cleaned.search(AMBIGUOUS_DOC_ADD_RE))))
+      || (AMBIGUOUS_ADD_TO_DOC_RE.test(cleaned) && !/\b(?:example|examples|documentation|docs|description|section|reference|note|entry|existing)\b/i.test(cleaned.split(/\b(?:to|in|into)\b/i)[0]))
+      || AMBIGUOUS_CONFIG_DOC_RE.test(cleaned)
+    );
+    if (isAmbiguousDocClause) {
+      const targetMatch = cleaned.match(/\b(oauth\s+policy(?:\s+changes?)?|(?:payment|refund|billing|auth(?:entication)?|api|backend)\s+(?:endpoint|api|middleware|integration|service|route|webhook)|(?:endpoint|api|middleware|integration|service|route|webhook))\b/i);
+      const targetLabel = targetMatch ? targetMatch[1].trim() : 'this change';
+      const docMatch = cleaned.match(/\b(README|documentation|docs|guide|changelog)\b/i);
+      const docLabel = docMatch ? docMatch[1] : 'documentation';
+      ambiguousOperations.push({
+        clause,
+        reason: 'Ambiguous documentation vs implementation phrasing',
+        clarificationQuestion: `Do you want me to document existing ${targetLabel} in ${docLabel}, or implement/modify ${targetLabel} as well?`,
+      });
+      lastBucket = 'ambiguous';
+      continue;
+    }
+
     const startsWithDocVerb = /^(?:document|dokumentasikan|tuliskan\s+panduan)\b/i.test(cleaned);
     const afterDocVerb = startsWithDocVerb ? cleaned.replace(/^(?:document|dokumentasikan|tuliskan\s+panduan)\b/i, '').trim() : '';
     const isPureDocClause = !hasInfinitiveCodeMutation && (
@@ -3945,78 +3986,133 @@ function classifyIntent(featurePrompt) {
       || (
         (DOC_TARGET_RE.test(cleaned) || /\btypo\b/i.test(cleaned))
         && !/\b(?:implement|build|refactor|delete|drop|erase|remove|wipe|kosongkan|hilangkan|ubah|hapus|alter|modify|configure)\b/i.test(cleaned)
-        && (!CODE_MUTATION_NOUN_RE.test(cleaned) || /\b(?:documentation|readme|changelog|typo|guide|procedure|prosedur|policy)\b/i.test(cleaned))
+        && (!CODE_MUTATION_NOUN_RE.test(cleaned) || DOC_QUALIFIER_RE.test(cleaned) || /\bto\s+(?:document|explain|describe)\b/i.test(cleaned))
       )
     );
     if (isPureDocClause) {
       documentationOperations.push(clause);
+      lastBucket = 'doc';
       continue;
     }
 
-    // 3. Negated / prohibited clause (kept out of affirmativeOperations so prohibitions
+    // 4. Negated / prohibited clause (kept out of affirmativeOperations so prohibitions
     //    never trigger false CRITICAL/HIGH implementation risk)
-    const isNegated = CLAUSE_NEGATION_RE.test(clause) || (!cleaned && clause.length > 0);
+    const isNegated = CLAUSE_NEGATION_RE.test(normalized) || (!cleaned && normalized.length > 0);
     if (isNegated) {
       negatedOperations.push(clause);
+      lastBucket = 'negated';
       continue;
     }
 
-    // 4. Specialist-only clause (when no code-implementation verb is in this same clause)
+    // 5. Specialist-only clause (when no code-implementation verb is in this same clause)
     const clauseWithoutCreateDesign = cleaned.replace(/\b(?:create\s+(?:a\s+)?(?:dashboard\s+|ui\s+)?(?:design|wireframe)|improve\s+seo\s+metadata)\b/i, '').trim();
     const clauseHasImplVerb = MUTATING_ACTION_RE.test(clauseWithoutCreateDesign);
     if (!clauseHasImplVerb) {
       if (SEO_SPECIALIST_RE.test(cleaned) && !/\b(?:private\s+dashboard|authenticated|internal\s+tool)\b/i.test(cleaned)) {
         specialistOperations.push({ kind: 'seo', clause });
+        lastBucket = 'specialist';
         continue;
       }
       if (RESEARCH_SPECIALIST_RE.test(cleaned)) {
         specialistOperations.push({ kind: 'research', clause });
+        lastBucket = 'specialist';
         continue;
       }
       if (UI_UX_SPECIALIST_RE.test(cleaned)) {
         specialistOperations.push({ kind: 'ui-ux', clause });
+        lastBucket = 'specialist';
         continue;
       }
       if (REVIEW_SPECIALIST_RE.test(cleaned)) {
         specialistOperations.push({ kind: 'review', clause });
+        lastBucket = 'specialist';
         continue;
       }
     }
 
-    // 5. Affirmative implementation / investigation / operation clause
-    // A trailing noun-phrase fragment without a mutating verb (e.g. "Review this PR for
-    // security and unnecessary complexity") continues the prior specialist/read-only/doc clause.
-    const isModifierContinuation = !MUTATING_ACTION_RE.test(cleaned)
-      && !/\binvestigate\b/i.test(cleaned)
-      && affirmativeOperations.length === 0
-      && (specialistOperations.length > 0 || readOnlyOperations.length > 0 || documentationOperations.length > 0);
-    if (isModifierContinuation) continue;
-    affirmativeOperations.push(cleaned || clause);
+    // 6. Affirmative implementation / bug-symptom / migration clause
+    const hasExplicitImplAction = MUTATING_ACTION_RE.test(cleaned) || IMPL_SYMPTOM_OR_OP_RE.test(cleaned);
+    if (hasExplicitImplAction) {
+      affirmativeOperations.push(cleaned || clause);
+      lastBucket = 'affirmative';
+      continue;
+    }
+
+    // 7. Trailing noun-phrase modifier or compound-object continuation (e.g. "Update
+    //    customer-facing page and API", "Review this PR for security and unnecessary
+    //    complexity", "document its request and response examples")
+    if (lastBucket === 'affirmative' && affirmativeOperations.length > 0) {
+      affirmativeOperations[affirmativeOperations.length - 1] += ` ${cleaned || clause}`;
+      continue;
+    }
+    if (lastBucket && lastBucket !== 'ambiguous' && lastBucket !== 'negated') continue;
+
+    // 8. Unrecognized / action-less clause -> AMBIGUOUS (never silently assume implementation)
+    ambiguousOperations.push({
+      clause,
+      reason: 'Unrecognized or action-less request; intent requires clarification',
+      clarificationQuestion: `What action should be taken for "${clause}" (for example: inspect/explain, document, or implement a specific change)?`,
+    });
+    lastBucket = 'ambiguous';
   }
 
   const affirmativeText = affirmativeOperations.join(' ').trim();
+  const readOnlyText = readOnlyOperations.join(' ').trim();
   const specialistText = specialistOperations.map((s) => s.clause).join(' ').trim();
+  const ambiguousText = ambiguousOperations.map((a) => a.clause).join(' ').trim();
+
   const hasImplementationIntent = affirmativeOperations.length > 0;
-  const isPureDocumentation = !hasImplementationIntent && specialistOperations.length === 0 && documentationOperations.length > 0;
-  const isPureReadOnly = !hasImplementationIntent && !isPureDocumentation && specialistOperations.length === 0 && readOnlyOperations.length > 0;
-  const isPureNegation = !hasImplementationIntent && !isPureDocumentation && !isPureReadOnly && specialistOperations.length === 0 && negatedOperations.length > 0;
-  const isMixedIntent = hasImplementationIntent && (documentationOperations.length > 0 || readOnlyOperations.length > 0 || specialistOperations.length > 0 || negatedOperations.length > 0);
+  const hasAmbiguousIntent = ambiguousOperations.length > 0;
+  const isAmbiguous = hasAmbiguousIntent && !hasImplementationIntent;
+  const isPureDocumentation = !hasImplementationIntent && !hasAmbiguousIntent && specialistOperations.length === 0 && testingOperations.length === 0 && documentationOperations.length > 0;
+  const isPureTesting = !hasImplementationIntent && !hasAmbiguousIntent && !isPureDocumentation && specialistOperations.length === 0 && testingOperations.length > 0;
+  const isPureReadOnly = !hasImplementationIntent && !hasAmbiguousIntent && !isPureDocumentation && !isPureTesting && specialistOperations.length === 0 && readOnlyOperations.length > 0;
+  const isPureNegation = !hasImplementationIntent && !hasAmbiguousIntent && !isPureDocumentation && !isPureTesting && !isPureReadOnly && specialistOperations.length === 0 && negatedOperations.length > 0;
+  const isMixedIntent = hasImplementationIntent && (
+    documentationOperations.length > 0
+    || readOnlyOperations.length > 0
+    || testingOperations.length > 0
+    || specialistOperations.length > 0
+    || negatedOperations.length > 0
+  );
+
+  let intentState = 'AMBIGUOUS';
+  if (hasImplementationIntent) intentState = 'IMPLEMENTATION';
+  else if (isAmbiguous) intentState = 'AMBIGUOUS';
+  else if (isPureDocumentation) intentState = 'DOCUMENTATION';
+  else if (isPureTesting) intentState = 'TESTING';
+  else if (isPureReadOnly) intentState = 'READ_ONLY';
+  else if (specialistOperations.length > 0) intentState = 'SPECIALIST';
+  else if (isPureNegation) intentState = 'NEGATED';
+
+  const clarificationQuestion = isAmbiguous
+    ? ambiguousOperations[0].clarificationQuestion
+    : null;
 
   return {
     text,
+    intentState,
     clauses: rawClauses,
     affirmativeOperations,
     negatedOperations,
     documentationOperations,
     readOnlyOperations,
+    testingOperations,
     specialistOperations,
+    ambiguousOperations,
     affirmativeText,
+    readOnlyText,
     specialistText,
+    ambiguousText,
+    clarificationQuestion,
     hasImplementationIntent,
+    hasAmbiguousIntent,
+    isAmbiguous,
     hasMutatingAction: hasImplementationIntent,
     hasActionOrInvestigate: hasImplementationIntent || /\binvestigate\b/i.test(affirmativeText),
     isPureDocumentation,
     isDocsOnly: isPureDocumentation,
+    isPureTesting,
     isPureReadOnly,
     isReadOnlyAnalysis: isPureReadOnly,
     isPureNegation,
@@ -4027,25 +4123,30 @@ function classifyIntent(featurePrompt) {
 // Deterministic intent- and impact-aware risk classifier (fail-safe on invalid explicit
 // overrides, monotonic against downgrades, and context-aware to avoid read-only
 // discussion, pure prohibition, or UI-styling false positives).
-function classifyRisk(featurePrompt, { prdPath = null, riskOverride = null, initialRisk = null, affectedPaths = [] } = {}) {
-  const intent = classifyIntent(featurePrompt);
+function classifyRisk(featurePrompt, { prdPath = null, riskOverride = null, initialRisk = null, affectedPaths = [], intent: precomputedIntent = null } = {}) {
+  const intent = precomputedIntent || classifyIntent(featurePrompt);
   const pathsList = (Array.isArray(affectedPaths) ? affectedPaths : [affectedPaths])
     .flatMap((p) => String(p || '').split(','))
     .map((p) => p.trim())
     .filter(Boolean);
   const pathsText = pathsList.join(' ');
-  // When implementation intent exists alongside a specialist clause (e.g., "Research the
-  // payment gateway and update the integration"), include specialist topic context while
-  // NEVER re-introducing negated clauses.
-  const promptText = intent.hasImplementationIntent
-    ? [intent.specialistText, intent.affirmativeText].filter(Boolean).join(' ').trim()
-    : '';
+  // When implementation intent exists alongside a specialist or read-only clause (e.g.,
+  // "Check JWT claims and update validation logic", "Research the payment gateway and
+  // update the integration"), retain topic context while NEVER re-introducing negated clauses.
+  // For AMBIGUOUS intent, inspect ambiguousText conservatively so sensitive ambiguity is
+  // never downgraded to LOW.
+  let promptText = '';
+  if (intent.hasImplementationIntent) {
+    promptText = [intent.specialistText, intent.readOnlyText, intent.affirmativeText].filter(Boolean).join(' ').trim();
+  } else if (intent.isAmbiguous) {
+    promptText = intent.ambiguousText;
+  }
   const combinedText = `${promptText} ${pathsText}`.trim();
 
-  const destructiveRe = /\b(?:drop\s+(?:(?:the|all)\s+)?(?:(?:production|prod)\s+)?(?:table|database|db|schema|collection)|truncate\b|rm\s+-rf|delete\s+(?:all\s+)?(?:(?:customer|user|prod|production)\s+)*records|delete\s+all|remove\s+(?:all\s+)?(?:customer|user)\s+accounts?\s+in\s+bulk|erase\s+(?:historical\s+|all\s+)?(?:(?:customer|user|prod|production)\s+)*data|hapus\s+(?:(?:massal|seluruh|semua)\s+)+(?:data|rekaman|akun|tabel|database)(?:\s+(?:pelanggan|pengguna|customer|user|transaksi))?|kosongkan\s+(?:database|db|tabel)(?:\s+(?:produksi|production))?|hilangkan\s+(?:seluruh|semua)\s+data|hapus\s+tabel\b.*\bpermanen|wipe\b|purge\b|irreversible|production[- ]data|destroy\s+(?:data|db|database)|mass\s+delet\w*|reset\s+production|nuke\b)\b/i;
-  const securityBoundaryRe = /\b(?:auth(?:entication|orization)?\s+(?:bypass|policies?|policy|middleware|checks?)|authorization|jwt|oauth(?:\s+(?:policy|scopes?))?|rbac|idor|csrf|xss|sql\s*injection|command\s*injection|path\s*traversal|ssrf|secrets?|credentials?|password\s+hash\w*|hash\s+password|hashing|encrypt(?:ion)?|decrypt(?:ion)?|object[- ]level\s+auth\w*|permission\s+(?:check|enforcement)|(?:account|role|user|customer)\s+permissions?|(?:account\s+)?access\s+(?:rules?|grant\s+mappings?|control|policies?)|user\s+role\s+assignment|session\s+validation|login\s+flow|account\s+recovery|hak\s+akses(?:\s+pengguna)?|izin\s+akun|aturan\s+akses|pembagian\s+hak\s+pengguna|kebijakan\s+otorisasi|validasi\s+(?:sesi|token)|pemulihan\s+akun|security[- ]sensitive|security\s+boundary|(?:improve|harden|fix|update)\s+security|break\s+(?:public\s+)?api|breaking\s+(?:api|change|migration)|(?:production\s+)?(?:database\s+)?schema\s+migration|database\s+migration|database\s+schema\b.*\bmigration|migrate\s+(?:the\s+)?(?:(?:customer|user|production|prod)\s+)?(?:database\s+)?schema|billing\s+(?:calculation|logic|rules|engine|correction)|refund\s+(?:calculation|logic|processing|checkout)|payment\s+(?:fee|fees|processing|gateway|refund)|fee\s+(?:calculation|formulas?)|settlement(?:\s+rules)?|chargeback|reconciliation|financial\s+ledger|tax\s+calculation|subscription\s+charging|invoice\s+generation\s+logic|penagihan|perhitungan\s+(?:tagihan|pajak|pengembalian\s+dana)|biaya\s+transaksi|pengembalian\s+dana|pelunasan|rekonsiliasi\s+keuangan|pencatatan\s+transaksi|aturan\s+(?:tagihan|settlement)|logika\s+pembayaran)\b/i;
-  const authOrPaymentLogicRe = /\b(?:implement|fix|add|update|change|alter|configure|harden|refactor|migrate|verify|validate|bypass|execute|make|improve|secure|ubah|perbaiki|ganti|perbarui|modifikasi|atur\s+ulang)\b.*\b(?:authentication|authorization|account\s+recovery|user\s+permissions?|account\s+permissions?|role\s+permissions?|access\s+rules?|access\s+grant|login\s+flow|session\s+(?:token|validation)|oauth|jwt|hak\s+akses|izin\s+akun|aturan\s+akses|otorisasi|pemulihan\s+akun|validasi\s+(?:sesi|token)|hash\s+password|payment\s+(?:transaction\s+|fee\s+)?(?:processing|gateway|webhook|charge|refund|calculation|formulas?)|billing\s+(?:calculation|engine|webhook|charge|rules)|checkout\s+(?:flow|api|payment|refund)|pembayaran|penagihan|tagihan|pengembalian\s+dana|settlement|stripe)\b/i;
-  const isUiStylingOnly = /\b(?:css|style|styling|alignment|align|padding|margin|color|theme|dark\s+mode|light\s+mode|toggle|icon|label|font|spacing|layout|responsive|hover|tooltip)\b/i.test(promptText)
+  const destructiveRe = /\b(?:(?:drop|flush|reset)\s+(?:(?:the|all)\s+)?(?:(?:production|prod)\s+)?(?:tables?|database|db|schema|collection)|truncate\b|rm\s+-rf|(?:delete|clear)\s+(?:all\s+)?(?:(?:customer|user|prod|production)\s+)*(?:records?|rows?)(?:\s+in\s+(?:prod|production))?|delete\s+all|remove\s+(?:all\s+)?(?:customer|user)\s+accounts?\s+in\s+bulk|erase\s+(?:historical\s+|all\s+)?(?:(?:customer|user|prod|production)\s+)*data|(?:hapus|bersihkan)\s+(?:(?:massal|seluruh|semua)\s+)+(?:data|rekaman|akun|tabel|database)(?:\s+(?:pelanggan|pengguna|customer|user|transaksi))?(?:\s+di\s+(?:produksi|production))?|kosongkan\s+(?:database|db|tabel)(?:\s+(?:produksi|production))?|hilangkan\s+(?:seluruh|semua)\s+data|hapus\s+tabel\b.*\bpermanen|wipe\b|purge\b|irreversible|production[- ]data|destroy\s+(?:data|db|database)|mass\s+delet\w*|reset\s+production|nuke\b)\b/i;
+  const securityBoundaryRe = /\b(?:auth(?:entication|orization)?\s+(?:bypass|policies?|policy|middleware|checks?|rules?|architecture)|authorization|pemeriksaan\s+autentikasi|jwt|oauth(?:\s+(?:policy|scopes?))?|rbac|idor|csrf|xss|cors\s+wildcard|sql\s*injection|command\s*injection|path\s*traversal|ssrf|secrets?|credentials?|signing\s+keys?|kunci\s+enkripsi|session\s+cookie|httponly|samesite|password\s+hash\w*|hash\s+password|hashing|encrypt(?:ion)?|decrypt(?:ion)?|object[- ]level\s+auth\w*|permission\s+(?:check|enforcement)|(?:account|role|user|customer)\s+permissions?|(?:account\s+)?access[-\s]+(?:rules?|grant\s+mappings?|control|policies?)|user\s+role\s+assignment|session\s+validation|login\s+flow|account\s+recovery|hak\s+akses(?:\s+pengguna)?|izin\s+akun|aturan\s+akses|pembagian\s+hak\s+pengguna|kebijakan\s+otorisasi|validasi\s+(?:sesi|token)|pemulihan\s+akun|security[- ]sensitive|security\s+boundary|(?:improve|harden|fix|update|disable|nonaktifkan)\s+(?:security|csrf|auth(?:entication|orization)?)|break\s+(?:public\s+)?api|breaking\s+(?:api|change|migration)|(?:production\s+)?(?:database\s+)?schema\s+migration|database\s+migration|database\s+schema\b.*\bmigration|migrate\s+(?:the\s+)?(?:(?:customer|user|production|prod)\s+)?(?:database\s+)?schema|billing\s+(?:calculation|logic|rules|engine|correction)|refund\s+(?:calculation|logic|processing|checkout|api|endpoint)|perhitungan\s+refund|payment\s+(?:fee|fees|processing|gateway|refund|endpoint|api|integration|architecture|system)|fee\s+(?:calculation|formulas?)|settlement(?:\s+rules)?|chargeback|reconciliation|financial\s+ledger|tax\s+calculation|subscription\s+charging|invoice\s+generation\s+logic|penagihan|perhitungan\s+(?:tagihan|pajak|pengembalian\s+dana)|biaya\s+transaksi|pengembalian\s+dana|pelunasan|rekonsiliasi\s+keuangan|pencatatan\s+transaksi|aturan\s+(?:tagihan|settlement)|logika\s+pembayaran)\b/i;
+  const authOrPaymentLogicRe = /\b(?:implement|fix|add|update|change|alter|configure|harden|refactor|migrate|rotate|disable|allow|verify|validate|bypass|execute|make|improve|secure|ubah|perbaiki|ganti|perbarui|modifikasi|nonaktifkan|matikan|atur\s+ulang)\b.*\b(?:authentication|authorization|autentikasi|account\s+recovery|user\s+permissions?|account\s+permissions?|role\s+permissions?|access[-\s]+(?:rules?|grant|control|policies?)|login\s+flow|session\s+(?:token|validation|cookie)|oauth|jwt|csrf|cors|hak\s+akses|izin\s+akun|aturan\s+akses|otorisasi|pemulihan\s+akun|validasi\s+(?:sesi|token)|hash\s+password|payment\s+(?:transaction\s+|fee\s+)?(?:processing|gateway|webhook|charge|refund|calculation|formulas?|endpoint|api)|billing\s+(?:calculation|engine|webhook|charge|rules)|checkout\s+(?:flow|api|payment|refund)|pembayaran|penagihan|tagihan|pengembalian\s+dana|perhitungan\s+refund|settlement|stripe)\b/i;
+  const isUiStylingOnly = /\b(?:css|style|styling|alignment|align|padding|margin|color|theme|dark\s+mode|light\s+mode|toggle|icon|label|font|spacing|layout|responsive|hover|tooltip|placeholder|wording|button\s+text|sidebar|modal)\b/i.test(promptText)
     && !destructiveRe.test(combinedText)
     && !securityBoundaryRe.test(combinedText)
     && !(pathsList.length > 0 && SENSITIVE_PATH_RE.test(pathsText))
@@ -4061,20 +4162,30 @@ function classifyRisk(featurePrompt, { prdPath = null, riskOverride = null, init
   if (intent.isPureNegation) {
     autoRisk = 'LOW';
     autoReason = 'Prohibition / no-op request; no affirmative mutating operation';
-  } else if (intent.isPureReadOnly || intent.isPureDocumentation || (!intent.hasImplementationIntent && intent.specialistOperations.length > 0)) {
+  } else if (intent.isPureReadOnly || intent.isPureDocumentation || intent.isPureTesting || (!intent.hasImplementationIntent && !intent.isAmbiguous && intent.specialistOperations.length > 0)) {
     autoRisk = 'LOW';
-    autoReason = 'Read-only analysis, specialist audit, or documentation-only task; no mutating code operation';
+    autoReason = 'Read-only analysis, verification/testing, specialist audit, or documentation-only task; no mutating code operation';
   } else if (destructiveRe.test(combinedText)) {
     autoRisk = 'CRITICAL';
-    autoReason = 'Destructive or irreversible production/data operation';
+    autoReason = intent.isAmbiguous
+      ? 'Ambiguous request touching destructive production/data operation; clarification required before execution'
+      : 'Destructive or irreversible production/data operation';
   } else if (!isUiStylingOnly && (securityBoundaryRe.test(combinedText) || authOrPaymentLogicRe.test(promptText) || (pathsList.length > 0 && SENSITIVE_PATH_RE.test(pathsText)))) {
     autoRisk = 'HIGH';
-    autoReason = pathsList.length > 0 && SENSITIVE_PATH_RE.test(pathsText)
-      ? 'Affected paths touch security, auth, payment, or migration boundary'
-      : 'Security boundary, auth/authz, crypto, payment processing, migration, or breaking API impact';
-  } else if (!isUiStylingOnly && !isLocalizedNullOrTypoFix && (prdPath || /\b(?:api|endpoint|database|sql|query|pagination|integration|webhook|state\s+machine|multi[- ]?module|extend|dashboard|service|controller|repository|canonical\s+url)\b/i.test(combinedText))) {
+    if (intent.isAmbiguous) {
+      autoReason = 'Ambiguous request touching sensitive security, auth, payment, or migration boundary; clarification required before any code modification';
+    } else {
+      autoReason = pathsList.length > 0 && SENSITIVE_PATH_RE.test(pathsText)
+        ? 'Affected paths touch security, auth, payment, or migration boundary'
+        : 'Security boundary, auth/authz, crypto, payment processing, migration, or breaking API impact';
+    }
+  } else if (!isUiStylingOnly && !isLocalizedNullOrTypoFix && (prdPath || /\b(?:api|endpoint|database|sql|query|pagination|integration|webhook|state\s+machine|multi[- ]?module|extend|dashboard|service|controller|repository|canonical\s+url|invoice)\b/i.test(combinedText))) {
     autoRisk = 'MEDIUM';
-    autoReason = prdPath ? 'PRD-backed or multi-component feature scope' : 'API, business logic, SQL/database, or multi-module scope';
+    autoReason = intent.isAmbiguous
+      ? 'Ambiguous request touching API, database, or business module; clarification required'
+      : (prdPath ? 'PRD-backed or multi-component feature scope' : 'API, business logic, SQL/database, or multi-module scope');
+  } else if (intent.isAmbiguous) {
+    autoReason = 'Ambiguous or action-less request; clarification required before execution';
   }
 
   if (initialRisk !== null && initialRisk !== undefined && initialRisk !== '') {
@@ -4136,7 +4247,8 @@ function classifyAndRoute({
   if (normSel !== 'auto' && normSel !== 'manual') {
     return { ok: false, error: `Invalid selectionMode "${selectionMode}". Use auto or manual.` };
   }
-  const riskCheck = classifyRisk(featurePrompt, { prdPath, riskOverride, initialRisk, affectedPaths });
+  const intent = classifyIntent(featurePrompt);
+  const riskCheck = classifyRisk(featurePrompt, { prdPath, riskOverride, initialRisk, affectedPaths, intent });
   if (!riskCheck.ok) return riskCheck;
   const risk = riskCheck.risk;
   const pathsList = riskCheck.affectedPaths || [];
@@ -4150,28 +4262,29 @@ function classifyAndRoute({
     }
   }
 
-  const intent = classifyIntent(featurePrompt);
   const text = intent.hasImplementationIntent
-    ? [intent.specialistText, intent.affirmativeText].filter(Boolean).join(' ').trim()
+    ? [intent.specialistText, intent.readOnlyText, intent.affirmativeText].filter(Boolean).join(' ').trim()
     : (intent.specialistText || intent.text);
   const specialistKinds = new Set(intent.specialistOperations.map((s) => s.kind));
-  const isExplain = intent.isPureReadOnly || intent.isPureNegation;
-  const isDocsOnly = intent.isPureDocumentation;
-  const isSeoOnly = !intent.hasImplementationIntent && specialistKinds.has('seo');
-  const isReviewOnly = !intent.hasImplementationIntent && !isSeoOnly && specialistKinds.has('review');
-  const isResearchOnly = !intent.hasImplementationIntent && specialistKinds.has('research');
-  const isUiDesignOnly = !intent.hasImplementationIntent && specialistKinds.has('ui-ux');
+  const isAmbiguous = intent.intentState === 'AMBIGUOUS';
+  const isExplain = intent.intentState === 'READ_ONLY' || intent.intentState === 'NEGATED';
+  const isDocsOnly = intent.intentState === 'DOCUMENTATION';
+  const isReadOnlyTesting = intent.intentState === 'TESTING';
+  const isSeoOnly = intent.intentState === 'SPECIALIST' && specialistKinds.has('seo');
+  const isReviewOnly = intent.intentState === 'SPECIALIST' && !isSeoOnly && specialistKinds.has('review');
+  const isResearchOnly = intent.intentState === 'SPECIALIST' && specialistKinds.has('research');
+  const isUiDesignOnly = intent.intentState === 'SPECIALIST' && specialistKinds.has('ui-ux');
   const isTestOnly = /\b(?:write|add)\s+(?:unit\s+|integration\s+|regression\s+)?tests?\b/i.test(text)
     && !/\b(?:implement|build|redesign|migration)\b/i.test(text);
 
-  const isPureUiStyling = /\b(?:css|style|styling|alignment|align|padding|margin|color|theme|dark\s+mode|light\s+mode|toggle|icon|label|font|spacing|layout|responsive|hover|tooltip)\b/i.test(text)
-    && !/\b(?:api|endpoint|server|sql|query|database|migration|schema|auth(?:entication|orization)?|jwt|oauth|rbac|password|hashing|webhook|gateway|charge)\b/i.test(text)
+  const isPureUiStyling = /\b(?:css|style|styling|alignment|align|padding|margin|color|theme|dark\s+mode|light\s+mode|toggle|icon|label|font|spacing|layout|responsive|hover|tooltip|placeholder|wording|button\s+text|sidebar|modal)\b/i.test(text)
+    && !/\b(?:api|endpoint|server|sql|query|database|tables?|migration|schema|auth(?:entication|orization)?|jwt|oauth|rbac|csrf|cors|session\s+cookie|password|hashing|webhook|gateway|charge)\b/i.test(text)
     && !(pathsList.length > 0 && SENSITIVE_PATH_RE.test(pathsText));
   const pathNeedsBackend = /(?:^|[\/\s])(?:api|server|backend|db|sql|migrations?|auth|session|permissions?|payment|payments|billing|services?|controllers?|models?|routes?)(?:[\/\._-]|\b)/i.test(pathsText);
   const pathNeedsFrontend = /(?:^|[\/\s])(?:ui|frontend|components?|pages?|views?|styles?|css)(?:[\/\._-]|\b)|\.(?:tsx|jsx|vue|svelte|css|scss|html)\b/i.test(pathsText);
-  const needsBackend = (!isPureUiStyling && /\b(?:backend|api|endpoint|server|sql|query|database|migration|schema|validation|validasi|pagination|integration|auth(?:entication|orization)?|login\s+flow|account\s+recovery|(?:account|role|user|customer)\s+permissions?|access\s+(?:rules?|grant|control|policies?)|hak\s+akses|izin\s+akun|aturan\s+akses|pembagian\s+hak|otorisasi|pemulihan\s+akun|validasi\s+(?:sesi|token)|hash\s+password|jwt|oauth|rbac|password|hashing|webhook|payment|billing|refund|settlement|chargeback|reconciliation|ledger|tax|subscription|pembayaran|penagihan|tagihan|pengembalian\s+dana|pelunasan|transaksi|invoice|order\s+service|customer\s+accounts?|akun\s+pengguna|user\s+data|data\s+(?:customer|pelanggan)|controller|service|repository|utility)\b/i.test(text))
+  const needsBackend = (!isPureUiStyling && /\b(?:backend|api|endpoint|server|sql|query|database|tables?|rows?|migration|schema|validation|validasi|pagination|integration|auth(?:entication|orization)?|autentikasi|login\s+flow|account\s+recovery|(?:account|role|user|customer)\s+permissions?|access[-\s]+(?:rules?|grant|control|policies?)|hak\s+akses|izin\s+akun|aturan\s+akses|pembagian\s+hak|otorisasi|pemulihan\s+akun|validasi\s+(?:sesi|token)|hash\s+password|jwt|oauth|rbac|csrf|cors|session\s+cookie|httponly|samesite|signing\s+keys?|kunci\s+enkripsi|password|hashing|webhook|payment|billing|refund|settlement|chargeback|reconciliation|ledger|tax|subscription|pembayaran|penagihan|tagihan|pengembalian\s+dana|pelunasan|transaksi|invoice|order\s+service|customer\s+accounts?|akun\s+pengguna|user\s+data|data\s+(?:customer|pelanggan)|controller|service|repository|utility)\b/i.test(text))
     || pathNeedsBackend;
-  const needsFrontend = (/\b(?:frontend|rendering|ui\b|css|style|styling|alignment|dark\s+mode|toggle|layout|component|form|button|modal|dashboard|page|metadata|canonical\s+url|responsive|accessibility|a11y|html|react|vue|svelte|render|user\s+experience|\bux\b)\b/i.test(text)
+  const needsFrontend = (/\b(?:frontend|rendering|ui\b|css|style|styling|alignment|color|icon|placeholder|wording|sidebar|dark\s+mode|toggle|layout|component|form|input|button|modal|dashboard|page|metadata|canonical\s+url|responsive|accessibility|a11y|html|react|vue|svelte|render|user\s+experience|\bux\b)\b/i.test(text)
     && !isDocsOnly)
     || pathNeedsFrontend;
   const needsUiUx = specialistKinds.has('ui-ux') || /\b(?:redesign|material\s+ui|new\s+screen|ux\s+flow|user\s+experience|\bux\b|wireframe|design\s+system|layout\s+overhaul)\b/i.test(text);
@@ -4186,9 +4299,18 @@ function classifyAndRoute({
   let nonImplementationFullExempt = false;
   let needsDiscovery = false;
 
-  if (isExplain) {
+  if (isAmbiguous) {
+    category = 'AMBIGUOUS';
+    needsDiscovery = true;
+    directOrchestrator = 'targeted-discovery-or-clarify';
+    nonImplementationFullExempt = true;
+  } else if (isExplain) {
     category = 'ANALYSIS';
     directOrchestrator = 'read-only-inspection';
+    nonImplementationFullExempt = true;
+  } else if (isReadOnlyTesting) {
+    category = 'TESTING';
+    directOrchestrator = 'read-only-verification';
     nonImplementationFullExempt = true;
   } else if (isDocsOnly) {
     category = 'DOCUMENTATION';
@@ -4281,9 +4403,14 @@ function classifyAndRoute({
     profile = normProfileOverride;
   }
 
-  // Enforce FULL mandatory safeguards whenever FULL or HIGH/CRITICAL applies
+  // Enforce FULL mandatory safeguards whenever FULL or HIGH/CRITICAL applies.
+  // For AMBIGUOUS auto-routed requests, hold all implementation/governance spawns until
+  // the user clarifies intent while preserving conservative risk and approval requirements.
   const escalatedSafeguards = [];
-  const needsFullMandatory = profile === 'FULL' && (!nonImplementationFullExempt || normMode === 'full' || highRisk || Boolean(normProfileOverride === 'FULL'));
+  const holdForClarification = isAmbiguous && normSel === 'auto';
+  const needsFullMandatory = !holdForClarification
+    && profile === 'FULL'
+    && (!nonImplementationFullExempt || normMode === 'full' || highRisk || Boolean(normProfileOverride === 'FULL'));
   if (needsFullMandatory) {
     for (const reqRole of MANDATORY_AGENTS) {
       if (!selectedSet.has(reqRole)) {
@@ -4303,7 +4430,7 @@ function classifyAndRoute({
   if (profile === 'FULL' && needsFullMandatory) {
     reviewerSet.add('spec-compliance-reviewer');
     reviewerSet.add('quality-unslop-reviewer');
-  } else if (highRisk) {
+  } else if (highRisk && !holdForClarification) {
     reviewerSet.add('quality-unslop-reviewer');
   }
   for (const r of ['spec-compliance-reviewer', 'quality-unslop-reviewer']) {
@@ -4312,16 +4439,17 @@ function classifyAndRoute({
 
   const verification = {
     approvalRequired: profile === 'FULL' || highRisk,
-    formalContractRequired: profile === 'FULL' && (!nonImplementationFullExempt || normMode === 'full' || highRisk || normProfileOverride === 'FULL'),
+    formalContractRequired: !holdForClarification && profile === 'FULL' && (!nonImplementationFullExempt || normMode === 'full' || highRisk || normProfileOverride === 'FULL'),
     reviewersRequired: [...reviewerSet],
-    qaRequired: (profile === 'FULL' && needsFullMandatory) || highRisk || selectedSet.has('qa-engineer'),
-    targetedChecksRequired: agents.some((a) => a === 'backend-engineer' || a === 'frontend-engineer')
-      || ['BUGFIX', 'IMPLEMENTATION', 'REFACTOR', 'DATABASE', 'PERFORMANCE', 'TESTING', 'DEBUG'].includes(category),
-    diffInspectionRequired: true,
+    qaRequired: !holdForClarification && ((profile === 'FULL' && needsFullMandatory) || highRisk || selectedSet.has('qa-engineer')),
+    targetedChecksRequired: !holdForClarification && (agents.some((a) => a === 'backend-engineer' || a === 'frontend-engineer')
+      || ['BUGFIX', 'IMPLEMENTATION', 'REFACTOR', 'DATABASE', 'PERFORMANCE', 'TESTING', 'DEBUG'].includes(category)),
+    diffInspectionRequired: !holdForClarification && !isExplain && !isReadOnlyTesting,
   };
 
   return {
     ok: true,
+    intentState: intent.intentState,
     selectionMode: normSel,
     mode: normMode,
     profile,
@@ -4332,6 +4460,7 @@ function classifyAndRoute({
     affectedPaths: pathsList,
     needsDiscovery,
     directOrchestrator: agents.length === 0 ? directOrchestrator : null,
+    clarificationQuestion: holdForClarification ? intent.clarificationQuestion : null,
     escalatedSafeguards,
     verification,
   };
@@ -4488,12 +4617,15 @@ function main(argv) {
     let riskOverride = null;
     let initialRisk = null;
     let includeBrief = false;
+    let compact = false;
     const affectedPaths = [];
     const cleaned = [];
     for (let i = 0; i < rawArgs.length; i += 1) {
       const tok = rawArgs[i];
       if (tok === '--brief') {
         includeBrief = true;
+      } else if (tok === '--compact') {
+        compact = true;
       } else if (tok === '--initial-risk') {
         if (i + 1 >= rawArgs.length || rawArgs[i + 1].startsWith('--')) {
           const errRes = { ok: false, error: 'Missing value for --initial-risk. Expected LOW, MEDIUM, HIGH, or CRITICAL.' };
@@ -4549,7 +4681,7 @@ function main(argv) {
     const routed = classifyAndRoute({ ...parsed, riskOverride, initialRisk, affectedPaths });
     const { usage: _omitUsage, ...compactParsed } = parsed;
     const out = { ...compactParsed, ...routed };
-    if (routed.ok && includeBrief && routed.profile !== 'FULL') {
+    if (routed.ok && includeBrief && routed.profile !== 'FULL' && routed.selectedAgents.length > 0) {
       const { buildDailyBrief } = require('./context-pack.js');
       const briefRes = buildDailyBrief({
         task: parsed.featurePrompt || '(PRD-backed task)',
@@ -4567,7 +4699,30 @@ function main(argv) {
       });
       if (briefRes.ok) out.dailyBrief = briefRes.markdown;
     }
-    console.log(JSON.stringify(out, null, 2));
+    if (compact) {
+      const slim = {
+        ok: out.ok,
+        intentState: out.intentState,
+        mode: out.mode,
+        selectionMode: out.selectionMode,
+        profile: out.profile,
+        risk: out.risk,
+        category: out.category,
+        selectedAgents: out.selectedAgents,
+        needsDiscovery: out.needsDiscovery,
+        verification: out.verification,
+      };
+      if (out.prdPath) slim.prdPath = out.prdPath;
+      if (out.directOrchestrator) slim.directOrchestrator = out.directOrchestrator;
+      if (out.clarificationQuestion) slim.clarificationQuestion = out.clarificationQuestion;
+      if (out.affectedPaths && out.affectedPaths.length > 0) slim.affectedPaths = out.affectedPaths;
+      if (out.escalatedSafeguards && out.escalatedSafeguards.length > 0) slim.escalatedSafeguards = out.escalatedSafeguards;
+      if (out.dailyBrief) slim.dailyBrief = out.dailyBrief;
+      if (!out.ok && out.error) slim.error = out.error;
+      console.log(JSON.stringify(slim));
+    } else {
+      console.log(JSON.stringify(out, null, 2));
+    }
     return routed.ok ? 0 : 1;
   }
   if (cmd === 'escalate') {

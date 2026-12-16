@@ -6,7 +6,7 @@ argument-hint: "[--mode lean|standard|full] [--agent <id> | --agents a,b] [featu
 
 # ship-feature
 
-Input: `$ARGUMENTS` = optional `--mode lean|standard|full`, optional `--agent <id>` or `--agents a,b`, feature prompt, PRD path, or both. Parse, route, and generate any daily brief in **one call** with `node scripts/workflow-check.js route --brief -- <arguments>` (or `workflow-check.js mode -- <arguments>`) before anything else (`mode`, `selectionMode`, `selectedAgents`, `profile`, `risk`, `category`, `verification`, `dailyBrief`). On error, print usage and stop. Never pass raw `$ARGUMENTS` to any agent. Verify any `prdPath` exists and is readable; else stop.
+Input: `$ARGUMENTS` = optional `--mode lean|standard|full`, optional `--agent <id>` or `--agents a,b`, feature prompt, PRD path, or both. Parse, route, and generate any daily brief in **one call** with `node scripts/workflow-check.js route --brief --compact -- <arguments>` (or `workflow-check.js mode -- <arguments>`) before anything else (`intentState`, `mode`, `selectionMode`, `selectedAgents`, `profile`, `risk`, `category`, `verification`, `dailyBrief`, `clarificationQuestion`). On error, print usage and stop. If `intentState` is `AMBIGUOUS`, ask `clarificationQuestion` and stop before modifying any code or spawning agents. Never pass raw `$ARGUMENTS` to any agent. Verify any `prdPath` exists and is readable; else stop.
 
 You are the **orchestrator**. Coordinate, route by impact and risk, verify evidence, and report. Write workflow docs in the user's language. Never modify application code directly (for read-only analysis or safe documentation-only updates in `QUICK`, the orchestrator may inspect or update docs directly; all code edits go to the owning agent).
 
@@ -27,6 +27,12 @@ You are the **orchestrator**. Coordinate, route by impact and risk, verify evide
 Load references **just-in-time** (never preload all seven): `references/execution-modes.md`, `references/context-pack.md`, `references/ponytail-rules.md` (simplicity), `references/security-checklist.md`, `references/unslop-checklist.md`, `references/audit-checklist.md`, and `references/agent-roles.md` (extract one profile via `node scripts/context-pack.js profile --agent <name>` only on fallback). Prefer `scripts/workflow-check.js check . --compact` for formal contracts, and `context-pack.js build --role <role> --compact` (`Mode: lean` auto-compacts). Record `Token usage: NOT AVAILABLE FROM RUNTIME` unless the runtime supplies real counts.
 
 ## Preflight
+
+**Fast path (`QUICK` with `selectedAgents: []`):**
+- Parallelize independent reads in one turn (e.g., run `route --brief --compact` alongside reading an explicit target file like `README.md` or locating the relevant source file).
+- `AMBIGUOUS`: ask `clarificationQuestion` immediately and stop (skip steps 1–5).
+- `READ_ONLY` (`ANALYSIS`) / `NEGATED`: read only the directly relevant target file(s) and answer concisely with a 1-line status footer (skip steps 2–5, never run `git status`/`git diff`, and skip `route --paths`).
+- `DOCUMENTATION` (`safe-doc-edit`): read and edit only the target doc file(s), verify `git diff`, and return the compact report (skip steps 3–5; re-run `route --paths` only if non-doc/code files are discovered).
 
 1. Confirm workspace root and targeted discovery: stack, root/nested `AGENTS.md`/`CLAUDE.md`, README, config, affected modules, and direct dependencies only (no full-repo scans unless requested). Reassess risk with discovered paths (`workflow-check.js route --paths <a,b> --initial-risk <initialRisk> -- <arguments>`; never downgrade initial risk, and ask one clarification if `needsDiscovery` remains ambiguous).
 2. Record working-tree **baseline** (`git status --porcelain`); never touch user changes.
