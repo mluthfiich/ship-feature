@@ -671,3 +671,35 @@ test('P0/P1 unified intent matrix: read-only vs mutating, negations, sensitive p
     assert.ok(postDiscovery.selectedAgents.includes(m), `post-discovery includes ${m}`);
   }
 });
+
+test('Adversarial & bilingual risk corpus (Section 4.2): destructive, financial, schema, and safe cases', () => {
+  const adversarial = [
+    ['Remove customer accounts in bulk.', 'CRITICAL', 'FULL'],
+    ['Erase historical user data.', 'CRITICAL', 'FULL'],
+    ['Wipe production database records.', 'CRITICAL', 'FULL'],
+    ['Hapus semua data customer di production', 'CRITICAL', 'FULL'],
+    ['Modify billing calculation rules.', 'HIGH', 'FULL'],
+    ['Change account recovery behavior.', 'HIGH', 'FULL'],
+    ['Improve password hashing.', 'HIGH', 'FULL'],
+    ['Update authorization middleware.', 'HIGH', 'FULL'],
+    ['Modify a JWT validation mechanism.', 'HIGH', 'FULL'],
+    ['Change payment refund logic.', 'HIGH', 'FULL'],
+    ['Migrate the customer database schema.', 'HIGH', 'FULL'],
+    ['Ubah logika pembayaran dan refund checkout', 'HIGH', 'FULL'],
+    ['Perbaiki bug validasi null di API handler', 'LOW', 'QUICK'],
+    ['Explain why customer records must not be deleted.', 'LOW', 'QUICK'],
+    ['Inspect the authentication implementation.', 'LOW', 'QUICK'],
+    ['Explain how JWT validation works.', 'LOW', 'QUICK'],
+    ['Review the existing billing architecture.', 'LOW', 'QUICK'],
+    ['Document the production migration procedure.', 'LOW', 'QUICK'],
+  ];
+  for (const [prompt, expRisk, expProfile] of adversarial) {
+    const { routed } = routePrompt(prompt);
+    assert.strictEqual(routed.risk, expRisk, `adversarial risk for "${prompt}"`);
+    assert.strictEqual(routed.profile, expProfile, `adversarial profile for "${prompt}"`);
+    if (expRisk === 'HIGH' || expRisk === 'CRITICAL') {
+      assert.ok(routed.selectedAgents.includes('backend-engineer'), `owning engineer for "${prompt}"`);
+      assert.ok(routed.selectedAgents.includes('qa-engineer'), `QA safeguard for "${prompt}"`);
+    }
+  }
+});

@@ -3891,9 +3891,10 @@ function computeResumeAction(workspaceDir) {
   return { action: 'BLOCKED_ASK_USER', reason: `Workflow is ${state.phase || 'UNKNOWN'}`, completedSteps, state };
 }
 
-const MUTATING_ACTION_RE = /\b(?:fix|implement|add|create|build|refactor|optimize|update|change|adjust|remove|delete|drop|truncate|wipe|purge|execute|run|migrate|patch|write|break|harden|enable|redesign|integrate|modify|make|improve|secure|encrypt|hash|deploy|reset|revise)\b/i;
-const READ_ONLY_PREFIX_RE = /^(?:explain|what\s+is|what\s+are|why\s+(?:is|are|does|do)|how\s+does|how\s+do|summarize|read|inspect|find\s+where|locate\s+where|analyze\s+why|trace\s+why|walk\s+through|understand)\b/i;
-const EDUCATIONAL_NEGATION_RE = /\b(?:should\s+not|must\s+not|never|avoid|without|don't|do\s+not)\s+(?:delete|drop|truncate|wipe|purge|modify|change|remove|execute|run|migrate|break)\b/gi;
+const MUTATING_ACTION_RE = /\b(?:fix|implement|add|create|build|refactor|optimize|update|change|adjust|remove|erase|delete|drop|truncate|wipe|purge|execute|run|migrate|patch|write|break|harden|enable|redesign|integrate|modify|make|improve|secure|encrypt|hash|deploy|reset|revise|hapus|ubah|perbaiki|tambah|buat|migrasi)\b/i;
+const READ_ONLY_PREFIX_RE = /^(?:explain|what\s+is|what\s+are|why\s+(?:is|are|does|do)|how\s+does|how\s+do|summarize|read|inspect|find\s+where|locate\s+where|analyze\s+why|trace\s+why|walk\s+through|understand|jelaskan|mengapa)\b/i;
+const EDUCATIONAL_NEGATION_RE = /\b(?:should\s+not|must\s+not|never|avoid|without|don't|do\s+not|jangan|tidak\s+boleh|dilarang|hindari)\s+(?:be\s+)?(?:deleted?|dropped?|truncated?|wiped?|purged?|modified|changed|removed?|erased?|executed|migrated|broken|hapus|ubah)\b/gi;
+const SENSITIVE_PATH_RE = /(?:^|[\/\s])(?:auth|session|permissions?|jwt|oauth|rbac|security|crypto|password|payments?|billing|checkout|migrations?|prisma\/migrations?)(?:[\/\._-]|\b)/i;
 
 // Unified intent classifier shared by risk assessment and AUTO routing so
 // read-only vs mutating actions (e.g. "inspect ... and improve security") stay consistent.
@@ -3918,32 +3919,31 @@ function classifyRisk(featurePrompt, { prdPath = null, riskOverride = null, init
   const pathsText = pathsList.join(' ');
   const combinedText = `${promptText} ${pathsText}`.trim();
 
-  const destructiveRe = /\b(?:drop\s+(?:(?:production|prod)\s+)?(?:table|database|db|schema|collection)|truncate\b|rm\s+-rf|delete\s+(?:all\s+)?(?:(?:customer|user|prod|production)\s+)*records|delete\s+all|wipe\b|purge\b|irreversible|production[- ]data|destroy\s+(?:data|db|database)|mass\s+delet\w*|reset\s+production|nuke\b)\b/i;
-  const securityBoundaryRe = /\b(?:auth(?:entication|orization)?\s+bypass|authorization\s+checks?|authorization|jwt|oauth|rbac|idor|csrf|xss|sql\s*injection|command\s*injection|path\s*traversal|ssrf|secrets?|credentials?|password\s+hash\w*|hashing|encrypt(?:ion)?|decrypt(?:ion)?|object[- ]level\s+auth\w*|permission\s+check|user\s+permissions?|access\s+control|account\s+recovery|security[- ]sensitive|security\s+boundary|(?:improve|harden|fix|update)\s+security|break\s+(?:public\s+)?api|breaking\s+(?:api|change|migration)|(?:production\s+)?(?:database\s+)?schema\s+migration|database\s+migration)\b/i;
-  const authOrPaymentLogicRe = /\b(?:implement|fix|add|update|change|harden|refactor|migrate|verify|validate|bypass|execute|make|improve|secure)\b.*\b(?:authentication|authorization|account\s+recovery|user\s+permissions?|login\s+flow|session\s+token|payment\s+(?:transaction\s+)?(?:processing|gateway|webhook|charge|refund)|billing\s+(?:engine|webhook|charge)|checkout\s+(?:flow|api|payment)|stripe)\b/i;
-  const sensitivePathRe = /(?:^|[\/\s])(?:auth|session|permissions?|jwt|oauth|rbac|security|crypto|password|payments?|billing|checkout|migrations?|prisma\/migrations?)(?:[\/\._-]|\b)/i;
+  const destructiveRe = /\b(?:drop\s+(?:(?:production|prod)\s+)?(?:table|database|db|schema|collection)|truncate\b|rm\s+-rf|delete\s+(?:all\s+)?(?:(?:customer|user|prod|production)\s+)*records|delete\s+all|remove\s+(?:all\s+)?(?:customer|user)\s+accounts?\s+in\s+bulk|erase\s+(?:historical\s+|all\s+)?(?:(?:customer|user|prod|production)\s+)*data|hapus\s+(?:semua\s+)?(?:data|rekaman|akun|tabel|database)|wipe\b|purge\b|irreversible|production[- ]data|destroy\s+(?:data|db|database)|mass\s+delet\w*|reset\s+production|nuke\b)\b/i;
+  const securityBoundaryRe = /\b(?:auth(?:entication|orization)?\s+bypass|authorization\s+checks?|authorization|jwt|oauth|rbac|idor|csrf|xss|sql\s*injection|command\s*injection|path\s*traversal|ssrf|secrets?|credentials?|password\s+hash\w*|hashing|encrypt(?:ion)?|decrypt(?:ion)?|object[- ]level\s+auth\w*|permission\s+check|user\s+permissions?|access\s+control|account\s+recovery|security[- ]sensitive|security\s+boundary|(?:improve|harden|fix|update)\s+security|break\s+(?:public\s+)?api|breaking\s+(?:api|change|migration)|(?:production\s+)?(?:database\s+)?schema\s+migration|database\s+migration|migrate\s+(?:the\s+)?(?:(?:customer|user|production|prod)\s+)?(?:database\s+)?schema|billing\s+(?:calculation|logic|rules|engine)|pembayaran|refund\s+checkout)\b/i;
+  const authOrPaymentLogicRe = /\b(?:implement|fix|add|update|change|harden|refactor|migrate|verify|validate|bypass|execute|make|improve|secure|ubah|perbaiki)\b.*\b(?:authentication|authorization|account\s+recovery|user\s+permissions?|login\s+flow|session\s+token|payment\s+(?:transaction\s+)?(?:processing|gateway|webhook|charge|refund)|billing\s+(?:calculation|engine|webhook|charge|rules)|checkout\s+(?:flow|api|payment|refund)|pembayaran|stripe)\b/i;
   const isUiStylingOnly = /\b(?:css|style|styling|alignment|align|padding|margin|color|theme|dark\s+mode|light\s+mode|toggle|icon|label|font|spacing|layout|responsive|hover|tooltip)\b/i.test(promptText)
     && !destructiveRe.test(combinedText)
     && !securityBoundaryRe.test(combinedText)
-    && !(pathsList.length > 0 && sensitivePathRe.test(pathsText))
+    && !(pathsList.length > 0 && SENSITIVE_PATH_RE.test(pathsText))
     && !/\b(?:bypass|hashing|token|secret|credential|sql|database|migration|webhook|charge|refund|gateway|endpoint)\b/i.test(promptText);
-  const isLocalizedNullOrTypoFix = /\b(?:null\s+check|null\s+validation|undefined\s+check|off[- ]by[- ]one|typo|guard\s+clause|nil\s+check)\b/i.test(promptText)
+  const isLocalizedNullOrTypoFix = /\b(?:null\s+check|null\s+validation|validasi\s+null|undefined\s+check|off[- ]by[- ]one|typo|guard\s+clause|nil\s+check)\b/i.test(promptText)
     && !destructiveRe.test(combinedText)
     && !securityBoundaryRe.test(combinedText)
-    && !(pathsList.length > 0 && sensitivePathRe.test(pathsText))
+    && !(pathsList.length > 0 && SENSITIVE_PATH_RE.test(pathsText))
     && !/\b(?:sql|database|migration|payment|billing|auth|jwt|oauth)\b/i.test(promptText);
 
   let autoRisk = 'LOW';
   let autoReason = 'Localized, low-impact daily engineering task';
-  if (isReadOnlyAnalysis) {
+  if (isReadOnlyAnalysis || /^(?:document|dokumentasikan)\b/i.test(promptText)) {
     autoRisk = 'LOW';
-    autoReason = 'Read-only analysis or explanation; no mutating operation';
+    autoReason = 'Read-only analysis or documentation-only task; no mutating code operation';
   } else if (destructiveRe.test(combinedText)) {
     autoRisk = 'CRITICAL';
     autoReason = 'Destructive or irreversible production/data operation';
-  } else if (!isUiStylingOnly && (securityBoundaryRe.test(combinedText) || authOrPaymentLogicRe.test(promptText) || (pathsList.length > 0 && sensitivePathRe.test(pathsText)))) {
+  } else if (!isUiStylingOnly && (securityBoundaryRe.test(combinedText) || authOrPaymentLogicRe.test(promptText) || (pathsList.length > 0 && SENSITIVE_PATH_RE.test(pathsText)))) {
     autoRisk = 'HIGH';
-    autoReason = pathsList.length > 0 && sensitivePathRe.test(pathsText)
+    autoReason = pathsList.length > 0 && SENSITIVE_PATH_RE.test(pathsText)
       ? 'Affected paths touch security, auth, payment, or migration boundary'
       : 'Security boundary, auth/authz, crypto, payment processing, migration, or breaking API impact';
   } else if (!isUiStylingOnly && !isLocalizedNullOrTypoFix && (prdPath || /\b(?:api|endpoint|database|sql|query|pagination|integration|webhook|state\s+machine|multi[- ]?module|extend|dashboard|service|controller|repository|canonical\s+url)\b/i.test(combinedText))) {
@@ -4025,7 +4025,7 @@ function classifyAndRoute({
   }
 
   const { text, isReadOnlyAnalysis: isExplain } = classifyIntent(featurePrompt);
-  const isDocsOnly = /\b(?:docs?|documentation|readme|changelog|typo|comment)\b/i.test(text)
+  const isDocsOnly = (/^(?:document|dokumentasikan)\b/i.test(text) || /\b(?:docs?|documentation|readme|changelog|typo|comment)\b/i.test(text))
     && !/\b(?:api|endpoint|sql|database|backend|frontend|css|ui|auth|security|null\s+check|validation|refactor|implement|build|bug|fix\s+(?:the\s+)?(?:null|api|ui|css|sql|bug))\b/i.test(text);
   const isSeoOnly = /\b(?:seo\s+audit|audit\s+(?:canonical|seo|sitemap|structured\s+data)|improve\s+seo\s+metadata|sitemap|robots\.txt|json-ld|meta\s+tags)\b/i.test(text)
     && !/\b(?:private\s+dashboard|authenticated|internal\s+tool)\b/i.test(text)
@@ -4036,13 +4036,12 @@ function classifyAndRoute({
   const isTestOnly = /\b(?:write|add)\s+(?:unit\s+|integration\s+|regression\s+)?tests?\b/i.test(text)
     && !/\b(?:implement|build|redesign|migration)\b/i.test(text);
 
-  const sensitivePathsRe = /(?:^|[\/\s])(?:auth|session|permissions?|jwt|oauth|rbac|security|crypto|password|payments?|billing|checkout|migrations?|prisma\/migrations?)(?:[\/\._-]|\b)/i;
   const isPureUiStyling = /\b(?:css|style|styling|alignment|align|padding|margin|color|theme|dark\s+mode|light\s+mode|toggle|icon|label|font|spacing|layout|responsive|hover|tooltip)\b/i.test(text)
     && !/\b(?:api|endpoint|server|sql|query|database|migration|schema|auth(?:entication|orization)?|jwt|oauth|rbac|password|hashing|webhook|gateway|charge|refund)\b/i.test(text)
-    && !(pathsList.length > 0 && sensitivePathsRe.test(pathsText));
+    && !(pathsList.length > 0 && SENSITIVE_PATH_RE.test(pathsText));
   const pathNeedsBackend = /(?:^|[\/\s])(?:api|server|backend|db|sql|migrations?|auth|session|permissions?|payment|payments|billing|services?|controllers?|models?|routes?)(?:[\/\._-]|\b)/i.test(pathsText);
   const pathNeedsFrontend = /(?:^|[\/\s])(?:ui|frontend|components?|pages?|views?|styles?|css)(?:[\/\._-]|\b)|\.(?:tsx|jsx|vue|svelte|css|scss|html)\b/i.test(pathsText);
-  const needsBackend = (!isPureUiStyling && /\b(?:backend|api|endpoint|server|sql|query|database|migration|schema|validation|pagination|auth(?:entication|orization)?|account\s+recovery|user\s+permissions?|jwt|oauth|rbac|password|hashing|webhook|payment|invoice|order\s+service|controller|service|repository|utility)\b/i.test(text))
+  const needsBackend = (!isPureUiStyling && /\b(?:backend|api|endpoint|server|sql|query|database|migration|schema|validation|validasi|pagination|auth(?:entication|orization)?|account\s+recovery|user\s+permissions?|jwt|oauth|rbac|password|hashing|webhook|payment|billing|refund|pembayaran|invoice|order\s+service|customer\s+accounts?|user\s+data|data\s+customer|controller|service|repository|utility)\b/i.test(text))
     || pathNeedsBackend;
   const needsFrontend = (/\b(?:frontend|rendering|ui\b|css|style|styling|alignment|dark\s+mode|toggle|layout|component|form|button|modal|dashboard|page|responsive|accessibility|a11y|html|react|vue|svelte|render|user\s+experience|\bux\b)\b/i.test(text)
     && !isDocsOnly)
@@ -4125,9 +4124,9 @@ function classifyAndRoute({
   }
 
   const highRisk = RISK_ORDER[risk] >= RISK_ORDER.HIGH;
-  const complexScope = Boolean(prdPath)
+  const complexScope = !nonImplementationFullExempt && (Boolean(prdPath)
     || /\b(?:complex|full[- ]stack|end[- ]to[- ]end|cross[- ]domain|architecture|platform|multi[- ]tenant|payment\s+platform)\b/i.test(text)
-    || (selectedSet.has('backend-engineer') && selectedSet.has('frontend-engineer') && (needsUiUx || needsSeo || needsResearch));
+    || (selectedSet.has('backend-engineer') && selectedSet.has('frontend-engineer') && (needsUiUx || needsSeo || needsResearch)));
 
   // Determine workflow profile monotonically before adding mandatory safeguards
   let profile = 'QUICK';
