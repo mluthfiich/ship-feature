@@ -28,7 +28,7 @@ Load references **just-in-time** (never preload all seven): `references/executio
 
 ## Preflight
 
-1. Confirm workspace root and targeted discovery: stack, root/nested `AGENTS.md`/`CLAUDE.md`, README, config, affected modules, and direct dependencies only (no full-repo scans unless requested). Reassess risk with discovered paths (`workflow-check.js route --paths <a,b> --risk <initialRisk> -- <arguments>`; never downgrade initial risk, and ask one clarification if `needsDiscovery` remains ambiguous).
+1. Confirm workspace root and targeted discovery: stack, root/nested `AGENTS.md`/`CLAUDE.md`, README, config, affected modules, and direct dependencies only (no full-repo scans unless requested). Reassess risk with discovered paths (`workflow-check.js route --paths <a,b> --initial-risk <initialRisk> -- <arguments>`; never downgrade initial risk, and ask one clarification if `needsDiscovery` remains ambiguous).
 2. Record working-tree **baseline** (`git status --porcelain`); never touch user changes.
 3. Check platform concurrency; fall back to serial automatically (`Parallel: NO` + reason, no extra approval prompt) if unstable.
 4. Read test/build/type-check/lint commands from config; run one plain command per call.

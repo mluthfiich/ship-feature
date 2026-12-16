@@ -3891,11 +3891,26 @@ function computeResumeAction(workspaceDir) {
   return { action: 'BLOCKED_ASK_USER', reason: `Workflow is ${state.phase || 'UNKNOWN'}`, completedSteps, state };
 }
 
+const MUTATING_ACTION_RE = /\b(?:fix|implement|add|create|build|refactor|optimize|update|change|adjust|remove|delete|drop|truncate|wipe|purge|execute|run|migrate|patch|write|break|harden|enable|redesign|integrate|modify|make|improve|secure|encrypt|hash|deploy|reset|revise)\b/i;
+const READ_ONLY_PREFIX_RE = /^(?:explain|what\s+is|what\s+are|why\s+(?:is|are|does|do)|how\s+does|how\s+do|summarize|read|inspect|find\s+where|locate\s+where|analyze\s+why|trace\s+why|walk\s+through|understand)\b/i;
+const EDUCATIONAL_NEGATION_RE = /\b(?:should\s+not|must\s+not|never|avoid|without|don't|do\s+not)\s+(?:delete|drop|truncate|wipe|purge|modify|change|remove|execute|run|migrate|break)\b/gi;
+
+// Unified intent classifier shared by risk assessment and AUTO routing so
+// read-only vs mutating actions (e.g. "inspect ... and improve security") stay consistent.
+function classifyIntent(featurePrompt) {
+  const text = String(featurePrompt || '').trim();
+  const strippedNegation = text.replace(EDUCATIONAL_NEGATION_RE, '');
+  const hasMutatingAction = MUTATING_ACTION_RE.test(strippedNegation);
+  const hasInvestigate = /\binvestigate\b/i.test(text);
+  const isReadOnlyAnalysis = READ_ONLY_PREFIX_RE.test(text) && !hasMutatingAction && !hasInvestigate;
+  return { text, hasMutatingAction, hasActionOrInvestigate: hasMutatingAction || hasInvestigate, isReadOnlyAnalysis };
+}
+
 // Deterministic intent- and impact-aware risk classifier (fail-safe on invalid explicit
 // overrides, monotonic against downgrades, and context-aware to avoid read-only
 // discussion or UI-styling false positives).
-function classifyRisk(featurePrompt, { prdPath = null, riskOverride = null, affectedPaths = [] } = {}) {
-  const promptText = String(featurePrompt || '').trim();
+function classifyRisk(featurePrompt, { prdPath = null, riskOverride = null, initialRisk = null, affectedPaths = [] } = {}) {
+  const { text: promptText, isReadOnlyAnalysis } = classifyIntent(featurePrompt);
   const pathsList = (Array.isArray(affectedPaths) ? affectedPaths : [affectedPaths])
     .flatMap((p) => String(p || '').split(','))
     .map((p) => p.trim())
@@ -3903,13 +3918,9 @@ function classifyRisk(featurePrompt, { prdPath = null, riskOverride = null, affe
   const pathsText = pathsList.join(' ');
   const combinedText = `${promptText} ${pathsText}`.trim();
 
-  const mutatingVerbRe = /\b(?:fix|implement|add|create|build|refactor|optimize|update|change|adjust|remove|delete|drop|truncate|wipe|purge|execute|run|migrate|patch|write|break|harden|enable|redesign|integrate|modify|make)\b/i;
-  const isReadOnlyAnalysisIntent = /^(?:explain|what\s+is|what\s+are|why\s+(?:is|are|does|do)|how\s+does|how\s+do|summarize|read|inspect|find\s+where|locate\s+where|analyze\s+why|trace\s+why|walk\s+through|understand)\b/i.test(promptText)
-    && !mutatingVerbRe.test(promptText);
-
   const destructiveRe = /\b(?:drop\s+(?:(?:production|prod)\s+)?(?:table|database|db|schema|collection)|truncate\b|rm\s+-rf|delete\s+(?:all\s+)?(?:(?:customer|user|prod|production)\s+)*records|delete\s+all|wipe\b|purge\b|irreversible|production[- ]data|destroy\s+(?:data|db|database)|mass\s+delet\w*|reset\s+production|nuke\b)\b/i;
-  const securityBoundaryRe = /\b(?:auth(?:entication|orization)?\s+bypass|authorization\s+checks?|authorization|jwt|oauth|rbac|idor|csrf|xss|sql\s*injection|command\s*injection|path\s*traversal|ssrf|secrets?|credentials?|password\s+hash\w*|hashing|encrypt(?:ion)?|decrypt(?:ion)?|object[- ]level\s+auth\w*|permission\s+check|user\s+permissions?|access\s+control|account\s+recovery|security[- ]sensitive|security\s+boundary|break\s+(?:public\s+)?api|breaking\s+(?:api|change|migration)|(?:production\s+)?(?:database\s+)?schema\s+migration|database\s+migration)\b/i;
-  const authOrPaymentLogicRe = /\b(?:implement|fix|add|update|change|harden|refactor|migrate|verify|validate|bypass|execute|make)\b.*\b(?:authentication|authorization|account\s+recovery|user\s+permissions?|login\s+flow|session\s+token|payment\s+(?:transaction\s+)?(?:processing|gateway|webhook|charge|refund)|billing\s+(?:engine|webhook|charge)|checkout\s+(?:flow|api|payment)|stripe)\b/i;
+  const securityBoundaryRe = /\b(?:auth(?:entication|orization)?\s+bypass|authorization\s+checks?|authorization|jwt|oauth|rbac|idor|csrf|xss|sql\s*injection|command\s*injection|path\s*traversal|ssrf|secrets?|credentials?|password\s+hash\w*|hashing|encrypt(?:ion)?|decrypt(?:ion)?|object[- ]level\s+auth\w*|permission\s+check|user\s+permissions?|access\s+control|account\s+recovery|security[- ]sensitive|security\s+boundary|(?:improve|harden|fix|update)\s+security|break\s+(?:public\s+)?api|breaking\s+(?:api|change|migration)|(?:production\s+)?(?:database\s+)?schema\s+migration|database\s+migration)\b/i;
+  const authOrPaymentLogicRe = /\b(?:implement|fix|add|update|change|harden|refactor|migrate|verify|validate|bypass|execute|make|improve|secure)\b.*\b(?:authentication|authorization|account\s+recovery|user\s+permissions?|login\s+flow|session\s+token|payment\s+(?:transaction\s+)?(?:processing|gateway|webhook|charge|refund)|billing\s+(?:engine|webhook|charge)|checkout\s+(?:flow|api|payment)|stripe)\b/i;
   const sensitivePathRe = /(?:^|[\/\s])(?:auth|session|permissions?|jwt|oauth|rbac|security|crypto|password|payments?|billing|checkout|migrations?|prisma\/migrations?)(?:[\/\._-]|\b)/i;
   const isUiStylingOnly = /\b(?:css|style|styling|alignment|align|padding|margin|color|theme|dark\s+mode|light\s+mode|toggle|icon|label|font|spacing|layout|responsive|hover|tooltip)\b/i.test(promptText)
     && !destructiveRe.test(combinedText)
@@ -3924,7 +3935,7 @@ function classifyRisk(featurePrompt, { prdPath = null, riskOverride = null, affe
 
   let autoRisk = 'LOW';
   let autoReason = 'Localized, low-impact daily engineering task';
-  if (isReadOnlyAnalysisIntent) {
+  if (isReadOnlyAnalysis) {
     autoRisk = 'LOW';
     autoReason = 'Read-only analysis or explanation; no mutating operation';
   } else if (destructiveRe.test(combinedText)) {
@@ -3938,6 +3949,17 @@ function classifyRisk(featurePrompt, { prdPath = null, riskOverride = null, affe
   } else if (!isUiStylingOnly && !isLocalizedNullOrTypoFix && (prdPath || /\b(?:api|endpoint|database|sql|query|pagination|integration|webhook|state\s+machine|multi[- ]?module|extend|dashboard|service|controller|repository|canonical\s+url)\b/i.test(combinedText))) {
     autoRisk = 'MEDIUM';
     autoReason = prdPath ? 'PRD-backed or multi-component feature scope' : 'API, business logic, SQL/database, or multi-module scope';
+  }
+
+  if (initialRisk !== null && initialRisk !== undefined && initialRisk !== '') {
+    const initNorm = String(initialRisk).trim().toUpperCase();
+    if (!VALID_RISK_LEVELS.has(initNorm)) {
+      return { ok: false, error: `Invalid initial risk "${initialRisk}". Expected LOW, MEDIUM, HIGH, or CRITICAL.` };
+    }
+    if (RISK_ORDER[initNorm] > RISK_ORDER[autoRisk]) {
+      autoRisk = initNorm;
+      autoReason = `Retained pre-discovery ${initNorm} risk floor`;
+    }
   }
 
   if (riskOverride !== null && riskOverride !== undefined && riskOverride !== '') {
@@ -3976,6 +3998,7 @@ function classifyAndRoute({
   selectionMode = 'auto',
   selectedAgents = [],
   riskOverride = null,
+  initialRisk = null,
   profileOverride = null,
   affectedPaths = [],
 } = {}) {
@@ -3987,7 +4010,7 @@ function classifyAndRoute({
   if (normSel !== 'auto' && normSel !== 'manual') {
     return { ok: false, error: `Invalid selectionMode "${selectionMode}". Use auto or manual.` };
   }
-  const riskCheck = classifyRisk(featurePrompt, { prdPath, riskOverride, affectedPaths });
+  const riskCheck = classifyRisk(featurePrompt, { prdPath, riskOverride, initialRisk, affectedPaths });
   if (!riskCheck.ok) return riskCheck;
   const risk = riskCheck.risk;
   const pathsList = riskCheck.affectedPaths || [];
@@ -4001,10 +4024,7 @@ function classifyAndRoute({
     }
   }
 
-  const text = String(featurePrompt || '').trim();
-  const hasActionVerb = /\b(?:fix|implement|add|create|build|refactor|optimize|update|change|adjust|remove|delete|drop|truncate|wipe|purge|execute|run|redesign|migrate|patch|integrate|write|enable|improve|harden|investigate|break|make)\b/i.test(text);
-  const isExplain = /^(?:explain|what\s+is|what\s+are|why\s+(?:is|are|does|do)|how\s+does|how\s+do|summarize|read|inspect|find\s+where|locate\s+where|analyze\s+why|trace\s+why|walk\s+through|understand)\b/i.test(text)
-    && !hasActionVerb;
+  const { text, isReadOnlyAnalysis: isExplain } = classifyIntent(featurePrompt);
   const isDocsOnly = /\b(?:docs?|documentation|readme|changelog|typo|comment)\b/i.test(text)
     && !/\b(?:api|endpoint|sql|database|backend|frontend|css|ui|auth|security|null\s+check|validation|refactor|implement|build|bug|fix\s+(?:the\s+)?(?:null|api|ui|css|sql|bug))\b/i.test(text);
   const isSeoOnly = /\b(?:seo\s+audit|audit\s+(?:canonical|seo|sitemap|structured\s+data)|improve\s+seo\s+metadata|sitemap|robots\.txt|json-ld|meta\s+tags)\b/i.test(text)
@@ -4337,6 +4357,7 @@ function main(argv) {
   if (cmd === 'route') {
     const rawArgs = argv.slice(1);
     let riskOverride = null;
+    let initialRisk = null;
     let includeBrief = false;
     const affectedPaths = [];
     const cleaned = [];
@@ -4344,6 +4365,20 @@ function main(argv) {
       const tok = rawArgs[i];
       if (tok === '--brief') {
         includeBrief = true;
+      } else if (tok === '--initial-risk') {
+        if (i + 1 >= rawArgs.length || rawArgs[i + 1].startsWith('--')) {
+          const errRes = { ok: false, error: 'Missing value for --initial-risk. Expected LOW, MEDIUM, HIGH, or CRITICAL.' };
+          console.log(JSON.stringify(errRes, null, 2));
+          return 1;
+        }
+        initialRisk = rawArgs[++i];
+      } else if (tok.startsWith('--initial-risk=')) {
+        initialRisk = tok.slice('--initial-risk='.length);
+        if (!initialRisk) {
+          const errRes = { ok: false, error: 'Missing value for --initial-risk=. Expected LOW, MEDIUM, HIGH, or CRITICAL.' };
+          console.log(JSON.stringify(errRes, null, 2));
+          return 1;
+        }
       } else if (tok === '--risk') {
         if (i + 1 >= rawArgs.length || rawArgs[i + 1].startsWith('--')) {
           const errRes = { ok: false, error: 'Missing value for --risk. Expected LOW, MEDIUM, HIGH, or CRITICAL.' };
@@ -4382,7 +4417,7 @@ function main(argv) {
       console.log(JSON.stringify(parsed, null, 2));
       return 1;
     }
-    const routed = classifyAndRoute({ ...parsed, riskOverride, affectedPaths });
+    const routed = classifyAndRoute({ ...parsed, riskOverride, initialRisk, affectedPaths });
     const { usage: _omitUsage, ...compactParsed } = parsed;
     const out = { ...compactParsed, ...routed };
     if (routed.ok && includeBrief && routed.profile !== 'FULL') {

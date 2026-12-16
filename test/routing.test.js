@@ -610,3 +610,64 @@ test('Token efficiency & error handling: single-call route --brief and fail-clos
   const emptyTaskBrief = cp.buildDailyBrief({ task: '', profile: 'QUICK', risk: 'LOW' });
   assert.strictEqual(emptyTaskBrief.ok, false);
 });
+
+test('P0/P1 unified intent matrix: read-only vs mutating, negations, sensitive paths, and post-discovery escalation', () => {
+  // 1. Read-only vs mutating ("inspect ... improve security")
+  const inspectOnly = routePrompt('inspect auth flow');
+  assert.strictEqual(inspectOnly.routed.risk, 'LOW');
+  assert.strictEqual(inspectOnly.routed.category, 'ANALYSIS');
+  assert.deepStrictEqual(inspectOnly.routed.selectedAgents, []);
+
+  const inspectAndImprove = routePrompt('inspect auth flow and improve security');
+  assert.strictEqual(inspectAndImprove.routed.risk, 'HIGH');
+  assert.strictEqual(inspectAndImprove.routed.profile, 'FULL');
+  assert.strictEqual(inspectAndImprove.routed.verification.approvalRequired, true);
+  assert.strictEqual(inspectAndImprove.routed.verification.qaRequired, true);
+  for (const m of ['pm-architect', 'spec-compliance-reviewer', 'quality-unslop-reviewer', 'qa-engineer']) {
+    assert.ok(inspectAndImprove.routed.selectedAgents.includes(m), `inspect+improve includes ${m}`);
+  }
+
+  // 2. Negation handling vs actual destructive/security actions
+  const eduNegation = routePrompt('Explain why you should not delete production records');
+  assert.strictEqual(eduNegation.routed.risk, 'LOW');
+  assert.strictEqual(eduNegation.routed.category, 'ANALYSIS');
+  assert.deepStrictEqual(eduNegation.routed.selectedAgents, []);
+
+  const negAuthFix = routePrompt('Fix JWT auth without bypassing checks');
+  assert.strictEqual(negAuthFix.routed.risk, 'HIGH');
+  assert.strictEqual(negAuthFix.routed.profile, 'FULL');
+
+  // 3. Risk downgrade blocked across all combinations
+  for (const [prompt, paths, badRisk] of [
+    ['inspect auth flow and improve security', [], 'LOW'],
+    ['Adjust button spacing', ['src/auth/session.ts'], 'MEDIUM'],
+    ['Delete production customer records', [], 'HIGH'],
+  ]) {
+    const res = wf.classifyAndRoute({ featurePrompt: prompt, affectedPaths: paths, riskOverride: badRisk });
+    assert.strictEqual(res.ok, false, `downgrade ${badRisk} rejected for ${prompt}`);
+    assert.match(res.error, /cannot downgrade/i);
+  }
+
+  // 4. P1: Full post-discovery escalation proof (risk, mandatory roster, approval, QA)
+  const preDiscovery = JSON.parse(spawnSync('node', [
+    wfCli, 'route', '--brief', '--', 'Make a small UI improvement to the account settings page.',
+  ], { encoding: 'utf8' }).stdout);
+  assert.strictEqual(preDiscovery.risk, 'LOW');
+  assert.strictEqual(preDiscovery.profile, 'QUICK');
+  assert.deepStrictEqual(preDiscovery.selectedAgents, ['frontend-engineer']);
+  assert.strictEqual(preDiscovery.verification.approvalRequired, false);
+  assert.strictEqual(preDiscovery.verification.qaRequired, false);
+
+  const postDiscovery = JSON.parse(spawnSync('node', [
+    wfCli, 'route', '--paths', 'src/ui/account-settings.js,src/auth/session.js', '--initial-risk', preDiscovery.risk, '--', 'Make a small UI improvement to the account settings page.',
+  ], { encoding: 'utf8' }).stdout);
+  assert.strictEqual(postDiscovery.risk, 'HIGH');
+  assert.strictEqual(postDiscovery.profile, 'FULL');
+  assert.strictEqual(postDiscovery.verification.approvalRequired, true);
+  assert.strictEqual(postDiscovery.verification.formalContractRequired, true);
+  assert.strictEqual(postDiscovery.verification.qaRequired, true);
+  assert.deepStrictEqual(postDiscovery.verification.reviewersRequired, ['spec-compliance-reviewer', 'quality-unslop-reviewer']);
+  for (const m of ['pm-architect', 'frontend-engineer', 'spec-compliance-reviewer', 'quality-unslop-reviewer', 'qa-engineer']) {
+    assert.ok(postDiscovery.selectedAgents.includes(m), `post-discovery includes ${m}`);
+  }
+});
