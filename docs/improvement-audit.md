@@ -1,11 +1,11 @@
 # Ship-Feature Improvement Audit
 
 **Repository:** `mluthfiich/ship-feature`
-**Current baseline:** `main` at `8c2dae2f1612534f810a1f509d4bdf7185549630` (documentation/evidence sync; hardening source `f5ae049046c7cd2e037832545ac0b8def2e9c31b`; CI #46 passed on `8c2dae2`)
+**Current baseline:** `main` at `39311f29bd132ef95c3d0ef0b5ae45a837837c4f` (HEAD; reviewer evaluation records, native smoke evidence, benchmark instrumentation; hardening source `f5ae049046c7cd2e037832545ac0b8def2e9c31b`; CI #46 passed on `8c2dae2`, CI #47 `49668367716` passed on `39311f2`)
 **Historical phase baseline:** `b141525970a90764548beefc05498b8a316011f6`
 **Date:** 2026-12-16
 
-This document records the technical audit across two phases: the historical committed phase `b141525` → `77d7989` (SF-D01–SF-D14, O1–O5) and the committed hardening `44bb97f`/`f5ae049` on top of `77d7989` (SF-D15–SF-D21). It states what was inspected, which defects were confirmed by code/tests, what changed, what was deliberately left alone, and how the changes were validated.
+This document records the technical audit across phases: the historical committed phase `b141525` → `77d7989` (SF-D01–SF-D14, O1–O5), the committed hardening `44bb97f`/`f5ae049` on top of `77d7989` (SF-D15–SF-D21), and the current working tree (SF-D22, uncommitted). It states what was inspected, which defects were confirmed by code/tests, what changed, what was deliberately left alone, and how the changes were validated.
 
 Benchmark measurements, protocol status, and quota limitations are in [`benchmark/results/benchmark-report.md`](../benchmark/results/benchmark-report.md). Runtime, security, and reviewer analyses are in [`docs/runtime-reliability-report.md`](runtime-reliability-report.md), [`docs/security-hardening-report.md`](security-hardening-report.md), and [`docs/reviewer-evaluation.md`](reviewer-evaluation.md).
 
@@ -21,10 +21,11 @@ Benchmark measurements, protocol status, and quota limitations are in [`benchmar
 | Historical committed phase | `b141525` → `77d7989` | SF-D01–SF-D14, O1–O5, benchmark suite, docs | 122 tests at `77d7989`: 121 pass, 0 fail, 1 skip | **CI run #43** (`49578083414`) on `77d7989`: success, 9/9 jobs (Ubuntu/Windows/macOS 15 Intel × Node 18/22/24), created `2026-12-15T15:36:20Z`, updated `2026-12-15T15:37:06Z` |
 | Committed hardening | `77d7989` → `44bb97f` → `f5ae049` | SF-D15–SF-D21, benchmark normalization/ground-truth, docs | **133 tests: 132 pass, 0 fail, 1 skip** locally on macOS Node 24.22.1; duration 2329.48925 ms; log `/private/tmp/sf-postci-npm-test.log`; Windows CI #45 ran 133/133 with 0 skipped | **CI runs #44** (`49587526720` on `44bb97f`) and **#45** (`49587908435` on `f5ae049`): success, 9/9 jobs each (Ubuntu/Windows/macOS 15 Intel × Node 18/22/24), created `2026-12-15T16:18:47Z` / `2026-12-15T16:20:31Z` |
 | Documentation/evidence sync | `f5ae049` → `8c2dae2` (`main`) | Current-state docs, benchmark evidence, reviewer ground truth | 133 tests unchanged at `8c2dae2`; Windows CI #46 ran 133/133 with 0 skipped | **CI run #46** (`49652614449`) on `8c2dae2`: success, 9/9 jobs |
-| Current uncommitted tree (after `8c2dae2`) | Local edits only | Reviewer evaluation records, checker/regression tests, native Phase 1A smoke evidence, documentation sync | **135 tests: 134 pass, 0 fail, 1 skip** locally on macOS Node 24.22.1; duration 2331.435875 ms; log `/private/tmp/sf-final-npm-test.log` | **`NOT RUN`** — uncommitted |
+| Reviewer evaluation, native smoke, instrumentation | `8c2dae2` → `39311f2` (`main`, HEAD) | Reviewer evaluation records, checker/regression tests, native Phase 1A smoke evidence, benchmark run schema | **135 tests: 134 pass, 0 fail, 1 skip** locally on macOS Node 24.22.1 (the then-uncommitted tree, duration 2331.435875 ms, log `/private/tmp/sf-final-npm-test.log`); per-job counts for CI #47 not retrieved | **CI run #47** (`49668367716`) on `39311f2`: success, 9/9 jobs, created `2026-12-15T22:55:35Z`, updated `2026-12-15T22:56:30Z` |
+| Current working tree (after `39311f2`) | Local edits only (2 files) | SF-D22 Windows QA hardening: `qa-isolate.js` hardened `cmd.exe` spawn/argument encoding, `test/qa-isolation.test.js` +6 tests | **141 tests: 141 pass, 0 fail, 0 skipped** locally on Windows Node 22.23.2 and Node 24.24.0; no DEP0190 under Node 24 | **`NOT RUN`** — uncommitted |
 
-- Hardening commits `44bb97f`/`f5ae049` and documentation/evidence commit `8c2dae2` are pushed to `origin/main`; CI runs #44/#45/#46 passed 9/9 jobs each. The current working tree adds uncommitted documentation, reviewer records, and one regression test; no merge, release, publish, or deploy was performed.
-- Local verification ran on macOS Node 24.22.1; CI runs #44/#45/#46 exercised Node 18/22/24 on Ubuntu, Windows, and macOS 15 Intel. Windows CI #45/#46 ran 133/133 tests with 0 skipped including the QA process-tree test; macOS/Linux jobs retain the Windows-only shim skip.
+- Hardening commits `44bb97f`/`f5ae049`, documentation/evidence commit `8c2dae2`, and reviewer-evaluation commit `39311f2` are pushed to `origin/main`; CI runs #44/#45/#46/#47 passed 9/9 jobs each. The current working tree adds uncommitted Windows QA hardening (SF-D22); no merge, release, publish, or deploy was performed.
+- Local verification ran on macOS Node 24.22.1 (133/135-test runs) and on Windows Node 22.23.2/Node 24.24.0 (141-test run on the current working tree); CI runs #44/#45/#46/#47 exercised Node 18/22/24 on Ubuntu, Windows, and macOS 15 Intel. Windows CI #45/#46 ran 133/133 tests with 0 skipped including the QA process-tree test; macOS/Linux jobs retain the Windows-only shim skip.
 - Historical baseline runs were captured before production code edits; committed hardening edits are limited to three scripts and their tests (plus benchmark/docs), with `f5ae049` adjusting the Windows `taskkill` ordering and enabling the process-tree test on Windows.
 
 ### 1.2 Inspection surface
@@ -47,7 +48,7 @@ Audited:
 - A finding was called **confirmed** only after reproducing it in code and adding or identifying an automated test.
 - Benchmark implementation defects in disposable fixtures are listed separately from Ship-Feature defects.
 - Unverified ideas are under “Deferred; not implemented” rather than presented as fixes.
-- All hardening-tree test/CLI claims in this document were executed after the final hardening source edits (`f5ae049`) except where explicitly marked `NOT RUN`/`BLOCKED`. Current-tree claims are limited to the uncommitted local edits after `8c2dae2` and are labeled as such.
+- All hardening-tree test/CLI claims in this document were executed after the final hardening source edits (`f5ae049`) except where explicitly marked `NOT RUN`/`BLOCKED`. Current-tree claims are limited to the working-tree edits after `39311f2` and are labeled as such; the previously-uncommitted 135-test tree is now committed as `39311f2` (CI #47).
 - Benchmark/report statuses use the vocabulary `VERIFIED`, `PARTIALLY VERIFIED`, `INFERRED`, `NOT RUN`, `NOT AVAILABLE`, `BLOCKED`, `FAILED`. Workflow lifecycle statuses (`NOT_STARTED`, `IN_PROGRESS`, `COMPLETED`, `BLOCKED`, `NOT_APPLICABLE`, `FAILED`, `INTERRUPTED`) remain unchanged.
 
 ---
@@ -64,7 +65,7 @@ Audited:
 | Ownership | Backend/Frontend path ownership checked by orchestrator | Preserve |
 | Modes | Lean, Standard, Full adjust depth, not mandatory safeguards | Preserve all three; no new mode |
 | Dependencies | Zero runtime dependencies | No dependency added |
-| Git behavior | Skill never commits/pushes/merges/deploys | No merge, release, publish, or deploy performed; hardening commits and documentation/evidence `8c2dae2` were pushed to `origin/main` under explicit authorization. The current working tree remains uncommitted |
+| Git behavior | Skill never commits/pushes/merges/deploys | No merge, release, publish, or deploy performed; hardening commits, documentation/evidence `8c2dae2`, and `39311f2` were pushed to `origin/main` under explicit authorization. The current working tree remains uncommitted |
 
 ### 2.1 Nine-agent responsibilities
 
@@ -134,7 +135,7 @@ Defect IDs match the benchmark report. These fixes were committed at `77d7989` a
 
 ---
 
-## 4. Committed hardening findings and fixes (SF-D15–SF-D21; `44bb97f`, `f5ae049`)
+## 4. Committed hardening findings and fixes (SF-D15–SF-D21; `44bb97f`, `f5ae049`) and current working-tree fix (SF-D22)
 
 Existing regression tests and detailed evidence are in `test/context-pack.test.js`, `test/workflow.test.js`, and `test/qa-isolation.test.js`. Hardening suite: 133 tests (132 pass, 0 fail, 1 Windows-only skip locally on macOS; 133/133 pass with 0 skipped on Windows CI run #45).
 
@@ -165,7 +166,7 @@ Existing regression tests and detailed evidence are in `test/context-pack.test.j
 - **Before:** timeout/signal killed only direct child; background grandchildren could survive.
 - **After:** POSIX spawns detached process group; `killTree` signals `-child.pid` with fallback to direct child; 2 s SIGKILL escalation; finalize reaps lingering group members before cleanup. Windows path invokes `taskkill /pid <pid> /T /F` before direct `child.kill` (`f5ae049`) so descendants are killed before the parent disappears.
 - **Regression test:** `timeout terminates the QA child process tree, including a background grandchild` runs on all platforms (timeout 1200 ms on Windows, 400 ms elsewhere; in `f5ae049`) plus existing timeout/interruption tests.
-- **Status:** POSIX `VERIFIED` locally and in CI; Windows path `VERIFIED` on Windows CI runs #45/#46 (Node 22 log: test passed; 133 tests, 133 pass, 0 skipped); not executed locally on the macOS host.
+- **Status:** POSIX `VERIFIED` locally and in CI; Windows path `VERIFIED` on Windows CI runs #45/#46 (Node 22 log: test passed; 133 tests, 133 pass, 0 skipped) and locally on Windows for the current working tree (direct-child and `.cmd` shim tree-kill tests, 141/141).
 
 ### SF-D19 — QA finalization/spawn/log failure paths (High)
 
@@ -187,6 +188,13 @@ Existing regression tests and detailed evidence are in `test/context-pack.test.j
 - **After:** explicit workspace required for `fingerprint`/`prepare`; `verify` checks both files exist with clear error; `cleanup` requires `<copyDir>`; exit 1 on errors.
 - **Regression test:** `qa-isolate.js CLI fails closed on missing or invalid fingerprint, verify, prepare, and cleanup arguments`.
 - **Status:** `VERIFIED` locally and in CI (#44/#45).
+
+### SF-D22 — Windows QA command execution used `shell:true` and naive quoting (High; current working tree, uncommitted)
+
+- **Before:** `runIsolated` spawned shell-required commands with node `shell: true` (triggers `DEP0190` on Node ≥ 24; joins arguments without escaping so the command line is re-parsed — metacharacter interpretation, `%VAR%` expansion, argument-boundary injection) and quoted arguments with a helper that corrupted embedded quotes/backslashes. `opts.shell` was never used by any caller.
+- **After:** explicit space-free `ComSpec /d /s /V:OFF /c "<command line>"` with `windowsVerbatimArguments: true`, `shell: false`; `encodeWindowsArg` encodes every argument and the command (quote/backslash doubling, `""` embedded quotes, `^%` outside quotes); `resolveWindowsComspec` fails closed when no space-free `cmd.exe` exists; POSIX/direct exe spawns keep `shell: false` (POSIX retains `opts.shell` semantics). The encoder was validated against a 62-case matrix (metacharacters, quotes, backslashes, percent signs, JSON payloads, spaced `.cmd` batch `%*` round-trip) before porting.
+- **Regression tests:** `encodeWindowsArg quotes only when needed and escapes percent signs`, `encodeWindowsArg round-trips nasty arguments through cmd.exe verbatim spawn`, `resolveWindowsComspec fails closed when no space-free cmd.exe exists`, `runIsolated spawns without shell:true and uses the hardened cmd.exe path for shell commands`, `runIsolated passes nasty arguments intact through a spaced .cmd shim`, `timeout terminates a .cmd shim process tree, including a background grandchild` (all in `test/qa-isolation.test.js`).
+- **Status:** `VERIFIED` locally on Windows (Node 22.23.2 and Node 24.24.0; 141/141 pass; no DEP0190 under Node 24, reproduced on the HEAD code and absent after the change); CI `NOT RUN` (uncommitted).
 
 ---
 
@@ -302,7 +310,16 @@ Committed in `44bb97f` (benchmark/docs records included in the hardening commit)
 - `benchmark/reviewer-ground-truth/` (`cases/case-01-security-boundaries/snapshot.md`, `cases/case-02-correctness-and-regressions/snapshot.md`, `expected-findings.json`, `evaluation-status.json`, `check-dataset.js`)
 - `docs/improvement-audit.md`, `docs/optimization-report.md`, `docs/runtime-reliability-report.md`, `docs/security-hardening-report.md`, `docs/reviewer-evaluation.md`
 
-A separate documentation/evidence sync after `f5ae049` was committed as `8c2dae2` and passed CI #46; it updates the hardening CI #44/#45 and Windows CI verification evidence in these records and docs. The current working tree adds uncommitted reviewer evaluation records and a checker regression test on top of `8c2dae2`. `package.json` and dependency manifests are unchanged; no dependency or lockfile was added.
+A separate documentation/evidence sync after `f5ae049` was committed as `8c2dae2` and passed CI #46; it updates the hardening CI #44/#45 and Windows CI verification evidence in these records and docs. The reviewer-evaluation/native-smoke/instrumentation work was then committed as `39311f2` (HEAD) and passed CI #47. `package.json` and dependency manifests are unchanged; no dependency or lockfile was added.
+
+### 8.3 Current working tree (uncommitted, on top of `39311f2`)
+
+Modified tracked files (SF-D22):
+
+- `skills/ship-feature/scripts/qa-isolate.js` (hardened `cmd.exe` spawn, `encodeWindowsArg`, `resolveWindowsComspec`, exports)
+- `test/qa-isolation.test.js` (+6 tests)
+
+No other files changed in the working tree at the time of this audit entry; docs sync edits in this pass update evidence statements only. `package.json` and dependency manifests remain unchanged; no dependency or lockfile was added.
 
 ---
 
@@ -316,7 +333,8 @@ A separate documentation/evidence sync after `f5ae049` was committed as `8c2dae2
 | `77d7989` committed | 122 | 121 | 0 | 1 | +4 historical tests and expanded QA test; CI #43 9/9 jobs |
 | Hardening `44bb97f`/`f5ae049` | **133** | **132** | **0** | **1** | +11 tests since `77d7989`; local macOS Node 24.22.1; CI #44/#45 9/9 jobs; Windows CI #45 133/133 pass, 0 skipped |
 | Documentation/evidence `8c2dae2` | **133** | **132** | **0** | **1** | No test change; CI #46 9/9 jobs; Windows CI #46 133/133 pass, 0 skipped |
-| Current uncommitted tree | **135** | **134** | **0** | **1** | +2 reviewer-ground-truth checker tests; local macOS Node 24.22.1; CI `NOT RUN` |
+| `39311f2` (HEAD, committed) | **135** | **134** | **0** | **1** | +2 reviewer-ground-truth checker tests; local macOS Node 24.22.1; CI #47 9/9 jobs (`49668367716`) |
+| Current working tree (uncommitted) | **141** | **141** | **0** | **0** | +6 Windows QA hardening tests (SF-D22); local Windows Node 22.23.2 and Node 24.24.0; CI `NOT RUN` |
 
 Current additions at hardening `f5ae049` (11 tests):
 
@@ -326,9 +344,19 @@ Current additions at hardening `f5ae049` (11 tests):
 
 Hardening suite breakdown: `qa-isolation.test.js` 25 tests (24 pass, 1 skip locally on macOS; 25/25 pass on Windows CI #45); total 133 across 7 test files.
 
-Current uncommitted additions (2 tests):
+Additions at `39311f2` (2 tests, previously the uncommitted tree):
+
 1. `reviewer ground-truth checker verifies the recorded native evaluation and recomputed metrics` — `test/reviewer-ground-truth.test.js`
 2. `reviewer ground-truth checker rejects tampered metrics, adjudication, and severity counts` — `test/reviewer-ground-truth.test.js`
+
+Current working-tree additions (6 tests, SF-D22, uncommitted):
+
+1. `encodeWindowsArg quotes only when needed and escapes percent signs` — `test/qa-isolation.test.js`
+2. `encodeWindowsArg round-trips nasty arguments through cmd.exe verbatim spawn` — `test/qa-isolation.test.js` (Windows only)
+3. `resolveWindowsComspec fails closed when no space-free cmd.exe exists` — `test/qa-isolation.test.js` (Windows only)
+4. `runIsolated spawns without shell:true and uses the hardened cmd.exe path for shell commands` — `test/qa-isolation.test.js`
+5. `runIsolated passes nasty arguments intact through a spaced .cmd shim` — `test/qa-isolation.test.js` (Windows only)
+6. `timeout terminates a .cmd shim process tree, including a background grandchild` — `test/qa-isolation.test.js` (Windows only)
 
 ### 9.2 Commands and results (hardening tree `f5ae049`)
 
@@ -349,18 +377,29 @@ node benchmark/reviewer-ground-truth/check-dataset.js  exit 0  (status VERIFIED;
   log: /private/tmp/sf-postci-reviewer-ground-truth-check.log
 ```
 
-Current uncommitted tree after `8c2dae2`:
+`39311f2` tree (then uncommitted, macOS Node 24.22.1):
 
 ```text
 npm test
   tests 135 | pass 134 | fail 0 | skipped 1   exit 0
   duration_ms 2331.435875
   log: /private/tmp/sf-final-npm-test.log
-  (adds the reviewer-ground-truth checker regression test)
+  (adds the reviewer-ground-truth checker regression test; committed as 39311f2, CI #47)
 
 node benchmark/reviewer-ground-truth/check-dataset.js  exit 0
   status VERIFIED, evaluation_status PARTIALLY VERIFIED
   runs 4 | precision 0.857143 | recall 1 | severity_accuracy 0.666667
+```
+
+Current working tree after `39311f2` (Windows Node 22.23.2 and Node 24.24.0):
+
+```text
+node --test
+  tests 141 | pass 141 | fail 0 | skipped 0   exit 0   (both Node versions)
+  (SF-D22 Windows QA hardening + docs sync; no DEP0190 under Node 24)
+  logs: C:\Users\m.ichsanudin\AppData\Local\Temp\sf-win-node22-test.log, sf-win-node24-test.log
+
+node scripts/build-agents.js --check              exit 0  ("agent files are up to date")
 ```
 
 CI evidence (GitHub Actions, 9/9 jobs each; Ubuntu/Windows/macOS 15 Intel × Node 18/22/24):
@@ -368,6 +407,7 @@ CI evidence (GitHub Actions, 9/9 jobs each; Ubuntu/Windows/macOS 15 Intel × Nod
 - Run #44, id `49587526720`, head `44bb97f8f22a55b9f704417700ee501a467bf714`, conclusion `success`, created `2026-12-15T16:18:47Z`, updated `2026-12-15T16:19:32Z`; `/private/tmp/sf-ci-44.json`, `/private/tmp/sf-ci-44-windows-node22.log`.
 - Run #45, id `49587908435`, head `f5ae049046c7cd2e037832545ac0b8def2e9c31b`, conclusion `success`, created `2026-12-15T16:20:31Z`, updated `2026-12-15T16:21:10Z`; `/private/tmp/sf-ci-45.json`, `/private/tmp/sf-ci-45-windows-node22.log` (Windows Node 22: 133 tests, 133 pass, 0 fail, 0 skipped; process-tree test passed).
 - Run #46, id `49652614449`, head `8c2dae2f1612534f810a1f509d4bdf7185549630`, conclusion `success`, 9/9 jobs; Windows Node 22: 133 tests, 133 pass, 0 fail, 0 skipped.
+- Run #47, id `49668367716`, head `39311f29bd132ef95c3d0ef0b5ae45a837837c4f`, conclusion `success`, 9/9 jobs, created `2026-12-15T22:55:35Z`, updated `2026-12-15T22:56:30Z` (per-job test counts not retrieved; job conclusions all `success`).
 
 Historical logs: `/private/tmp/sf-base-118-test.log`, `/private/tmp/sf-final-npm-test-now.log`.
 
@@ -375,8 +415,9 @@ Historical logs: `/private/tmp/sf-base-118-test.log`, `/private/tmp/sf-final-npm
 
 - Hardening commits `44bb97f`/`f5ae049`: **CI runs #44** (`49587526720` on `44bb97f`) and **#45** (`49587908435` on `f5ae049`), both conclusion `success`, 9/9 jobs each (Ubuntu, Windows, macOS 15 Intel × Node 18, 22, 24), created `2026-12-15T16:18:47Z` / `2026-12-15T16:20:31Z`, updated `2026-12-15T16:19:32Z` / `2026-12-15T16:21:10Z`. Windows CI #45 ran 133/133 tests with 0 skipped including the QA process-tree test; macOS/Linux jobs retain the 1 Windows-only shim skip.
 - Documentation/evidence `8c2dae2`: **CI run #46** (`49652614449`), conclusion `success`, 9/9 jobs; Windows CI #46 ran 133/133 tests with 0 skipped.
+- Reviewer evaluation/native smoke/instrumentation `39311f2` (HEAD): **CI run #47** (`49668367716`), conclusion `success`, 9/9 jobs, created `2026-12-15T22:55:35Z`, updated `2026-12-15T22:56:30Z`.
 - Historical committed `77d7989`: **CI run #43**, id `49578083414`, conclusion `success`, 9/9 jobs, created `2026-12-15T15:36:20Z`, updated `2026-12-15T15:37:06Z`.
-- Local execution: macOS Darwin 27.2.0 arm64, Node v24.22.1 only; Windows path was not executed locally on the macOS host (verified on Windows CI #45/#46). The current uncommitted tree has no CI run.
+- Local execution: macOS Darwin 27.2.0 arm64, Node v24.22.1 (133/135-test runs); Windows, Node v22.23.2 and v24.24.0 (141-test run on the current working tree). The current working tree has no CI run.
 
 ---
 
@@ -388,14 +429,14 @@ Historical logs: `/private/tmp/sf-base-118-test.log`, `/private/tmp/sf-final-npm
 4. **Compact outputs are bytes, not tokens:** live token savings remain unmeasured.
 5. **Lean contract terseness is guidance:** not a hard length limiter; monitor in live runs.
 6. **API contract validation is deterministic/rule-based:** exotic protocols may need explicit fields/follow-up.
-7. **QA isolation is not a kernel/network sandbox:** ownership markers are deletion-safety/provenance, not a hostile same-user boundary; POSIX process-tree is verified locally and in CI, and Windows path is `VERIFIED` on Windows CI #45 and #46 (not executed locally on the macOS host).
-8. **Native runtime gap:** local macOS tests and CI runs #44/#45 pass (9/9 jobs each), and `8c2dae2` passed CI #46; only an isolated native Phase 1A PM/Architect smoke exists. Full native E2E on hardening commits and the live protocol campaign are not run. Claude Code is blocked by the weekly limit; Antigravity quota is available. No runtime enforcement claims are made for those commits.
+7. **QA isolation is not a kernel/network sandbox:** ownership markers are deletion-safety/provenance, not a hostile same-user boundary; POSIX process-tree is verified locally and in CI, and Windows path is `VERIFIED` on Windows CI #45 and #46 and locally on Windows (current working tree, including a `.cmd` shim tree).
+8. **Native runtime gap:** local macOS tests, the local Windows 141-test run, and CI runs #44/#45/#46/#47 pass (9/9 jobs each); only an isolated native Phase 1A PM/Architect smoke exists. Full native E2E on hardening commits and the live protocol campaign are not run. Claude Code is blocked by the weekly limit; Antigravity quota is available. No runtime enforcement claims are made for those commits.
 9. **Native runtime enforcement of read-only tools/MCP opt-out:** historical observations only; the Antigravity reviewer evaluation preserved the role text and read-only tool list but did not exercise platform tool-allowlist enforcement.
 
 ---
 
 ## 11. Audit conclusion
 
-The historical committed phase fixed SF-D01–SF-D14 with regression tests and deterministic optimizations, verified at `77d7989` by 122 tests and CI run #43 (9/9 jobs). Committed hardening `44bb97f`/`f5ae049` fixes SF-D15–SF-D21 across context-pack profile extraction, workflow-check CLI guards, and QA ownership/process-tree/finalization/log/CLI behavior, verified locally by 133 tests (132 pass, 0 fail, 1 Windows-only skip), by validators and dataset integrity checks, and by CI runs #44/#45 (9/9 jobs each; Windows CI #45 ran 133/133 tests with 0 skipped). The documentation/evidence commit `8c2dae2` passed CI #46 (9/9 jobs). The current working tree adds documentation, four recorded reviewer runs, and a checker regression test; it runs 135 tests locally (134 pass, 0 fail, 1 Windows-only skip) but is uncommitted and not CI-verified.
+The historical committed phase fixed SF-D01–SF-D14 with regression tests and deterministic optimizations, verified at `77d7989` by 122 tests and CI run #43 (9/9 jobs). Committed hardening `44bb97f`/`f5ae049` fixes SF-D15–SF-D21 across context-pack profile extraction, workflow-check CLI guards, and QA ownership/process-tree/finalization/log/CLI behavior, verified locally by 133 tests (132 pass, 0 fail, 1 Windows-only skip), by validators and dataset integrity checks, and by CI runs #44/#45 (9/9 jobs each; Windows CI #45 ran 133/133 tests with 0 skipped). The documentation/evidence commit `8c2dae2` passed CI #46 (9/9 jobs), and the reviewer-evaluation/native-smoke commit `39311f2` (HEAD) passed CI #47 (9/9 jobs) with 135 tests run locally on macOS (134 pass, 1 Windows-only skip). The current working tree adds SF-D22 (Windows QA hardening: no `shell:true`, hardened `cmd.exe` spawn, safe argument encoding) with 6 new tests; it runs 141 tests locally on Windows (Node 22.23.2 and Node 24.24.0, 0 skipped, no DEP0190 under Node 24) but is uncommitted and not CI-verified.
 
 Mandatory safeguards (nine agents, three modes, single approval gate, two independent reviewers, mandatory QA, ownership checks, zero dependencies) remain intact. The honest completion boundary is empirical: the pilot-first C0–C3 live protocol campaign and full native E2E on the hardening commits remain `NOT RUN`. Native reviewer evaluation is `PARTIALLY VERIFIED` from four actual Antigravity CLI runs (precision 85.7%, recall 100%, exact severity 66.7%, within-one severity 100%, zero missed expected findings), but it has one run per reviewer-case cell, one runtime/model, main-agent role variants, and one adjudicator. One isolated native Phase 1A PM/Architect smoke also returned a validator-accepted 15-section contract, but it covers only the first agent and no approval, implementation, review, or QA. Claude Code is blocked by a real 429 weekly limit until `2026-12-17T07:00 Asia/Jakarta`; Antigravity quota is available. No claim of live speed, token, quality, or reviewer-accuracy superiority is supported yet.

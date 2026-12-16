@@ -567,3 +567,134 @@ test('runIsolated returns structured BLOCKED when writing the QA log fails', asy
   assert.ok(res.logWriteError, 'logWriteError is reported');
   assert.ok(!fs.existsSync(res.logFile), 'log file was not created');
 });
+
+test('encodeWindowsArg quotes only when needed and escapes percent signs', () => {
+  assert.strictEqual(qa.encodeWindowsArg('plain'), 'plain');
+  assert.strictEqual(qa.encodeWindowsArg(''), '""');
+  assert.strictEqual(qa.encodeWindowsArg('a b'), '"a b"');
+  assert.strictEqual(qa.encodeWindowsArg('a&b'), '"a&b"');
+  assert.strictEqual(qa.encodeWindowsArg('100%'), '"100"^%');
+  assert.strictEqual(qa.encodeWindowsArg('%PATH%'), '^%"PATH"^%');
+  assert.strictEqual(qa.encodeWindowsArg('x"y'), '"x""y"');
+});
+
+test('resolveWindowsComspec fails closed when no space-free cmd.exe exists', { skip: process.platform !== 'win32' }, () => {
+  assert.ok(!/\s/.test(qa.resolveWindowsComspec()), 'resolved comspec has no spaces');
+  const originalExistsSync = fs.existsSync;
+  fs.existsSync = () => false;
+  try {
+    assert.throws(() => qa.resolveWindowsComspec(), /space-free cmd\.exe/);
+  } finally {
+    fs.existsSync = originalExistsSync;
+  }
+});
+
+test('encodeWindowsArg round-trips nasty arguments through cmd.exe verbatim spawn', { skip: process.platform !== 'win32' }, () => {
+  const probe = 'process.stdout.write(JSON.stringify(process.argv.slice(1)))';
+  const nasty = [
+    'a&b', 'a|b', '%PATH%', 'x"y', 'a b', 'trail\\', 'he said "hi"', '100%',
+    'a\\"b', 'json {"a":"b"}', 'a%b', 'tab\there', 'pipe | & redirect >',
+    '(x)', 'a=b', 'unicode é 中文', 'cmd & echo INJECTED', '"starts with quote',
+  ];
+  for (const value of nasty) {
+    const commandLine = ['node', '-e', probe, value].map(qa.encodeWindowsArg).join(' ');
+    const res = spawnSync(qa.resolveWindowsComspec(), ['/d', '/s', '/V:OFF', '/c', `"${commandLine}"`], {
+      encoding: 'utf8',
+      windowsVerbatimArguments: true,
+      shell: false,
+    });
+    assert.strictEqual(res.status, 0, `exit for ${JSON.stringify(value)}: ${res.stderr}`);
+    assert.deepStrictEqual(JSON.parse(res.stdout), [value], `round-trip for ${JSON.stringify(value)}`);
+  }
+});
+
+test('runIsolated spawns without shell:true and uses the hardened cmd.exe path for shell commands', async () => {
+  const childProcess = require('node:child_process');
+  const qaPath = require.resolve('../skills/ship-feature/scripts/qa-isolate.js');
+  const originalSpawn = childProcess.spawn;
+  const captured = [];
+  childProcess.spawn = (...spawnArgs) => {
+    captured.push(spawnArgs);
+    return originalSpawn(...spawnArgs);
+  };
+  try {
+    delete require.cache[qaPath];
+    const freshQa = require(qaPath);
+    const { ws, logDir } = makeWorkspace();
+    const exeRun = await freshQa.runIsolated(ws, process.execPath, ['-e', 'console.log("exe")'], { logDir });
+    assert.strictEqual(exeRun.status, 'PASS');
+    const shellCmd = process.platform === 'win32' ? 'npm' : 'npm';
+    const shimRun = await freshQa.runIsolated(ws, shellCmd, ['--version'], { logDir, timeoutMs: 60000 });
+    assert.strictEqual(shimRun.status, 'PASS', shimRun.stderr);
+    assert.match(shimRun.stdout.trim(), /^\d+\.\d+\.\d+/);
+  } finally {
+    childProcess.spawn = originalSpawn;
+    delete require.cache[qaPath];
+  }
+  assert.strictEqual(captured.length, 2, 'exactly one spawn per runIsolated');
+  const [exeFile, , exeOptions] = captured[0];
+  assert.strictEqual(exeOptions.shell, false, 'direct exe spawn never uses shell:true');
+  assert.strictEqual(exeFile, process.execPath);
+  const [shellFile, shellArgs, shellOptions] = captured[1];
+  assert.strictEqual(shellOptions.shell, false, 'shell spawn never uses shell:true');
+  if (process.platform === 'win32') {
+    assert.strictEqual(shellFile, qa.resolveWindowsComspec());
+    assert.strictEqual(shellOptions.windowsVerbatimArguments, true);
+    assert.deepStrictEqual(shellArgs.slice(0, 4), ['/d', '/s', '/V:OFF', '/c']);
+    assert.ok(shellArgs[4].startsWith('"') && shellArgs[4].endsWith('"'), 'command line wrapped in quotes');
+    assert.ok(!/\s/.test(shellFile), 'comspec path is space-free for verbatim spawn');
+  } else {
+    assert.strictEqual(shellFile, 'npm');
+  }
+});
+
+test('runIsolated passes nasty arguments intact through a spaced .cmd shim', { skip: process.platform !== 'win32' }, async () => {
+  const { base, ws, logDir } = makeWorkspace();
+  const shimDir = path.join(base, 'shim with spaces');
+  fs.mkdirSync(shimDir, { recursive: true });
+  fs.writeFileSync(path.join(shimDir, 'echo-args.cmd'), '@echo off\r\nnode "%~dp0echo-args.js" %*\r\n');
+  fs.writeFileSync(path.join(shimDir, 'echo-args.js'), 'process.stdout.write(JSON.stringify(process.argv.slice(2)));\n');
+  const values = ['a&b', '%PATH%', 'x"y', 'trail\\', 'a b', 'he said "hi"', '100%', 'cmd & echo INJECTED'];
+  const res = await qa.runIsolated(ws, path.join(shimDir, 'echo-args.cmd'), values, { logDir, timeoutMs: 60000 });
+  assert.strictEqual(res.status, 'PASS', `stderr: ${res.stderr}`);
+  assert.deepStrictEqual(JSON.parse(res.stdout), values, 'arguments survive the cmd.exe shim unchanged');
+});
+
+test('timeout terminates a .cmd shim process tree, including a background grandchild', { skip: process.platform !== 'win32' }, async () => {
+  const { base, ws, logDir } = makeWorkspace();
+  const shimDir = path.join(base, 'tree shim');
+  fs.mkdirSync(shimDir, { recursive: true });
+  const heartbeat = path.join(base, 'heartbeat-shim.txt');
+  const pidFile = path.join(base, 'grandchild-shim.pid');
+  fs.writeFileSync(path.join(shimDir, 'grandchild.js'), [
+    "const fs = require('node:fs');",
+    `const hb = ${JSON.stringify(heartbeat)};`,
+    `const pidFile = ${JSON.stringify(pidFile)};`,
+    "fs.writeFileSync(pidFile, String(process.pid));",
+    "fs.appendFileSync(hb, 'x');",
+    "setInterval(() => fs.appendFileSync(hb, 'x'), 40);",
+  ].join('\n'));
+  fs.writeFileSync(path.join(shimDir, 'parent.js'), [
+    "const { spawn } = require('node:child_process');",
+    `spawn(process.execPath, [${JSON.stringify(path.join(shimDir, 'grandchild.js'))}], { stdio: 'ignore' });`,
+    'setInterval(() => {}, 1000);',
+  ].join('\n'));
+  fs.writeFileSync(path.join(shimDir, 'run tree.cmd'), '@echo off\r\nnode "%~dp0parent.js" %*\r\n');
+
+  try {
+    const res = await qa.runIsolated(ws, path.join(shimDir, 'run tree.cmd'), [], { logDir, timeoutMs: 1200 });
+    assert.strictEqual(res.status, 'INTERRUPTED');
+    assert.strictEqual(res.timedOut, true);
+    assert.strictEqual(res.isolation.cleanedUp, true);
+    assert.ok(fs.existsSync(pidFile), 'grandchild started through the cmd shim');
+    assert.ok(fs.statSync(heartbeat).size > 0, 'grandchild wrote a heartbeat');
+    const sizeAtStop = fs.statSync(heartbeat).size;
+    await new Promise((resolve) => setTimeout(resolve, 350));
+    assert.strictEqual(fs.statSync(heartbeat).size, sizeAtStop, 'heartbeat stopped after taskkill tree kill');
+  } finally {
+    try {
+      const pid = Number(fs.readFileSync(pidFile, 'utf8').trim());
+      if (Number.isInteger(pid) && pid > 0) process.kill(pid, 'SIGKILL');
+    } catch { /* already terminated */ }
+  }
+});

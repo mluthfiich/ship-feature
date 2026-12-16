@@ -4,16 +4,19 @@
   "repository": "https://github.com/mluthfiich/ship-feature",
   "baseline_commit": "b141525970a90764548beefc05498b8a316011f6",
   "working_branch": "main",
-  "benchmark_status": "PARTIAL — historical 77d7989 deterministic measurements preserved; hardening commits 44bb97f/f5ae049 verified locally and in CI (133 tests; CI #44/#45 passed 9/9 jobs each, Windows #45 ran 133/133 with 0 skipped); documentation/evidence commit 8c2dae2 passed CI #46 (9/9); current uncommitted tree runs 135 tests locally; native reviewer evaluation PARTIALLY VERIFIED from four Antigravity runs; native E2E and live C0-C3 protocol campaign NOT RUN (Claude Code 429; Antigravity quota available).",
+  "benchmark_status": "PARTIAL — historical 77d7989 deterministic measurements preserved; hardening commits 44bb97f/f5ae049 verified locally and in CI (133 tests; CI #44/#45 passed 9/9 jobs each, Windows #45 ran 133/133 with 0 skipped); documentation/evidence commit 8c2dae2 passed CI #46 (9/9); reviewer/native-smoke commit 39311f2 passed CI #47 (9/9) and runs 135 tests locally; current uncommitted Windows working tree (SF-D22) runs 141 tests locally on Node 22/24; native reviewer evaluation PARTIALLY VERIFIED from four Antigravity runs; native E2E and live C0-C3 protocol campaign NOT RUN (Claude Code 429; Antigravity quota available).",
   "working_tree_state": {
     "committed": true,
     "base_commit": "77d798972cefd6ca2ea2eb67d06cd9fecbd627d2",
     "commits": [
       "44bb97f8f22a55b9f704417700ee501a467bf714",
-      "f5ae049046c7cd2e037832545ac0b8def2e9c31b"
+      "f5ae049046c7cd2e037832545ac0b8def2e9c31b",
+      "8c2dae2f1612534f810a1f509d4bdf7185549630",
+      "39311f29bd132ef95c3d0ef0b5ae45a837837c4f"
     ],
-    "note": "Hardening commits 44bb97f (CI #44, run 49587526720) and f5ae049 (CI #45, run 49587908435) were pushed to origin/main; each CI run passed 9/9 jobs, and Windows CI #45 ran 133/133 tests with 0 skipped including the QA process-tree test. Documentation/evidence commit 8c2dae2 passed CI #46 (run 49652614449, 9/9 jobs). The current working tree adds uncommitted reviewer evaluation records, a checker regression test, and native Phase 1A smoke evidence. No merge, release, publish, or deploy was performed.",
+    "note": "Hardening commits 44bb97f (CI #44, run 49587526720) and f5ae049 (CI #45, run 49587908435) were pushed to origin/main; each CI run passed 9/9 jobs, and Windows CI #45 ran 133/133 tests with 0 skipped including the QA process-tree test. Documentation/evidence commit 8c2dae2 passed CI #46 (run 49652614449, 9/9 jobs). Reviewer/native-smoke/benchmark commit 39311f2 passed CI #47 (run 49668367716, 9/9 jobs). The current working tree adds uncommitted Windows QA hardening (SF-D22, 141/141 tests locally on Windows Node 22/24). No merge, release, publish, or deploy was performed.",
     "documentation_evidence_commit": "8c2dae2f1612534f810a1f509d4bdf7185549630",
+    "head_commit": "39311f29bd132ef95c3d0ef0b5ae45a837837c4f",
     "current_tree_committed": false
   },
   "environment": {
@@ -644,9 +647,9 @@
     "Deterministic byte counts are UTF-8 stdout sizes, not model tokens; no character-to-token conversion is used. Hardening-tree QA output is +13 bytes versus 77d7989 due to unique log naming.",
     "Antigravity resumed-run telemetry is cumulative; incremental values in baseline-results.json are computed as p2 minus p1 and labelled as such.",
     "The blind quality score is one evaluator legacy 0-10 artifact judgment on one sample per cell, not a statistical estimate or human consensus.",
-    "Hardening commits 44bb97f and f5ae049 have local macOS verification (133 tests: 132 pass, 1 Windows-only skip) and passed CI runs #44/#45 (9/9 jobs each); documentation/evidence 8c2dae2 passed CI #46 (9/9); Windows CI #45/#46 ran 133/133 with 0 skipped. The current uncommitted tree runs 135 tests locally (134 pass, 1 skip).",
+    "Hardening commits 44bb97f and f5ae049 have local macOS verification (133 tests: 132 pass, 1 Windows-only skip) and passed CI runs #44/#45 (9/9 jobs each); documentation/evidence 8c2dae2 passed CI #46 (9/9); reviewer/native-smoke commit 39311f2 passed CI #47 (9/9); Windows CI #45/#46 ran 133/133 with 0 skipped. The committed 39311f2 tree runs 135 tests locally (134 pass, 1 skip); the current uncommitted Windows working tree runs 141 tests locally (141 pass, 0 skip, Node 22/24).",
     "Native E2E on the hardening tree is NOT RUN: Claude Code is blocked by a real 429 weekly limit until 2026-12-17 07:00 Asia/Jakarta; Antigravity quota is available. Historical native E2E runs predate hardening commits 44bb97f/f5ae049.",
-    "QA isolation is disposable-copy integrity and verification (ownership markers, symlink blocking, allowlist, redaction, process-group termination), not a kernel/network sandbox; Windows process-tree behavior is VERIFIED on Windows CI #45/#46 (not executed locally on the macOS host).",
+    "QA isolation is disposable-copy integrity and verification (ownership markers, symlink blocking, allowlist, redaction, process-group termination), not a kernel/network sandbox; Windows process-tree behavior is VERIFIED on Windows CI #45/#46 (Node 22 log) and locally on the Windows host (current working tree, 141/141).",
     "Reviewer ground-truth dataset and run-record integrity are VERIFIED, and native reviewer evaluation is PARTIALLY VERIFIED from four Antigravity runs (precision 85.7%, recall 100%, exact severity 66.7%, within-one 100%, zero missed expected findings). It has one run per reviewer-case cell, one runtime/model, main-agent role variants, and one adjudicator; no Claude Code run exists.",
     "An isolated native Phase 1A PM/Architect smoke is PARTIALLY VERIFIED (one Antigravity run, valid 15-section contract, 8 ACs, main-agent variant, no tracked fixture writes), but full native E2E, approval, implementation, review, and QA remain NOT RUN."
   ],
@@ -669,7 +672,8 @@
       "/private/tmp/sf-ci-45.json",
       "/private/tmp/sf-ci-44-windows-node22.log",
       "/private/tmp/sf-ci-45-windows-node22.log",
-      "GitHub Actions run #46 (id 49652614449) on 8c2dae2"
+      "GitHub Actions run #46 (id 49652614449) on 8c2dae2",
+      "GitHub Actions run #47 (id 49668367716) on 39311f2"
     ],
     "normalized_run_records": "benchmark/results/runs/",
     "comparison_csv": "benchmark/results/comparison.csv",
@@ -677,12 +681,17 @@
     "reviewer_ground_truth": "benchmark/reviewer-ground-truth/",
     "current_tree_test_log": "/private/tmp/sf-final-npm-test.log",
     "current_tree_test_count": 135,
+    "working_tree_test_logs_windows": [
+      "C:\\Users\\m.ichsanudin\\AppData\\Local\\Temp\\sf-win-node22-test.log",
+      "C:\\Users\\m.ichsanudin\\AppData\\Local\\Temp\\sf-win-node24-test.log"
+    ],
+    "working_tree_test_count": 141,
     "reviewer_raw_runs": "benchmark/reviewer-ground-truth/runs/",
     "reviewer_evaluation_status": "benchmark/reviewer-ground-truth/evaluation-status.json",
     "native_smoke": "benchmark/native-smoke/phase1a-20261216/"
   },
   "documented_at": "2026-12-16",
-  "current_repository_head": "8c2dae2f1612534f810a1f509d4bdf7185549630",
+  "current_repository_head": "39311f29bd132ef95c3d0ef0b5ae45a837837c4f",
   "protocol_version": "C0-C3-pilot-12x3-v1",
   "protocol_mapping": {
     "protocol_version": "C0-C3-pilot-12x3-v1",
@@ -706,14 +715,14 @@
   "comparison_csv": "benchmark/results/comparison.csv",
   "protocol_status_ref": "benchmark/results/protocol-status.json",
   "current_hardening_verification": {
-    "status": "VERIFIED (local deterministic tests and measurements plus CI runs #44/#45/#46; native E2E NOT RUN)",
+    "status": "VERIFIED (local deterministic tests and measurements plus CI runs #44/#45/#46/#47; native E2E NOT RUN)",
     "base_commit": "77d798972cefd6ca2ea2eb67d06cd9fecbd627d2",
     "hardening_commits": [
       "44bb97f8f22a55b9f704417700ee501a467bf714",
       "f5ae049046c7cd2e037832545ac0b8def2e9c31b"
     ],
     "committed": true,
-    "commit_note": "Hardening source commits 44bb97f and f5ae049 and documentation/evidence commit 8c2dae2 are pushed to origin/main; CI runs #44/#45/#46 passed 9/9 jobs each. The current working tree adds uncommitted reviewer records and a checker test.",
+    "commit_note": "Hardening source commits 44bb97f and f5ae049, documentation/evidence commit 8c2dae2, and reviewer/native-smoke/benchmark commit 39311f2 are pushed to origin/main; CI runs #44/#45/#46/#47 passed 9/9 jobs each. The current working tree adds uncommitted Windows QA hardening (SF-D22).",
     "findings_added": [
       "SF-D15",
       "SF-D16",
@@ -800,12 +809,13 @@
         "note": "Hardening-tree smoke matches the historical compact stdout byte count; not a new token measurement."
       }
     },
-    "ci_status": "CI runs #44 (49587526720 on 44bb97f), #45 (49587908435 on f5ae049), and #46 (49652614449 on 8c2dae2) succeeded 9/9 jobs each; Windows CI #45/#46 ran 133 tests, 133 pass, 0 fail, 0 skipped including QA process-tree test. Historical 77d7989 CI run #43 (id 49578083414) succeeded 9/9 jobs.",
-    "windows_local_status": "NOT RUN locally on the macOS host (only macOS Node 24.22.1 executed there; 133 tests at f5ae049, 132 pass, 1 Windows-only skip); Windows process-tree path and Windows-only npm shim test are VERIFIED on Windows CI runs #45/#46 (Node 22 log: 133 tests, 133 pass, 0 fail, 0 skipped; process-tree test passed).",
-    "windows_process_tree_verification": "VERIFIED on Windows CI runs #45/#46 (Node 22 log); not executed locally on the macOS host.",
+    "ci_status": "CI runs #44 (49587526720 on 44bb97f), #45 (49587908435 on f5ae049), #46 (49652614449 on 8c2dae2), and #47 (49668367716 on 39311f2) succeeded 9/9 jobs each; Windows CI #45/#46 ran 133 tests, 133 pass, 0 fail, 0 skipped including QA process-tree test. Historical 77d7989 CI run #43 (id 49578083414) succeeded 9/9 jobs.",
+    "windows_local_status": "Windows locally executed for the current working tree (SF-D22): 141 tests, 141 pass, 0 fail, 0 skipped on Node v22.23.2 and v24.24.0, no DEP0190 under Node 24. Earlier macOS-host runs (133 tests at f5ae049, 132 pass, 1 Windows-only skip; 135 tests at 39311f2) remain macOS-only; Windows process-tree path and Windows-only npm shim test are also VERIFIED on Windows CI runs #45/#46 (Node 22 log: 133 tests, 133 pass, 0 fail, 0 skipped; process-tree test passed).",
+    "windows_process_tree_verification": "VERIFIED on Windows CI runs #45/#46 (Node 22 log) and locally on the Windows host (current working tree, 141/141).",
     "native_runtime_e2e_status": "PARTIALLY VERIFIED for one isolated Phase 1A PM/Architect smoke on the current role prompt (Antigravity CLI 1.5.31, valid 15-section contract, 8 ACs, one run, main-agent variant). Full native E2E remains NOT RUN: the orchestrator, approval gate, other eight agents, and Phases 2-4 were not exercised. Claude Code is blocked by a real HTTP 429 usage_limit_reached weekly limit until 2026-12-17 07:00 Asia/Jakarta; Antigravity quota is available.",
-    "current_uncommitted_tree": {
-      "status": "PARTIALLY VERIFIED (local tests only; no CI)",
+    "head_tree": {
+      "status": "VERIFIED (local macOS tests + CI #47)",
+      "commit": "39311f29bd132ef95c3d0ef0b5ae45a837837c4f",
       "base_commit": "8c2dae2f1612534f810a1f509d4bdf7185549630",
       "tests": 135,
       "pass": 134,
@@ -814,7 +824,23 @@
       "duration_ms": 2331.435875,
       "log": "/private/tmp/sf-final-npm-test.log",
       "added_tests": 2,
-      "note": "Adds reviewer-ground-truth checker regression tests, reviewer evaluation records, and native Phase 1A smoke evidence; no runtime source change."
+      "ci": "CI run #47 (49668367716), 9/9 jobs, created 2026-12-15T22:55:35Z, updated 2026-12-15T22:56:30Z",
+      "note": "Adds reviewer-ground-truth checker regression tests, reviewer evaluation records, and native Phase 1A smoke evidence; committed and CI-verified."
+    },
+    "current_uncommitted_tree": {
+      "status": "PARTIALLY VERIFIED (local Windows tests only; no CI)",
+      "base_commit": "39311f29bd132ef95c3d0ef0b5ae45a837837c4f",
+      "tests": 141,
+      "pass": 141,
+      "fail": 0,
+      "skipped": 0,
+      "platform": "Windows; Node v22.23.2 and v24.24.0",
+      "added_tests": 6,
+      "logs": [
+        "C:\\Users\\m.ichsanudin\\AppData\\Local\\Temp\\sf-win-node22-test.log",
+        "C:\\Users\\m.ichsanudin\\AppData\\Local\\Temp\\sf-win-node24-test.log"
+      ],
+      "note": "SF-D22 Windows QA hardening: no shell:true, hardened ComSpec /d /s /V:OFF /c spawn with windowsVerbatimArguments, encodeWindowsArg argument encoding, fail-closed space-free cmd.exe resolution; no DEP0190 under Node 24. Uncommitted; CI NOT RUN."
     },
     "native_reviewer_evaluation": {
       "status": "PARTIALLY VERIFIED",

@@ -493,11 +493,84 @@ function commandNeedsWindowsShell(command) {
   return found.stdout.split(/\r?\n/).some((line) => /\.(?:cmd|bat)\s*$/i.test(line.trim()));
 }
 
-function quoteForWindowsShell(value) {
+const WINDOWS_ARG_SAFE = /^[A-Za-z0-9_.\-\\/:@+~]+$/;
+
+function countTrailingBackslashes(text) {
+  let n = 0;
+  while (n < text.length && text[text.length - 1 - n] === '\\') n += 1;
+  return n;
+}
+
+// Encode one argument for cmd.exe so it round-trips through
+// `cmd /d /s /V:OFF /c "<command line>"` (spawned with
+// windowsVerbatimArguments) without metacharacter interpretation,
+// %VAR% expansion, or quote/backslash corruption. Verified against a
+// 62-case matrix including batch (%*) invocation of a spaced .cmd file.
+function encodeWindowsArg(value) {
   const text = String(value);
   if (text === '') return '""';
-  if (!/[\s"&|<>^()%!]/.test(text)) return text;
-  return `"${text.replace(/"/g, '""')}"`;
+  if (WINDOWS_ARG_SAFE.test(text)) return text;
+  let out = '';
+  let inQuote = false;
+  let pending = 0;
+  const openQuote = () => {
+    if (!inQuote) { out += '"'; inQuote = true; }
+  };
+  const closeQuote = (extra) => {
+    if (!inQuote) { out += '\\'.repeat(extra); return; }
+    const total = countTrailingBackslashes(out) + extra;
+    out += '\\'.repeat(extra);
+    out += '\\'.repeat(total);
+    out += '"';
+    inQuote = false;
+  };
+  for (const ch of text) {
+    if (ch === '\\') { pending += 1; continue; }
+    if (ch === '%') {
+      closeQuote(pending); pending = 0;
+      out += '^%';
+      continue;
+    }
+    if (ch === '"') {
+      if (pending > 0) {
+        closeQuote(0);
+        out += '\\'.repeat(pending * 2);
+        out += '"';
+        out += '""';
+        inQuote = true;
+        pending = 0;
+        continue;
+      }
+      if (inQuote) { out += '""'; continue; }
+      out += '"""';
+      inQuote = true;
+      continue;
+    }
+    openQuote();
+    out += '\\'.repeat(pending); pending = 0;
+    out += ch;
+  }
+  closeQuote(pending);
+  return out;
+}
+
+// windowsVerbatimArguments makes libuv skip quoting of the executable path,
+// so the cmd.exe we spawn must itself live at a space-free path. Fail closed
+// rather than falling back to node's shell:true (DEP0190 on Node >= 24).
+function resolveWindowsComspec() {
+  const candidates = [
+    process.env.ComSpec,
+    process.env.SystemRoot ? path.join(process.env.SystemRoot, 'System32', 'cmd.exe') : null,
+    process.env.windir ? path.join(process.env.windir, 'System32', 'cmd.exe') : null,
+    'C:\\Windows\\System32\\cmd.exe',
+  ];
+  for (const candidate of candidates) {
+    if (!candidate || /\s/.test(candidate)) continue;
+    try {
+      if (fs.existsSync(candidate)) return candidate;
+    } catch { /* keep looking */ }
+  }
+  throw new Error('No space-free cmd.exe found for hardened Windows command execution; refusing to fall back to shell:true');
 }
 
 function allocateLogFile(logDir) {
@@ -569,15 +642,31 @@ function runIsolated(workspaceDir, command, args = [], opts = {}) {
     let child;
 
     try {
-      const windowsShell = commandNeedsWindowsShell(command);
-      const useShell = opts.shell === true || windowsShell;
-      child = spawn(command, windowsShell ? args.map(quoteForWindowsShell) : args, {
-        cwd: copyInfo.copyDir,
-        shell: useShell,
-        stdio: ['ignore', 'pipe', 'pipe'],
-        env: buildChildEnv(process.env, opts.extraEnvNames),
-        detached: usesProcessGroup,
-      });
+      const windowsShell = process.platform === 'win32'
+        && (commandNeedsWindowsShell(command) || opts.shell === true);
+      if (windowsShell) {
+        // Hardened cmd.exe path: explicit ComSpec, /d (no AutoRun),
+        // /V:OFF (no delayed expansion), verbatim arguments, shell:false.
+        // This replaces shell:true, which triggers DEP0190 on Node >= 24 and
+        // re-parses the joined command line (argument-boundary injection).
+        const commandLine = [command, ...args].map(encodeWindowsArg).join(' ');
+        child = spawn(resolveWindowsComspec(), ['/d', '/s', '/V:OFF', '/c', `"${commandLine}"`], {
+          cwd: copyInfo.copyDir,
+          windowsVerbatimArguments: true,
+          shell: false,
+          stdio: ['ignore', 'pipe', 'pipe'],
+          env: buildChildEnv(process.env, opts.extraEnvNames),
+          detached: usesProcessGroup,
+        });
+      } else {
+        child = spawn(command, args, {
+          cwd: copyInfo.copyDir,
+          shell: process.platform === 'win32' ? false : Boolean(opts.shell),
+          stdio: ['ignore', 'pipe', 'pipe'],
+          env: buildChildEnv(process.env, opts.extraEnvNames),
+          detached: usesProcessGroup,
+        });
+      }
     } catch (err) {
       const cleanup = cleanupPreparedCopy();
       reject(Object.assign(err, {
@@ -886,6 +975,9 @@ module.exports = {
   prepareCopy,
   safeCleanup,
   runIsolated,
+  encodeWindowsArg,
+  resolveWindowsComspec,
+  commandNeedsWindowsShell,
 };
 
 if (require.main === module) {
