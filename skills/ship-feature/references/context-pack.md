@@ -2,7 +2,16 @@
 
 A context pack is the smallest complete delegation brief. It replaces "read the whole repository and the whole PRD" with only the contract sections, paths, and acceptance criteria a role needs. It reduces context cost without weakening evidence.
 
-## PM Discovery Brief (Phase 1A)
+## Daily Task Brief (QUICK and COORDINATED)
+
+`QUICK` and `COORDINATED` workflows do **not** require a 15-section task contract. Build a compact in-memory brief using `scripts/context-pack.js brief`:
+
+```text
+node scripts/context-pack.js brief --task "Fix API validation" --category BUGFIX \
+  --profile QUICK --risk LOW --agents backend-engineer --paths "src/api/orders.js,test/orders.test.js"
+```
+
+## PM Discovery Brief (Phase 1A in FULL)
 
 Phase 1A runs before a 15-section task contract exists, so it does **not** use `scripts/context-pack.js`. Instead, the orchestrator builds a compact PM Discovery Brief from the normalized output of `scripts/workflow-check.js mode` (never raw `$ARGUMENTS`):
 

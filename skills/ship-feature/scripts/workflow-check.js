@@ -256,6 +256,7 @@ function parseInvocation(rawArguments) {
     }
     if (token.startsWith('--mode')) return invocationError(`Unknown mode option "${token}". Use --mode lean|standard|full.`);
     if (token.startsWith('--agent')) return invocationError(`Unknown agent option "${token}". Use --agent <id> or --agents <id,id>.`);
+    if (token.startsWith('--') && token !== '--') return invocationError(`Unknown option "${token}".`);
     const bare = stripQuotes(token);
     if (bare.startsWith('@') && bare.length > 1) {
       const candidate = stripQuotes(bare.slice(1)).trim();
@@ -1677,12 +1678,24 @@ function parseWorkflowState(contractMarkdown) {
   const approvalRaw = getField('Approval');
   const platform = getField('Platform');
   const modeRaw = getField('Mode');
+  const profileRaw = getField('Profile');
+  const riskRaw = getField('Risk');
+  const selectionRaw = getField('Selection');
   const discovery = getField('Discovery');
   const reuse = getField('Reuse');
   const tokenUsage = getField('Token usage');
   const modeValue = modeRaw ? modeRaw.split(/[\s|]+/)[0].toLowerCase() : 'standard';
   const modeValid = VALID_MODES.has(modeValue);
   const mode = modeValid ? modeValue : null;
+  const profileValue = profileRaw ? profileRaw.split(/[\s|]+/)[0].toUpperCase() : null;
+  const profileValid = !profileRaw || VALID_PROFILES.has(profileValue);
+  const profile = profileValid ? profileValue : null;
+  const effectiveProfile = profile || 'FULL';
+  const riskValue = riskRaw ? riskRaw.split(/[\s|]+/)[0].toUpperCase() : null;
+  const riskValid = !riskRaw || VALID_RISK_LEVELS.has(riskValue);
+  const risk = riskValid ? riskValue : null;
+  const effectiveRisk = risk || (effectiveProfile === 'FULL' ? 'HIGH' : 'LOW');
+  const selectionMode = selectionRaw ? selectionRaw.split(/[\s|]+/)[0].toLowerCase() : 'auto';
 
   const agents = [];
   const agentProblems = [];
@@ -1906,6 +1919,15 @@ function parseWorkflowState(contractMarkdown) {
     mode,
     modeRaw,
     modeValid,
+    profile,
+    profileRaw,
+    profileValid,
+    effectiveProfile,
+    risk,
+    riskRaw,
+    riskValid,
+    effectiveRisk,
+    selectionMode,
     discovery,
     reuse,
     tokenUsage,
@@ -2188,13 +2210,24 @@ function routingDecision(state, agentName) {
   return row ? row.decision : null;
 }
 
-// Deterministic routing audit. Mandatory agents are always REQUIRED; an agent
-// marked NOT_APPLICABLE must say why; an agent that was spawned despite being
-// NOT_APPLICABLE (or recorded NOT_APPLICABLE while REQUIRED) is a conflict.
-// A contract without a Routing block keeps the legacy rules for compatibility.
+function mandatoryAgentsForState(state) {
+  const profile = state && state.effectiveProfile ? state.effectiveProfile : 'FULL';
+  const risk = state && state.effectiveRisk ? state.effectiveRisk : 'HIGH';
+  if (profile === 'FULL') return MANDATORY_AGENTS;
+  if (risk === 'HIGH' || risk === 'CRITICAL') return ['quality-unslop-reviewer', 'qa-engineer'];
+  return [];
+}
+
+// Deterministic routing audit. Mandatory agents for the active profile/risk are
+// REQUIRED; an agent marked NOT_APPLICABLE must say why; an agent that was
+// spawned despite being NOT_APPLICABLE (or recorded NOT_APPLICABLE while
+// REQUIRED) is a conflict. A contract without a Routing block keeps the legacy
+// rules for compatibility.
 function routingProblems(state, { terminal = false } = {}) {
   const problems = [];
   if (!state.routing || !state.routing.present) return problems;
+  const requiredByPolicy = new Set(mandatoryAgentsForState(state));
+  const fullProfile = !state.effectiveProfile || state.effectiveProfile === 'FULL';
   const seen = new Set();
   const agentsByName = new Map(state.agents.map((a) => [a.name, a]));
   for (const row of state.routing.rows) {
@@ -2211,7 +2244,7 @@ function routingProblems(state, { terminal = false } = {}) {
       problems.push(`routing decision for ${row.name} must be REQUIRED or NOT_APPLICABLE, found "${row.decision}"`);
       continue;
     }
-    if (MANDATORY_AGENTS.includes(row.name) && row.decision !== 'REQUIRED') {
+    if (requiredByPolicy.has(row.name) && row.decision !== 'REQUIRED') {
       problems.push(`mandatory agent ${row.name} cannot be ${row.decision}`);
     }
     if (row.decision === 'NOT_APPLICABLE' && !row.reason) {
@@ -2227,12 +2260,15 @@ function routingProblems(state, { terminal = false } = {}) {
       }
     }
   }
-  for (const name of [...MANDATORY_AGENTS, ...OPTIONAL_ROUTING_AGENTS]) {
-    if (!seen.has(name)) problems.push(`routing plan has no row for ${name}`);
+  if (fullProfile) {
+    for (const name of [...MANDATORY_AGENTS, ...OPTIONAL_ROUTING_AGENTS]) {
+      if (!seen.has(name)) problems.push(`routing plan has no row for ${name}`);
+    }
   }
   if (terminal) {
     for (const row of state.routing.rows) {
-      if (row.decision !== 'REQUIRED' || !OPTIONAL_ROUTING_AGENTS.includes(row.name)) continue;
+      if (row.decision !== 'REQUIRED') continue;
+      if (fullProfile && !OPTIONAL_ROUTING_AGENTS.includes(row.name)) continue;
       const agent = agentsByName.get(row.name);
       if (!agent) problems.push(`required agent ${row.name} has no recorded run`);
       else if (agent.status !== 'COMPLETED') problems.push(`required agent ${row.name} is ${agent.status}, not COMPLETED`);
@@ -2700,6 +2736,12 @@ function computeSchedule(state, workspaceDir = null, options = {}) {
   if (state.modeRaw && !state.modeValid) {
     return mk({ decision: 'BLOCKED', blockedBy: [`unknown execution mode "${state.modeRaw}"`], reason: 'Invalid execution mode fails closed' });
   }
+  if (state.profileRaw && !state.profileValid) {
+    return mk({ decision: 'BLOCKED', blockedBy: [`unknown workflow profile "${state.profileRaw}"`], reason: 'Invalid workflow profile fails closed' });
+  }
+  if (state.riskRaw && !state.riskValid) {
+    return mk({ decision: 'BLOCKED', blockedBy: [`unknown risk level "${state.riskRaw}"`], reason: 'Invalid risk classification fails closed' });
+  }
   const rProblems = routingProblems(state);
   if (rProblems.length > 0) {
     return mk({ decision: 'BLOCKED', blockedBy: rProblems.slice(0, 4), reason: 'Routing plan conflict' });
@@ -3057,10 +3099,16 @@ function computeSchedule(state, workspaceDir = null, options = {}) {
         reason: 'Implementation must complete before Phase 3 review',
       });
     }
-    const reviewers = ['spec-compliance-reviewer', 'quality-unslop-reviewer'];
-    const skippedReviewer = reviewers.find((name) => isNotApplicable(name));
+    const policyMandatory = new Set(mandatoryAgentsForState(state));
+    const reviewers = ['spec-compliance-reviewer', 'quality-unslop-reviewer'].filter((name) => {
+      if (policyMandatory.has(name)) return true;
+      return !isNotApplicable(name) && routingDecision(state, name) === 'REQUIRED';
+    });
+    const skippedReviewer = ['spec-compliance-reviewer', 'quality-unslop-reviewer'].find(
+      (name) => policyMandatory.has(name) && isNotApplicable(name),
+    );
     if (skippedReviewer) {
-      return mk({ decision: 'BLOCKED', wave: '3_REVIEWERS', blockedBy: [`${skippedReviewer} cannot be NOT_APPLICABLE`], reason: 'Both reviewers are mandatory' });
+      return mk({ decision: 'BLOCKED', wave: '3_REVIEWERS', blockedBy: [`${skippedReviewer} cannot be NOT_APPLICABLE`], reason: 'Required reviewer cannot be skipped' });
     }
     const interruptedReviewer = reviewers.find((name) => isInterrupted(name));
     if (interruptedReviewer) {
@@ -3094,16 +3142,21 @@ function computeSchedule(state, workspaceDir = null, options = {}) {
   }
 
   if (state.phase === 'PHASE_4') {
-    if (!state.approvalValidForCurrentRevision) {
+    const policyMandatory = new Set(mandatoryAgentsForState(state));
+    const requireApproval = !state.effectiveProfile || state.effectiveProfile === 'FULL' || state.effectiveRisk === 'HIGH' || state.effectiveRisk === 'CRITICAL';
+    if (requireApproval && !state.approvalValidForCurrentRevision) {
       return mk({ decision: 'BLOCKED', wave: '4_QA', blockedBy: ['Phase 4 requires valid contract approval'], reason: 'Unapproved contract' });
     }
-    const incompleteReviewers = ['spec-compliance-reviewer', 'quality-unslop-reviewer'].filter((name) => !isCompleted(name));
+    const requiredReviewers = ['spec-compliance-reviewer', 'quality-unslop-reviewer'].filter(
+      (name) => policyMandatory.has(name) || routingDecision(state, name) === 'REQUIRED',
+    );
+    const incompleteReviewers = requiredReviewers.filter((name) => !isCompleted(name));
     if (incompleteReviewers.length > 0) {
       return mk({
         decision: 'BLOCKED',
         wave: '4_QA',
         blockedBy: [`Reviewers must complete before QA: ${incompleteReviewers.join(', ')}`],
-        reason: 'Both independent reviews must complete before QA',
+        reason: 'Required independent reviews must complete before QA',
       });
     }
     const openBlocking = openBlockingFindings(state.findings);
@@ -3115,8 +3168,12 @@ function computeSchedule(state, workspaceDir = null, options = {}) {
         reason: 'Critical/High findings must be resolved before QA',
       });
     }
-    if (isNotApplicable('qa-engineer')) {
-      return mk({ decision: 'BLOCKED', wave: '4_QA', blockedBy: ['qa-engineer cannot be NOT_APPLICABLE'], reason: 'QA is mandatory' });
+    const qaRequired = policyMandatory.has('qa-engineer') || routingDecision(state, 'qa-engineer') === 'REQUIRED';
+    if (qaRequired && isNotApplicable('qa-engineer')) {
+      return mk({ decision: 'BLOCKED', wave: '4_QA', blockedBy: ['qa-engineer cannot be NOT_APPLICABLE'], reason: 'QA is required for this profile/risk' });
+    }
+    if (!qaRequired && isNotApplicable('qa-engineer')) {
+      return mk({ decision: 'NO_WORK', wave: '4_QA', reason: 'QA not required for low-risk profile' });
     }
     if (isInterrupted('qa-engineer')) {
       return mk({ decision: 'BLOCKED', wave: '4_QA', blockedBy: ['qa-engineer is INTERRUPTED; verify workspace fingerprint and ask user before re-running QA'], reason: 'Interrupted QA requires explicit recovery decision' });
@@ -3154,15 +3211,32 @@ function specialistState(state, workspaceDir) {
 
 function validateTerminalState(state, workspaceDir) {
   const problems = [];
+  const fullProfile = !state.effectiveProfile || state.effectiveProfile === 'FULL';
+  const highRisk = state.effectiveRisk === 'HIGH' || state.effectiveRisk === 'CRITICAL';
+  const requireFormal = fullProfile || highRisk;
   if (!state.phaseValid) problems.push(`unknown phase "${state.phase || ''}"`);
-  if (!state.recordedRevision) {
-    problems.push('Workflow State has no valid Contract revision');
-  } else if (state.contractDrifted) {
+  if (state.profileRaw && !state.profileValid) {
+    problems.push(`unknown workflow profile "${state.profileRaw}" (expected QUICK, COORDINATED, or FULL)`);
+  }
+  if (state.riskRaw && !state.riskValid) {
+    problems.push(`unknown risk level "${state.riskRaw}" (expected LOW, MEDIUM, HIGH, or CRITICAL)`);
+  }
+  if (fullProfile) {
+    if (!state.recordedRevision) {
+      problems.push('Workflow State has no valid Contract revision');
+    } else if (state.contractDrifted) {
+      problems.push(`recorded contract revision ${state.recordedRevision} does not match computed ${state.computedRevision}`);
+    }
+  } else if (state.recordedRevision && state.contractDrifted) {
     problems.push(`recorded contract revision ${state.recordedRevision} does not match computed ${state.computedRevision}`);
   }
-  if (state.approval.state !== 'approved') {
-    problems.push('Approval is not recorded as approved');
-  } else if (!state.approvalValidForCurrentRevision) {
+  if (requireFormal) {
+    if (state.approval.state !== 'approved') {
+      problems.push('Approval is not recorded as approved');
+    } else if (!state.approvalValidForCurrentRevision) {
+      problems.push('Approval is not valid for the current contract revision');
+    }
+  } else if (state.approval.state === 'approved' && !state.approvalValidForCurrentRevision) {
     problems.push('Approval is not valid for the current contract revision');
   }
   if (state.modeRaw && !state.modeValid) {
@@ -3183,17 +3257,25 @@ function validateTerminalState(state, workspaceDir) {
   }
   const last = (name) => lastByName.get(name.toLowerCase()) || null;
 
-  for (const name of MANDATORY_COMPLETE_AGENTS) {
+  for (const name of mandatoryAgentsForState(state)) {
     const row = last(name);
     if (!row) problems.push(`required agent ${name} is not recorded`);
     else if (row.status !== 'COMPLETED') problems.push(`required agent ${name} is ${row.status}, not COMPLETED`);
   }
-  for (const name of WORKER_AGENTS) {
-    const row = last(name);
-    if (!row) {
-      problems.push(`agent ${name} is not recorded (mark it NOT_APPLICABLE with a reason when skipped)`);
-    } else if (row.status !== 'COMPLETED' && row.status !== 'NOT_APPLICABLE') {
-      problems.push(`agent ${name} is ${row.status}; expected COMPLETED or NOT_APPLICABLE`);
+  if (fullProfile) {
+    for (const name of WORKER_AGENTS) {
+      const row = last(name);
+      if (!row) {
+        problems.push(`agent ${name} is not recorded (mark it NOT_APPLICABLE with a reason when skipped)`);
+      } else if (row.status !== 'COMPLETED' && row.status !== 'NOT_APPLICABLE') {
+        problems.push(`agent ${name} is ${row.status}; expected COMPLETED or NOT_APPLICABLE`);
+      }
+    }
+  } else {
+    for (const row of state.agents) {
+      if (row.status !== 'COMPLETED' && row.status !== 'NOT_APPLICABLE') {
+        problems.push(`agent ${row.name} is ${row.status}; expected COMPLETED or NOT_APPLICABLE`);
+      }
     }
   }
 
@@ -3201,8 +3283,10 @@ function validateTerminalState(state, workspaceDir) {
   let specialistArtifactsValid = true;
   for (const entry of specialists.entries) {
     if (!entry.row) {
-      specialistArtifactsValid = false;
-      problems.push(`agent ${entry.agent} is not recorded (mark it NOT_APPLICABLE with a reason when skipped)`);
+      if (fullProfile) {
+        specialistArtifactsValid = false;
+        problems.push(`agent ${entry.agent} is not recorded (mark it NOT_APPLICABLE with a reason when skipped)`);
+      }
       continue;
     }
     if (entry.status === 'NOT_APPLICABLE') continue;
@@ -3455,6 +3539,22 @@ function computeResumeAction(workspaceDir) {
     return {
       action: 'BLOCKED_UNKNOWN_MODE',
       reason: `Execution mode "${state.modeRaw}" is not lean, standard, or full; workflow stops fail-closed`,
+      completedSteps,
+      state,
+    };
+  }
+  if (state.profileRaw && !state.profileValid) {
+    return {
+      action: 'BLOCKED_UNKNOWN_PROFILE',
+      reason: `Workflow profile "${state.profileRaw}" is not QUICK, COORDINATED, or FULL; workflow stops fail-closed`,
+      completedSteps,
+      state,
+    };
+  }
+  if (state.riskRaw && !state.riskValid) {
+    return {
+      action: 'BLOCKED_UNKNOWN_RISK',
+      reason: `Risk level "${state.riskRaw}" is not LOW, MEDIUM, HIGH, or CRITICAL; workflow stops fail-closed`,
       completedSteps,
       state,
     };
@@ -3734,17 +3834,23 @@ function computeResumeAction(workspaceDir) {
         state,
       };
     }
+    const policyMandatory = new Set(mandatoryAgentsForState(state));
     const r1 = findAgent(state, 'spec-compliance-reviewer');
     const r2 = findAgent(state, 'quality-unslop-reviewer');
     for (const [name, row] of [['spec-compliance-reviewer', r1], ['quality-unslop-reviewer', r2]]) {
-      if (row && row.status === 'NOT_APPLICABLE') {
+      if (row && row.status === 'NOT_APPLICABLE' && policyMandatory.has(name)) {
         return { action: 'BLOCKED_AGENT_STATUS', reason: `Reviewer ${name} is NOT_APPLICABLE; review cannot be skipped`, agent: name, completedSteps, state };
       }
     }
-    if (r1 && r1.status === 'COMPLETED' && r2 && r2.status === 'COMPLETED') {
-      return { action: 'ENTER_PHASE_4_QA', reason: 'Both reviews completed with no open Critical/High findings', completedSteps, state };
+    const r1Done = (r1 && r1.status === 'COMPLETED') || (!policyMandatory.has('spec-compliance-reviewer') && r1 && r1.status === 'NOT_APPLICABLE');
+    const r2Done = (r2 && r2.status === 'COMPLETED') || (!policyMandatory.has('quality-unslop-reviewer') && r2 && r2.status === 'NOT_APPLICABLE');
+    if (r1Done && r2Done) {
+      return { action: 'ENTER_PHASE_4_QA', reason: 'Required reviews completed with no open Critical/High findings', completedSteps, state };
     }
     const sched = computeSchedule(state, workspaceDir);
+    if (sched.decision === 'NO_WORK') {
+      return { action: 'ENTER_PHASE_4_QA', reason: sched.reason, schedule: sched, completedSteps, state };
+    }
     if (sched.decision === 'WAIT') {
       return { action: 'WAIT_FOR_AGENT', waitingFor: sched.waitingFor, reason: sched.reason, schedule: sched, completedSteps, state };
     }
@@ -3752,7 +3858,9 @@ function computeResumeAction(workspaceDir) {
   }
 
   if (state.phase === 'PHASE_4') {
-    if (!state.approvalValidForCurrentRevision) {
+    const policyMandatory = new Set(mandatoryAgentsForState(state));
+    const requireApproval = !state.effectiveProfile || state.effectiveProfile === 'FULL' || state.effectiveRisk === 'HIGH' || state.effectiveRisk === 'CRITICAL';
+    if (requireApproval && !state.approvalValidForCurrentRevision) {
       return { action: 'BLOCKED_UNAPPROVED', reason: 'Phase 4 cannot proceed without valid approval for current contract revision', completedSteps, state };
     }
     const openBlocking = openBlockingFindings(state.findings);
@@ -3767,7 +3875,10 @@ function computeResumeAction(workspaceDir) {
     }
     const qa = findAgent(state, 'qa-engineer');
     if (qa && qa.status === 'NOT_APPLICABLE') {
-      return { action: 'BLOCKED_AGENT_STATUS', reason: 'qa-engineer is NOT_APPLICABLE; QA cannot be skipped', agent: 'qa-engineer', completedSteps, state };
+      if (policyMandatory.has('qa-engineer')) {
+        return { action: 'BLOCKED_AGENT_STATUS', reason: 'qa-engineer is NOT_APPLICABLE; QA cannot be skipped', agent: 'qa-engineer', completedSteps, state };
+      }
+      return { action: 'ENTER_PHASE_5_REPORT', reason: 'QA not required for low-risk profile', completedSteps, state };
     }
     if (qa && (qa.status === 'IN_PROGRESS' || qa.status === 'INTERRUPTED')) {
       return { action: 'BLOCKED_ASK_USER_QA_RESUME', reason: `qa-engineer is ${qa.status}; verify workspace fingerprint and ask user before re-running QA`, completedSteps, state };
@@ -3779,6 +3890,254 @@ function computeResumeAction(workspaceDir) {
   }
 
   return { action: 'BLOCKED_ASK_USER', reason: `Workflow is ${state.phase || 'UNKNOWN'}`, completedSteps, state };
+}
+
+// Deterministic task-impact risk classifier (fail-safe on invalid explicit overrides).
+function classifyRisk(featurePrompt, { prdPath = null, riskOverride = null } = {}) {
+  if (riskOverride !== null && riskOverride !== undefined && riskOverride !== '') {
+    const norm = String(riskOverride).trim().toUpperCase();
+    if (!VALID_RISK_LEVELS.has(norm)) {
+      return { ok: false, error: `Invalid risk classification "${riskOverride}". Expected LOW, MEDIUM, HIGH, or CRITICAL.` };
+    }
+    return { ok: true, risk: norm, reason: `Explicit risk classification: ${norm}` };
+  }
+  const text = String(featurePrompt || '');
+  if (/\b(?:drop\s+table|truncate\b|rm\s+-rf|delete\s+all|wipe\b|purge\b|irreversible|production[- ]data|destroy\s+(?:data|db|database))\b/i.test(text)) {
+    return { ok: true, risk: 'CRITICAL', reason: 'Destructive or irreversible production/data operation' };
+  }
+  if (/\b(?:auth(?:entication|orization)?|oauth|jwt|rbac|idor|csrf|xss|sql\s*injection|secrets?|credentials?|passwords?|encrypt(?:ion)?|payment|billing|checkout|migration|schema\s+migration|breaking\s+(?:api|change)|security[- ]sensitive|security\s+boundary|object[- ]level\s+auth)\b/i.test(text)) {
+    return { ok: true, risk: 'HIGH', reason: 'Security boundary, auth/authz, payment, migration, or breaking API impact' };
+  }
+  if (prdPath || /\b(?:api|endpoint|database|sql|query|pagination|integration|webhook|state\s+machine|multi[- ]?module|extend|dashboard|service|controller|repository)\b/i.test(text)) {
+    return { ok: true, risk: 'MEDIUM', reason: prdPath ? 'PRD-backed or multi-component feature scope' : 'API, business logic, SQL/database, or multi-module scope' };
+  }
+  return { ok: true, risk: 'LOW', reason: 'Localized, low-impact daily engineering task' };
+}
+
+// Compact decision-table router separating:
+// 1. Agent selection: AUTO (default) vs MANUAL (--agent/--agents)
+// 2. Workflow profile: QUICK | COORDINATED | FULL
+// 3. Execution mode: lean | standard | full
+// Risk safeguards are never bypassed by mode or manual selection.
+function classifyAndRoute({
+  featurePrompt = '',
+  prdPath = null,
+  mode = 'standard',
+  selectionMode = 'auto',
+  selectedAgents = [],
+  riskOverride = null,
+  profileOverride = null,
+} = {}) {
+  const normMode = String(mode || 'standard').trim().toLowerCase();
+  if (!VALID_MODES.has(normMode)) {
+    return { ok: false, error: `Invalid execution mode "${mode}". Use lean, standard, or full.` };
+  }
+  const normSel = String(selectionMode || 'auto').trim().toLowerCase();
+  if (normSel !== 'auto' && normSel !== 'manual') {
+    return { ok: false, error: `Invalid selectionMode "${selectionMode}". Use auto or manual.` };
+  }
+  const riskCheck = classifyRisk(featurePrompt, { prdPath, riskOverride });
+  if (!riskCheck.ok) return riskCheck;
+  const risk = riskCheck.risk;
+
+  if (profileOverride !== null && profileOverride !== undefined && profileOverride !== '') {
+    const pNorm = String(profileOverride).trim().toUpperCase();
+    if (!VALID_PROFILES.has(pNorm)) {
+      return { ok: false, error: `Invalid workflow profile "${profileOverride}". Use QUICK, COORDINATED, or FULL.` };
+    }
+  }
+
+  const text = String(featurePrompt || '');
+  const hasActionVerb = /\b(?:fix|implement|add|create|build|refactor|optimize|update|change|remove|delete|redesign|migrate|patch|integrate|write|enable)\b/i.test(text);
+  const isExplain = /\b(?:explain|how\s+does|what\s+does|summarize|trace\s+why|diagnose|walk\s+through|understand)\b/i.test(text) && !hasActionVerb;
+  const isDocsOnly = /\b(?:docs?|documentation|readme|changelog|typo|comment)\b/i.test(text)
+    && !/\b(?:api|endpoint|sql|database|backend|frontend|css|ui|auth|security|null\s+check|validation|refactor|implement|build|bug|fix\s+(?:the\s+)?(?:null|api|ui|css|sql|bug))\b/i.test(text);
+  const isReviewOnly = /\b(?:code\s+review|review\s+(?:this|the|pr|diff|commit)|audit)\b/i.test(text) && !/\b(?:implement|add|build|fix|create|refactor|optimize)\b/i.test(text);
+  const isResearchOnly = /\b(?:research|evaluate\s+(?:sdk|library|framework)|compare\s+(?:libraries|sdks|tools))\b/i.test(text) && !/\b(?:implement|add|build|fix|create)\b/i.test(text);
+  const isUiDesignOnly = /\b(?:ui\/ux|wireframe|design\s+spec|user\s+journey)\b/i.test(text) && !/\b(?:implement|build|code|css|component|fix|add\s+api)\b/i.test(text);
+  const isSeoOnly = /\b(?:seo|sitemap|robots\.txt|json-ld|canonical|meta\s+tags|structured\s+data)\b/i.test(text)
+    && !/\b(?:private\s+dashboard|authenticated|internal\s+tool)\b/i.test(text)
+    && !/\b(?:implement|build|add\s+api)\b/i.test(text);
+
+  const needsBackend = /\b(?:backend|api|endpoint|server|sql|query|database|migration|schema|validation|pagination|auth(?:entication|orization)?|webhook|payment|invoice|controller|service|repository)\b/i.test(text);
+  const needsFrontend = /\b(?:frontend|ui\b|css|style|styling|layout|component|form|button|modal|dashboard|page|responsive|accessibility|a11y|html|react|vue|svelte|render)\b/i.test(text)
+    && !isDocsOnly;
+  const needsUiUx = /\b(?:redesign|material\s+ui|new\s+screen|ux\s+flow|wireframe|design\s+system|layout\s+overhaul)\b/i.test(text);
+  const needsSeo = /\b(?:public\b.*\bpage|seo|json-ld|canonical|sitemap|robots\.txt|search[- ]engine|indexable)\b/i.test(text)
+    && !/\b(?:private\s+dashboard|authenticated|internal\s+tool)\b/i.test(text);
+  const needsResearch = /\b(?:research|third[- ]party|external\s+api|oauth\s+provider|stripe|latest\s+spec|sdk\s+compatibility)\b/i.test(text);
+
+  let category = 'IMPLEMENTATION';
+  let autoAgents = [];
+  let directOrchestrator = null;
+
+  if (isExplain) {
+    category = 'ANALYSIS';
+    directOrchestrator = 'read-only-inspection';
+  } else if (isDocsOnly) {
+    category = 'DOCUMENTATION';
+    directOrchestrator = 'safe-doc-edit';
+  } else if (isReviewOnly) {
+    category = 'REVIEW';
+    autoAgents = /\b(?:spec|contract|prd)\b/i.test(text)
+      ? ['spec-compliance-reviewer', 'quality-unslop-reviewer']
+      : ['quality-unslop-reviewer'];
+  } else if (isResearchOnly) {
+    category = 'RESEARCH';
+    autoAgents = ['researcher'];
+  } else if (isUiDesignOnly) {
+    category = 'UI_UX';
+    autoAgents = ['ui-ux-designer'];
+  } else if (isSeoOnly) {
+    category = 'SEO';
+    autoAgents = ['seo-specialist'];
+  } else {
+    if (/\b(?:sql|database|query|index)\b/i.test(text) && !needsFrontend) category = 'DATABASE';
+    else if (/\b(?:bug|fix|null\s+check|crash|error)\b/i.test(text)) category = 'BUGFIX';
+    else if (/\b(?:refactor|clean\s+up|simplify)\b/i.test(text)) category = 'REFACTOR';
+    else if (risk === 'HIGH' || risk === 'CRITICAL') category = 'SECURITY';
+    else category = 'FEATURE';
+
+    const set = new Set();
+    if (needsResearch) set.add('researcher');
+    if (needsUiUx) set.add('ui-ux-designer');
+    if (needsSeo) set.add('seo-specialist');
+    if (needsBackend || (!needsFrontend && !needsUiUx && !needsSeo)) set.add('backend-engineer');
+    if (needsFrontend) set.add('frontend-engineer');
+
+    const complexScope = Boolean(prdPath)
+      || /\b(?:complex|full[- ]stack|end[- ]to[- ]end|cross[- ]domain|architecture|platform|multi[- ]tenant|payment)\b/i.test(text)
+      || (set.has('backend-engineer') && set.has('frontend-engineer') && (needsUiUx || needsSeo || needsResearch || risk === 'HIGH' || risk === 'CRITICAL'));
+
+    if (complexScope || normMode === 'full') {
+      set.add('pm-architect');
+      set.add('spec-compliance-reviewer');
+      set.add('quality-unslop-reviewer');
+      set.add('qa-engineer');
+    } else if (risk === 'HIGH' || risk === 'CRITICAL') {
+      set.add('quality-unslop-reviewer');
+      set.add('qa-engineer');
+    }
+    autoAgents = CANONICAL_AGENTS.filter((id) => set.has(id));
+  }
+
+  let agents = [];
+  const escalatedSafeguards = [];
+  if (normSel === 'manual') {
+    const manualSet = new Set(selectedAgents);
+    for (const id of manualSet) {
+      if (!ALL_AGENT_IDS.has(id)) {
+        return { ok: false, error: `Unknown manual agent "${id}".` };
+      }
+    }
+    if (risk === 'HIGH' || risk === 'CRITICAL') {
+      for (const safeRole of ['quality-unslop-reviewer', 'qa-engineer']) {
+        if (!manualSet.has(safeRole)) {
+          manualSet.add(safeRole);
+          escalatedSafeguards.push(safeRole);
+        }
+      }
+    }
+    agents = CANONICAL_AGENTS.filter((id) => manualSet.has(id));
+  } else {
+    agents = autoAgents;
+  }
+
+  let profile = 'QUICK';
+  if (profileOverride) {
+    profile = String(profileOverride).trim().toUpperCase();
+    if ((risk === 'HIGH' || risk === 'CRITICAL') && profile === 'QUICK') {
+      profile = 'FULL';
+    }
+  } else if (
+    normMode === 'full'
+    || risk === 'HIGH'
+    || risk === 'CRITICAL'
+    || agents.includes('pm-architect')
+    || (agents.includes('spec-compliance-reviewer') && agents.includes('quality-unslop-reviewer') && agents.includes('qa-engineer'))
+  ) {
+    profile = 'FULL';
+  } else if (agents.length >= 2) {
+    profile = 'COORDINATED';
+  }
+
+  const highRisk = risk === 'HIGH' || risk === 'CRITICAL';
+  const verification = {
+    approvalRequired: profile === 'FULL' || highRisk,
+    formalContractRequired: profile === 'FULL',
+    reviewersRequired: profile === 'FULL'
+      ? ['spec-compliance-reviewer', 'quality-unslop-reviewer']
+      : (highRisk ? ['quality-unslop-reviewer'] : []),
+    qaRequired: profile === 'FULL' || highRisk,
+    targetedChecksRequired: agents.some((a) => a === 'backend-engineer' || a === 'frontend-engineer') || ['BUGFIX', 'IMPLEMENTATION', 'REFACTOR', 'DATABASE'].includes(category),
+    diffInspectionRequired: true,
+  };
+
+  return {
+    ok: true,
+    selectionMode: normSel,
+    mode: normMode,
+    profile,
+    risk,
+    riskReason: riskCheck.reason,
+    category,
+    selectedAgents: agents,
+    directOrchestrator,
+    escalatedSafeguards,
+    verification,
+  };
+}
+
+// Dynamic escalation: add only the missing agent when a discovery warrants it,
+// preserving completed work and rechecking ownership/approval when material.
+function planEscalation({
+  profile = 'QUICK',
+  risk = 'LOW',
+  selectedAgents = [],
+  completedAgents = [],
+  neededAgent,
+  reason = '',
+} = {}) {
+  const agent = String(neededAgent || '').trim().toLowerCase();
+  if (!ALL_AGENT_IDS.has(agent)) {
+    return { ok: false, error: `Unknown escalation agent "${neededAgent || ''}".` };
+  }
+  if (!String(reason || '').trim()) {
+    return { ok: false, error: 'Dynamic escalation requires an explicit discovery reason.' };
+  }
+  const pNorm = String(profile || 'QUICK').trim().toUpperCase();
+  const rNorm = String(risk || 'LOW').trim().toUpperCase();
+  if (!VALID_PROFILES.has(pNorm) || !VALID_RISK_LEVELS.has(rNorm)) {
+    return { ok: false, error: 'Invalid profile or risk level for escalation.' };
+  }
+  const currentSet = new Set(selectedAgents);
+  const completedSet = new Set(completedAgents);
+  const alreadySelected = currentSet.has(agent);
+  currentSet.add(agent);
+  const updatedAgents = CANONICAL_AGENTS.filter((id) => currentSet.has(id));
+  const preservedAgents = CANONICAL_AGENTS.filter((id) => completedSet.has(id));
+
+  let nextProfile = pNorm;
+  if (agent === 'pm-architect' || rNorm === 'HIGH' || rNorm === 'CRITICAL') {
+    nextProfile = 'FULL';
+  } else if (nextProfile === 'QUICK' && updatedAgents.length >= 2) {
+    nextProfile = 'COORDINATED';
+  }
+
+  return {
+    ok: true,
+    added: !alreadySelected,
+    addedAgents: alreadySelected ? [] : [agent],
+    preservedAgents,
+    selectedAgents: updatedAgents,
+    previousProfile: pNorm,
+    profile: nextProfile,
+    risk: rNorm,
+    reason: String(reason).trim(),
+    recheckOwnership: WORKER_AGENTS.includes(agent),
+    reassessApproval: nextProfile === 'FULL' || rNorm === 'HIGH' || rNorm === 'CRITICAL',
+    restartWorkflow: false,
+  };
 }
 
 const VALID_ARTIFACT_KINDS = new Set(['research-report', 'ui-ux-spec', 'seo-spec', 'task-contract']);
@@ -3812,7 +4171,9 @@ function main(argv) {
   if (!cmd || cmd === '-h' || cmd === '--help') {
     console.log([
       'Usage: node workflow-check.js <command> <path>',
-      '  mode [--] <raw arguments>        Parse /ship-feature arguments into mode, feature prompt, and PRD JSON',
+      '  mode [--] <raw arguments>        Parse /ship-feature arguments into mode, selection, prompt, and PRD JSON',
+      '  route [--] <raw arguments>       Parse arguments and compute AUTO/MANUAL profile, risk, and selected agents',
+      '  escalate --agent <id> --reason <text> [options] Compute incremental dynamic escalation plan',
       '  hash <file>                      Print sha256:<short> for artifact staleness tracking',
       '  revision <task-contract.md>      Print deterministic revision id of sections 1-14',
       '  validate <kind> <file.md> [--compact] Validate research-report | ui-ux-spec | seo-spec | task-contract',
@@ -3827,6 +4188,38 @@ function main(argv) {
   }
   if (cmd === 'mode') {
     const res = parseInvocation(argv.slice(1));
+    console.log(JSON.stringify(res, null, 2));
+    return res.ok ? 0 : 1;
+  }
+  if (cmd === 'route') {
+    const rawArgs = argv.slice(1);
+    let riskOverride = null;
+    const cleaned = [];
+    for (let i = 0; i < rawArgs.length; i += 1) {
+      if (rawArgs[i] === '--risk' && i + 1 < rawArgs.length) { riskOverride = rawArgs[++i]; }
+      else cleaned.push(rawArgs[i]);
+    }
+    const parsed = parseInvocation(cleaned);
+    if (!parsed.ok) {
+      console.log(JSON.stringify(parsed, null, 2));
+      return 1;
+    }
+    const routed = classifyAndRoute({ ...parsed, riskOverride });
+    console.log(JSON.stringify({ ...parsed, ...routed }, null, 2));
+    return routed.ok ? 0 : 1;
+  }
+  if (cmd === 'escalate') {
+    const opts = { selectedAgents: [], completedAgents: [] };
+    for (let i = 1; i < argv.length; i += 1) {
+      const tok = argv[i];
+      if (tok === '--agent' && i + 1 < argv.length) opts.neededAgent = argv[++i];
+      else if (tok === '--reason' && i + 1 < argv.length) opts.reason = argv[++i];
+      else if (tok === '--profile' && i + 1 < argv.length) opts.profile = argv[++i];
+      else if (tok === '--risk' && i + 1 < argv.length) opts.risk = argv[++i];
+      else if (tok === '--selected' && i + 1 < argv.length) opts.selectedAgents = parseListField(argv[++i]);
+      else if (tok === '--completed' && i + 1 < argv.length) opts.completedAgents = parseListField(argv[++i]);
+    }
+    const res = planEscalation(opts);
     console.log(JSON.stringify(res, null, 2));
     return res.ok ? 0 : 1;
   }
@@ -4058,11 +4451,18 @@ module.exports = {
   VALID_PHASES,
   VALID_STATUSES,
   VALID_MODES,
+  VALID_PROFILES,
+  VALID_RISK_LEVELS,
+  TASK_CATEGORIES,
+  CANONICAL_AGENTS,
   MANDATORY_AGENTS,
   OPTIONAL_ROUTING_AGENTS,
   INVOCATION_USAGE,
   REQUIRED_HEADINGS,
   parseInvocation,
+  classifyRisk,
+  classifyAndRoute,
+  planEscalation,
   computeContractRevision,
   extractNumberedHeadings,
   validateArtifact,

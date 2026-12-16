@@ -65,10 +65,19 @@ This is an `agy` command. Whether a plugin installed through the CLI also shows 
 ## Use
 
 ```text
-/ship-feature [--mode lean|standard|full] [feature-prompt] [@path-to-prd.md]
+/ship-feature [--mode lean|standard|full] [--agent <id> | --agents a,b] [feature-prompt] [@path-to-prd.md]
 ```
 
-Execution modes (`lean`, `standard` default, and `full`) adjust discovery, research, reporting, and verification depth without changing the human approval gate, the two independent reviewers, mandatory QA, ownership checks, or the evidence bar. Preflight loads `skills/ship-feature/references/*.md` just-in-time rather than reading every reference file up front, Phase 1A passes a compact **PM Discovery Brief** built from normalized `workflow-check.js mode` output (never raw `$ARGUMENTS`), post-draft delegations use role-scoped context packs from `scripts/context-pack.js` (Lean auto-compacts, including when inherited from Workflow State; override with `--no-compact`), and routine gate checks use one `workflow-check.js check . --compact` call. Token usage is reported as `Token usage: NOT AVAILABLE FROM RUNTIME` unless the runtime supplies real counts; no token savings are fabricated. See `skills/ship-feature/references/execution-modes.md` and `skills/ship-feature/references/context-pack.md`.
+Ship-Feature uses **Automatic Agent Selection (`AUTO`) by default**, separating three independent dimensions so everyday work stays lightweight while complex or high-risk work keeps full safeguards:
+
+1. **Agent selection (`AUTO` default | `MANUAL`)**: `AUTO` routes each task via `node scripts/workflow-check.js route -- <arguments>` to the minimum necessary agents (read-only inspection for explanations, single engineer for localized fixes, multiple agents only when domains genuinely intersect). `--agent <id>` or `--agents a,b` overrides selection manually without bypassing risk safeguards.
+2. **Workflow profile (`QUICK` | `COORDINATED` | `FULL`)**:
+   - `QUICK`: localized, low-risk daily tasks; uses a compact in-memory Daily Task Brief (`scripts/context-pack.js brief`) without PM discovery, a 15-section contract, human approval gate, two reviewers, or separate QA (targeted tests + `git diff` inspection still required).
+   - `COORDINATED`: multi-domain integration (`LOW`/`MEDIUM` risk); uses an in-memory brief, explicit ownership, and adds PM, reviewers, or QA only when dependencies or risk warrant them.
+   - `FULL`: complex, PRD-driven, `--mode full`, or `HIGH`/`CRITICAL` risk work; preserves PM discovery, specialist analysis, the formal 15-section contract, revision-bound approval, two independent reviewers, and isolated QA.
+3. **Execution mode (`lean` | `standard` default | `full`)**: adjusts discovery, research, context, and reporting depth rather than dictating agent count (except `--mode full` requests `FULL` profile).
+
+Preflight loads `skills/ship-feature/references/*.md` just-in-time rather than reading every reference file up front, Phase 1A passes a compact **PM Discovery Brief** built from normalized `workflow-check.js route` output (never raw `$ARGUMENTS`), post-draft formal delegations use role-scoped context packs from `scripts/context-pack.js` (Lean auto-compacts, including when inherited from Workflow State; override with `--no-compact`), and routine gate checks use one `workflow-check.js check . --compact` call. Token usage is reported as `Token usage: NOT AVAILABLE FROM RUNTIME` unless the runtime supplies real counts; no token savings are fabricated. See `skills/ship-feature/references/execution-modes.md` and `skills/ship-feature/references/context-pack.md`.
 
 The skill never commits, pushes, merges, or deploys. Its instructions and frontmatter `description` are in English; a test pins the description to the nine-agent scope.
 
@@ -116,7 +125,7 @@ A shell can write files, so an agent with a shell is not read-only no matter whi
 
 Without a tool list or sandbox that the platform enforces, nothing here stops a determined agent; the checks make a violation visible, not impossible.
 
-### The phases and the approval gate
+### The phases and the approval gate (FULL workflow)
 
 1. **Phase 1, read-only discovery (dependency-aware waves).** The orchestrator runs waves via `scripts/workflow-check.js schedule .` and writes each result to `docs/`:
    - **1A** `pm-architect` analyzes the PM Discovery Brief, drafts the contract, and returns the nine-agent routing plan.
@@ -142,7 +151,7 @@ The audit is built into the same review pass, so there is no separate command. I
 
 ### Resume
 
-State is kept in `docs/task-contract.md` (the `Workflow State` section: phase, mode, contract revision, approval, routing plan, one line per agent with its id and status, artifacts with `sha256` hashes, tasks, findings, evidence, and token usage). Running `/ship-feature` again in the same project reads it, runs `node scripts/workflow-check.js resume .`, and continues from the recorded phase. A phase left `IN_PROGRESS` or `INTERRUPTED` is checked first: if its agent finished and its output is complete, the workflow continues; if the agent is gone or produced nothing, the state becomes `BLOCKED` and you are asked. An approval recorded for an older contract revision does not authorize Phase 2. Resume re-validates completed specialist artifacts, their `sha256` hashes (returning `BLOCKED_MISSING_ARTIFACT`, `BLOCKED_MISSING_ARTIFACT_HASH`, `RERUN_STALE_ARTIFACT` in Phase 1, or `BLOCKED_STALE_ARTIFACT` after approval), the contract sections, the recorded revision, and cross-specialist consistency before the gate; malformed, duplicate, or inconsistent artifacts return a `BLOCKED_*` action instead of advancing. Historical contracts without `Mode:`, `Routing:`, or `Artifacts:` blocks keep legacy applicability rules while still failing closed on missing files, invalid formats, and revision drift. Reviewers and QA cannot be marked `NOT_APPLICABLE`.
+State is kept in `docs/task-contract.md` (the `Workflow State` section: phase, mode, contract revision, approval, routing plan, one line per agent with its id and status, artifacts with `sha256` hashes, tasks, findings, evidence, and token usage). Running `/ship-feature` again in the same project reads it, runs `node scripts/workflow-check.js resume .`, and continues from the recorded phase. A phase left `IN_PROGRESS` or `INTERRUPTED` is checked first: if its agent finished and its output is complete, the workflow continues; if the agent is gone or produced nothing, the state becomes `BLOCKED` and you are asked. An approval recorded for an older contract revision does not authorize Phase 2. Resume re-validates completed specialist artifacts, their `sha256` hashes (returning `BLOCKED_MISSING_ARTIFACT`, `BLOCKED_MISSING_ARTIFACT_HASH`, `RERUN_STALE_ARTIFACT` in Phase 1, or `BLOCKED_STALE_ARTIFACT` after approval), the contract sections, the recorded revision, and cross-specialist consistency before the gate; malformed, duplicate, or inconsistent artifacts return a `BLOCKED_*` action instead of advancing. Historical contracts without `Profile:`, `Mode:`, `Routing:`, or `Artifacts:` blocks keep legacy `FULL` applicability rules while still failing closed on missing files, invalid formats, and revision drift. In `FULL` (and legacy) contracts, reviewers and QA cannot be marked `NOT_APPLICABLE`.
 
 ### Inspect agent execution
 

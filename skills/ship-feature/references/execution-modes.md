@@ -1,13 +1,28 @@
-# Execution modes
+# Execution modes, workflow profiles, and agent selection
 
-`/ship-feature` has three modes: `lean`, `standard` (default), and `full`. A mode changes how much discovery, research, reporting, and verification depth the run uses. It never changes the approval gate, the two independent reviewers, mandatory QA, the evidence bar, ownership rules, or fail-closed behavior.
+`/ship-feature` separates three independent dimensions:
+1. **Agent selection** (`selectionMode`): `AUTO` (default) or `MANUAL` (`--agent` / `--agents`).
+2. **Workflow profile** (`profile`): `QUICK`, `COORDINATED`, or `FULL`.
+3. **Execution mode** (`mode`): `lean`, `standard` (default), or `full`.
+
+`mode` changes discovery, research, context, and reporting depth. It never dictates the number of agents (except `--mode full` requests `FULL` profile) and never changes the approval gate, independent reviewers, or mandatory QA for `FULL` and `HIGH`/`CRITICAL`-risk work.
 
 ## Parsing and recording
 
-- Parse `$ARGUMENTS` once with `node scripts/workflow-check.js mode -- <arguments>` before anything else. That parser returns structured `mode`, `modeSource`, `featurePrompt`, and `prdPath`, removes the mode flag, accepts one `@path-to-prd.md` (including quoted paths with spaces), rejects duplicate or invalid modes, defaults to `standard`, and prints usage on error. On an error, show the usage and stop; do not guess a mode. Never pass raw `$ARGUMENTS` to any agent after parsing.
-- Accept `--mode lean|standard|full` before the prompt as well as `--mode=lean`. The mode flag never becomes part of the feature prompt.
-- Record `Mode: <mode>` in Workflow State before Phase 1 starts. A mode change is a workflow change: record it with the reason and tell the user. Do not silently lower the mode after approval; re-open the gate if routing or verification depth would shrink.
-- The mode does not alter the contract revision. Material changes to sections 1 to 14 invalidate approval exactly as they do in every mode.
+- Parse and route `$ARGUMENTS` once with `node scripts/workflow-check.js route -- <arguments>` (or `mode -- <arguments>` for parser-only output). It returns `mode`, `modeSource`, `selectionMode`, `selectedAgents`, `selectionSource`, `profile`, `risk`, `category`, `verification`, `featurePrompt`, and `prdPath`.
+- Accepts `--mode lean|standard|full` (`--mode=lean`), `--agent <id>`, `--agents <id,id>`, quoted prompts, and `@path-to-prd.md`. Rejects unknown `--*` options, unknown agents, duplicate/conflicting flags, and empty list entries.
+- Legacy contracts without `Profile:` default to `FULL` so historical formal-contract rules remain intact.
+
+## Workflow profiles and risk policy
+
+| Profile | Typical tasks | Contract & Gate | Reviewers & QA |
+|---|---|---|---|
+| `QUICK` | Explain code, docs-only, localized bugfix, CSS fix, small refactor, SQL fix, single-module API | Compact in-memory brief (`context-pack.js brief`); no PM or formal gate for `LOW`/`MEDIUM` | Targeted tests + diff inspection; separate reviewers/QA only if `HIGH`/`CRITICAL` risk |
+| `COORDINATED` | API + UI integration, multi-module extension, UI redesign + Frontend | Compact in-memory brief; PM only if architecture/ownership needs consolidation | Added by actual integration/risk; `HIGH`/`CRITICAL` enforces `quality-unslop-reviewer` + `qa-engineer` + approval |
+| `FULL` | Complex full-stack, PRD-driven, auth/authz, migrations, breaking APIs, `HIGH`/`CRITICAL` risk, `--mode full` | Formal 15-section `docs/task-contract.md` + revision-bound human approval gate | Mandatory `spec-compliance-reviewer`, `quality-unslop-reviewer`, and isolated `qa-engineer` |
+
+- Invalid `Profile:` or `Risk:` values fail closed (`BLOCKED_UNKNOWN_PROFILE` / `BLOCKED_UNKNOWN_RISK`) — never silently `QUICK`.
+- Manual `--agent` / `--agents` selection respects exact requested roles for `LOW`/`MEDIUM` tasks and automatically appends `quality-unslop-reviewer`, `qa-engineer`, and approval when `Risk` is `HIGH` or `CRITICAL`.
 
 ## What each mode changes
 
@@ -23,7 +38,7 @@
 
 ## Rules that never change
 
-- Mandatory agents stay mandatory in every mode: `pm-architect`, `spec-compliance-reviewer`, `quality-unslop-reviewer`, and `qa-engineer`. Review and QA cannot be marked `NOT_APPLICABLE`.
+- Mandatory agents for `FULL` (and legacy contracts without `Profile:`): `pm-architect`, `spec-compliance-reviewer`, `quality-unslop-reviewer`, and `qa-engineer`. For `QUICK` and `COORDINATED`, mandatory safeguards scale with `Risk` (`HIGH`/`CRITICAL` always require `quality-unslop-reviewer`, `qa-engineer`, and human approval).
 - Every non-trivial claim needs evidence: a file and line, a command with real output, or a validated artifact. Missing checks are `NOT RUN`.
 - The mode never justifies skipping a security fix, an acceptance criterion, an independent review, or the human approval gate.
 - Lean means narrower scope, not weaker proof. If a lean run discovers material risk, raise the depth, tell the user, and record why.

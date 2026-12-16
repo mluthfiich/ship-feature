@@ -41,7 +41,7 @@ test('SKILL.md frontmatter and size limits', () => {
   assert.strictEqual(data.name, 'ship-feature');
   assert.ok(data.name.length <= 64);
   assert.ok(data.description && data.description.length <= 1024, 'description present and within 1024 characters');
-  assert.strictEqual(data['argument-hint'], '[--mode lean|standard|full] [feature-prompt] [@path-to-prd.md]');
+  assert.strictEqual(data['argument-hint'], '[--mode lean|standard|full] [--agent <id> | --agents a,b] [feature-prompt] [@path-to-prd.md]');
   assert.ok(src.split('\n').length < 500, 'body under 500 lines');
   assert.ok(Buffer.byteLength(src) < 24000, 'under the 24,000 byte preload limit');
   assert.ok(body.includes('$ARGUMENTS'));

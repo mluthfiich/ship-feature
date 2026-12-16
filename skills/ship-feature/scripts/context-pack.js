@@ -48,6 +48,7 @@ const AGENT_HEADINGS = {
 const USAGE = [
   'Usage:',
   '  node context-pack.js build --role <backend|frontend|reviewer|qa|specialist> [options]',
+  '  node context-pack.js brief --task <text> --category <cat> --profile <QUICK|COORDINATED|FULL> --risk <LOW|MEDIUM|HIGH|CRITICAL> [options]',
   '  node context-pack.js profile --agent <agent-name> [--roles-file <path>] [--json]',
   '',
   'Build options:',
@@ -679,7 +680,84 @@ function parseArgs(argv) {
   return options;
 }
 
+const VALID_DAILY_PROFILES = new Set(['QUICK', 'COORDINATED', 'FULL']);
+const VALID_DAILY_RISKS = new Set(['LOW', 'MEDIUM', 'HIGH', 'CRITICAL']);
+
+// Compact in-memory daily brief for QUICK and COORDINATED tasks without a
+// 15-section formal contract. Never invents token counts or widens scope.
+function buildDailyBrief({
+  task = '',
+  category = 'IMPLEMENTATION',
+  profile = 'QUICK',
+  risk = 'LOW',
+  selectedAgents = [],
+  relevantPaths = [],
+  objective = '',
+  acceptance = [],
+  verification = [],
+  constraints = [],
+} = {}) {
+  const p = String(profile || '').trim().toUpperCase();
+  const r = String(risk || '').trim().toUpperCase();
+  if (!VALID_DAILY_PROFILES.has(p)) return { ok: false, error: `Invalid profile "${profile}". Use QUICK, COORDINATED, or FULL.` };
+  if (!VALID_DAILY_RISKS.has(r)) return { ok: false, error: `Invalid risk "${risk}". Use LOW, MEDIUM, HIGH, or CRITICAL.` };
+  const cleanTask = String(task || '').trim();
+  const cleanObjective = String(objective || cleanTask).trim();
+  if (!cleanTask) return { ok: false, error: 'Missing required task description for daily brief.' };
+
+  const agentsList = listOption(Array.isArray(selectedAgents) ? selectedAgents : [selectedAgents]);
+  const pathsList = listOption(Array.isArray(relevantPaths) ? relevantPaths : [relevantPaths]);
+  const acList = listOption(Array.isArray(acceptance) ? acceptance : [acceptance]);
+  const verList = listOption(Array.isArray(verification) ? verification : [verification]);
+  const conList = listOption(Array.isArray(constraints) ? constraints : [constraints]);
+
+  const lines = [
+    `TASK: ${cleanTask}`,
+    `CATEGORY: ${String(category || 'IMPLEMENTATION').trim().toUpperCase()}`,
+    `PROFILE: ${p}`,
+    `RISK: ${r}`,
+    `SELECTED AGENTS: ${agentsList.length > 0 ? agentsList.join(', ') : 'orchestrator (read-only/docs)'}`,
+    `RELEVANT PATHS: ${pathsList.length > 0 ? pathsList.join(', ') : '(inspect targeted files only)'}`,
+    `OBJECTIVE: ${cleanObjective}`,
+    `ACCEPTANCE: ${acList.length > 0 ? acList.join('; ') : 'Targeted behavior verified'}`,
+    `VERIFICATION: ${verList.length > 0 ? verList.join('; ') : 'Targeted test/check + diff inspection'}`,
+    `CONSTRAINTS: ${conList.length > 0 ? conList.join('; ') : 'Ponytail simplicity, localized diff, no unrelated edits'}`,
+  ];
+  const markdown = `${lines.join('\n')}\n`;
+  return {
+    ok: true,
+    profile: p,
+    risk: r,
+    bytes: Buffer.byteLength(markdown, 'utf8'),
+    markdown,
+  };
+}
+
 function main(argv) {
+  if (argv[0] === 'brief') {
+    const opts = { selectedAgents: [], relevantPaths: [], acceptance: [], verification: [], constraints: [], json: false };
+    for (let i = 1; i < argv.length; i += 1) {
+      const tok = argv[i];
+      const val = argv[i + 1];
+      if (tok === '--task' && val) { opts.task = val; i += 1; }
+      else if (tok === '--category' && val) { opts.category = val; i += 1; }
+      else if (tok === '--profile' && val) { opts.profile = val; i += 1; }
+      else if (tok === '--risk' && val) { opts.risk = val; i += 1; }
+      else if (tok === '--agents' && val) { opts.selectedAgents.push(val); i += 1; }
+      else if (tok === '--paths' && val) { opts.relevantPaths.push(val); i += 1; }
+      else if (tok === '--objective' && val) { opts.objective = val; i += 1; }
+      else if (tok === '--acceptance' && val) { opts.acceptance.push(val); i += 1; }
+      else if (tok === '--verification' && val) { opts.verification.push(val); i += 1; }
+      else if (tok === '--constraints' && val) { opts.constraints.push(val); i += 1; }
+      else if (tok === '--json') { opts.json = true; }
+      else { console.error(`Unknown option for brief: ${tok}\n\n${USAGE}`); return 1; }
+    }
+    const res = buildDailyBrief(opts);
+    if (!res.ok) { console.error(res.error); return 1; }
+    if (opts.json) console.log(JSON.stringify(res, null, 2));
+    else process.stdout.write(res.markdown);
+    return 0;
+  }
   const options = parseArgs(argv);
   if (!options.command || options.command === '-h' || options.command === '--help' || options.help) {
     console.log(USAGE);
@@ -759,6 +837,7 @@ module.exports = {
   normalizeRole,
   splitContract,
   buildContextPack,
+  buildDailyBrief,
   extractAgentProfile,
 };
 
