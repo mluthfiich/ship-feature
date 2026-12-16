@@ -105,7 +105,7 @@ Re-read `docs/task-contract.md` and run `scripts/workflow-check.js resume . --co
 
 ## Phase 2: Backend + Frontend
 
-If a required specialist file is missing or not `COMPLETED`, start nothing and set `Phase: BLOCKED`. Verify `Approval` matches `Contract revision`. Run `backend-engineer` and `frontend-engineer` in contract-first parallel batch when ownership is disjoint, API/DTO is agreed, shared files have one owner, and neither worker needs the other's output; else run serially (`Parallel: NO` + reason; no extra approval prompt). Pass each worker a `--compact` context pack; run targeted tests first, affected suite once before QA.
+If a required specialist file is missing or not `COMPLETED`, start nothing and set `Phase: BLOCKED`. Verify `Approval` matches `Contract revision`. Run `backend-engineer` and `frontend-engineer` in contract-first parallel batch when ownership is disjoint, API/DTO is agreed, shared files have one owner, and neither worker needs the other's output; else run serially (`Parallel: NO` + reason; no extra approval prompt). Pass each worker a `--compact` context pack with `--refs references/ponytail-rules.md` (named, never pasted; the worker reads it before coding); run targeted tests first, affected suite once before QA.
 
 - `backend-engineer`: Backend + assigned shared paths; TDD, structured errors, real test/build output.
 - `frontend-engineer`: Frontend + assigned shared paths; follows DTO/API, `docs/ui-ux-spec.md`, `docs/seo-spec.md`, design system, UI states, accessibility, real checks.
@@ -117,7 +117,7 @@ If a required specialist file is missing or not `COMPLETED`, start nothing and s
 Write `docs/review-snapshot.md` (diff, untracked paths, worker outputs, PRD, contract, specialist paths). Spawn both reviewers in one parallel batch on the same snapshot with context packs; neither sees the other's output and no implementer reviews its own work. Run any `needs: <command>` yourself.
 
 - `spec-compliance-reviewer`: trace PRD, contract, AC-n, AC-UX-n and AC-SEO-n, DTO/API, ownership, edge cases, and whether tests can fail.
-- `quality-unslop-reviewer` (code review, security review, and audit in one pass, one findings list): check `references/ponytail-rules.md`, `references/unslop-checklist.md`, `references/security-checklist.md`, `references/audit-checklist.md` (blast radius by default; Audit the whole repository only if the request or PRD asks for it).
+- `quality-unslop-reviewer` (code review, security review, and audit in one pass, one findings list): check `references/ponytail-rules.md` (simplicity: over-engineering, duplication, missed reuse, and simplifications that weaken safeguards), `references/unslop-checklist.md`, `references/security-checklist.md`, `references/audit-checklist.md` (blast radius by default; Audit the whole repository only if the request or PRD asks for it).
 
 Findings use `Critical`/`High`/`Medium`/`Low` with category (`security`, category `audit` + rank/impact), file+line, evidence, rule, correction, owner. A finding without file-and-line or diff evidence is invalid: drop and record. Critical and High must be fixed before QA; while one is unresolved, `Phase: BLOCKED`. Route to owner, refresh snapshot, re-run tests, and re-review. Mark untouched existing audit issues `pre-existing`.
 

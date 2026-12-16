@@ -1,6 +1,74 @@
-# Ponytail Rules
+# Ponytail Rules: Code Simplicity & Anti-Overengineering
 
-Applies to every agent in every phase.
+Applies to every agent in every phase and every mode (lean, standard, full). Goal: the simplest code that fully solves the actual problem, with no over-engineering, unnecessary abstractions, redundant dependencies, or avoidable complexity. Simplicity decides how you build; it never lowers what you must build (see Non-Negotiable Safeguards).
+
+Working loop: **Understand → Reuse → Simplify → Implement → Verify.**
+
+## Necessity First (YAGNI)
+
+Before writing anything, answer these from the code and the approved contract:
+
+1. Does this feature or component need to exist for an acceptance criterion?
+2. Does the codebase already solve it?
+3. Can an existing function or component be modified instead?
+4. Is the abstraction needed today, or is it future-proofing?
+5. Does it solve the actual requirement or an imagined one?
+
+Build nothing the approved contract does not require.
+
+## Reuse Before Rebuilding
+
+- Search for existing functions, utilities, components, types, and patterns, and follow the project's conventions.
+- Reuse validated dependencies and native platform capabilities.
+- Never add a replacement for an implementation that is already sufficient, and never duplicate logic that exists.
+
+## Simplest Correct Implementation
+
+Pick the first option that preserves correctness, maintainability, security, and every acceptance criterion:
+
+1. No code, when the requirement does not need it.
+2. An existing implementation or utility.
+3. The standard library.
+4. A native platform capability.
+5. An already-installed dependency.
+6. A small direct implementation.
+7. A new abstraction or dependency, only with a concrete requirement that justifies it.
+
+Optimize for minimum unnecessary complexity, not minimum line count.
+
+## Anti-Overengineering
+
+Reject, unless a concrete requirement today justifies it:
+
+- A factory, interface, or registry with one implementation and no real boundary.
+- Extra service, manager, provider, or adapter layers.
+- A generic framework for one use case; configuration that never changes; speculative extensibility.
+- A wrapper that adds no behavior; duplicate utilities or business logic.
+- A dependency added to save a few lines.
+- Defensive code that repeats a guarantee the caller or type system already gives (trust-boundary validation is not this; see Safeguards).
+- Architecture changes unrelated to the feature.
+
+A pattern that solves a real problem is fine. Do not call an abstraction over-engineering only because it adds a few lines, and do not call legitimate complexity slop because a simpler-looking version exists.
+
+## Readability Over Cleverness
+
+Prefer straightforward control flow, clear names, small focused functions, explicit logic when easier to read, and existing conventions. Avoid nested ternaries, cryptic one-liners, deep callback nesting, needless indirection, and over-compressed code. Fewer lines are not automatically simpler.
+
+## Root-Cause Fixing
+
+For a bug: trace the affected execution path, its callers and shared dependencies, find the underlying cause, fix it at the narrowest correct location, then verify the callers and the regression cases. Do not patch symptom after symptom when one root-cause fix is enough.
+
+## Dependency Discipline
+
+Before adding a dependency, state why existing code, the standard library, or native capability is insufficient; what concrete functionality it provides; and its maintenance, compatibility, and security implications. No dependency just to save a few lines.
+
+## Non-Negotiable Safeguards
+
+Simplicity is never a reason to drop: input validation at trust boundaries; authentication or authorization; security controls; error handling that prevents data loss; database integrity and transactions; required concurrency protection; accessibility; logging needed to diagnose production failures; backward compatibility the contract requires; required tests and acceptance criteria. Never remove validation, error handling, tests, or security to shrink code. Reject a simplification that causes a measurable performance, reliability, or security regression.
+
+## Implementer Report (non-trivial changes)
+
+Add one compact `DECISIONS` entry: existing code or utilities reused; new abstractions or dependencies and why; complexity deliberately avoided; commands actually run and their results; unresolved limits. Skip it for trivial edits. Leave a runnable test or verification for every non-trivial change.
 
 ## Contract-First Boundary
 

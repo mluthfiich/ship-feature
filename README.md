@@ -80,13 +80,27 @@ The skill never commits, pushes, merges, or deploys. Its instructions and frontm
 | `researcher` | 1B, when current facts matter | read only, web search; fetch where supported | Sourced research on current facts, standards, third-party APIs, and dependency choices: 12 sections, every source with URL, type, date, and why it matters. The orchestrator writes `docs/research-report.md`. On Antigravity only `search_web` exists; full-page checks are marked `NOT RUN`. Marks `RESEARCH: NOT_APPLICABLE` when nothing needs it. |
 | `ui-ux-designer` | 1C, when a screen, route, component, or interaction changes | read only, no shell | Inspect the existing UI and design system; return a 14-section spec with journeys, states, accessibility, microcopy, and `AC-UX-n`. Plain-text wireframes only, no HTML or CSS. The orchestrator writes `docs/ui-ux-spec.md`. `UI/UX: NOT_APPLICABLE` otherwise. |
 | `seo-specialist` | 1D, for public indexable pages only | read only, web search; fetch where supported | A 14-section spec with metadata, indexability, structured data, internal links, performance, and `AC-SEO-n`, each rule tied to the official page it comes from. Never for private, authenticated, or API-only pages; promises no ranking. The orchestrator writes `docs/seo-spec.md`. `SEO: NOT_APPLICABLE` otherwise. |
-| `backend-engineer` | 2 | edit, write, shell | Test-first implementation in the Backend paths of the contract, layer separation, structured errors. |
-| `frontend-engineer` | 2 | edit, write, shell | Implementation in the Frontend paths of the contract, in the existing design system, all UI states, accessibility. |
+| `backend-engineer` | 2 | edit, write, shell | Test-first implementation in the Backend paths of the contract, layer separation, structured errors. Applies Code Simplicity before coding. |
+| `frontend-engineer` | 2 | edit, write, shell | Implementation in the Frontend paths of the contract, in the existing design system, all UI states, accessibility. Applies Code Simplicity before coding. |
 | `spec-compliance-reviewer` | 3 | read only, no shell | Traces each requirement to code and test; finds missing, wrong, and extra behavior. |
-| `quality-unslop-reviewer` | 3 | read only, no shell | Code quality (Ponytail, Unslop), security, and audit, in one pass with one findings list. |
+| `quality-unslop-reviewer` | 3 | read only, no shell | Code quality (Ponytail, Unslop), security, and audit, in one pass with one findings list. Judges over-engineering and simplifications that weaken safeguards. |
 | `qa-engineer` | 4 | shell, no edit or write tool | Independent verification against the acceptance criteria with real commands, in a disposable copy. Reports defects; never fixes them. |
 
 The role text lives in one file, `skills/ship-feature/references/agent-roles.md`. The agent files for each platform are generated from it (`npm run build:agents`) and a test fails if they drift. UI/UX is a read-only design handoff; Frontend owns implementation and must follow `docs/ui-ux-spec.md` when the feature includes UI changes.
+
+### Code Simplicity (Ponytail rules)
+
+`skills/ship-feature/references/ponytail-rules.md` is the single standard for writing the simplest code that fully solves the actual problem. The working loop is **Understand → Reuse → Simplify → Implement → Verify**.
+
+- **Necessity first (YAGNI):** build nothing the approved contract does not require; check whether existing code already solves it.
+- **Reuse before rebuilding:** existing functions, components, conventions, and installed dependencies come before new code.
+- **Simplest correct option:** no code, then existing code, standard library, native capability, installed dependency, a small direct implementation, and only then a new abstraction or dependency with a concrete reason.
+- **Anti-overengineering:** no single-implementation factories, empty wrapper layers, one-use generic frameworks, never-changing config, or dependencies added to save a few lines. A pattern that solves a real problem is fine.
+- **Root cause and readability:** fix the cause at the narrowest correct place; prefer clear code over clever or merely short code.
+
+**Simpler never means weaker.** Validation at trust boundaries, authentication and authorization, security controls, data integrity, accessibility, required logging, contract compatibility, and required tests are never removed to shrink code. The discipline applies in lean, standard, and full mode alike.
+
+How it is applied: the orchestrator names the rules file in each worker's context pack (`--refs references/ponytail-rules.md`; named, not pasted), so Backend and Frontend read it before coding and add one compact `DECISIONS` entry for non-trivial changes (what they reused, new abstractions or dependencies and why, complexity avoided, commands run). PM & Architect must justify any new layer, abstraction, or dependency in the contract. The `quality-unslop-reviewer` reports unnecessary abstractions, duplication, missed reuse, speculative architecture, and simplifications that weaken correctness or security, each with evidence, impact, and the smallest justified correction. No new agent, gate, or review stage exists; the same two independent reviewers and mandatory QA apply. The file ships inside `skills/ship-feature/references/`, so the installer and both plugins carry it to Claude Code and Antigravity, and `test/simplicity.test.js` checks the rules, the profiles, and generated-file sync. No token saving is claimed for this discipline.
 
 ### How each boundary is enforced
 
