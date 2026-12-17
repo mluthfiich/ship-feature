@@ -4892,12 +4892,12 @@ function compactRecoveryState(recoveryState) {
 
 const MANAGED_STATE_MARKER = 'ship-feature-recovery-state-v1';
 
-function readManagedStateMeta(filePath) {
+function readManagedStateMeta(filePath, fsImpl = fs) {
   try {
-    const st = fs.lstatSync(filePath);
+    const st = fsImpl.lstatSync(filePath);
     if (st.isSymbolicLink()) return { exists: true, symlink: true, regular: false, managed: false };
     if (!st.isFile()) return { exists: true, symlink: false, regular: false, managed: false };
-    const parsed = JSON.parse(fs.readFileSync(filePath, 'utf8'));
+    const parsed = JSON.parse(fsImpl.readFileSync(filePath, 'utf8'));
     const managed = Boolean(parsed && typeof parsed === 'object' && parsed.managedBy === MANAGED_STATE_MARKER);
     return { exists: true, symlink: false, regular: true, managed };
   } catch (err) {
@@ -4906,38 +4906,66 @@ function readManagedStateMeta(filePath) {
   }
 }
 
-function writePrivateStateFile(filePath, recoveryState) {
-  const meta = readManagedStateMeta(filePath);
-  if (meta.exists) {
-    if (meta.symlink) {
-      return { ok: false, errorCode: 'SYMLINK_STATE_FILE', error: `Refusing to overwrite symbolic link "${filePath}".` };
-    }
-    if (!meta.regular) {
-      return { ok: false, errorCode: 'INVALID_STATE_FILE', error: `Refusing to overwrite non-regular file "${filePath}".` };
-    }
-    if (!meta.managed) {
-      return { ok: false, errorCode: 'UNMANAGED_STATE_FILE', error: `Refusing to overwrite unmanaged file "${filePath}" not owned by ship-feature.` };
-    }
+function validateWritableStateTarget(filePath, fsImpl = fs) {
+  const meta = readManagedStateMeta(filePath, fsImpl);
+  if (!meta.exists) return { ok: true, meta };
+  if (meta.symlink) {
+    return { ok: false, errorCode: 'SYMLINK_STATE_FILE', error: `Refusing to overwrite symbolic link "${filePath}".` };
   }
+  if (!meta.regular) {
+    return { ok: false, errorCode: 'INVALID_STATE_FILE', error: `Refusing to overwrite non-regular file "${filePath}".` };
+  }
+  if (!meta.managed) {
+    return { ok: false, errorCode: 'UNMANAGED_STATE_FILE', error: `Refusing to overwrite unmanaged file "${filePath}" not owned by ship-feature.` };
+  }
+  return { ok: true, meta };
+}
+
+function writePrivateStateFile(filePath, recoveryState, { fsImpl = fs } = {}) {
+  const preCheck = validateWritableStateTarget(filePath, fsImpl);
+  if (!preCheck.ok) return preCheck;
+
   const payload = `${JSON.stringify({ managedBy: MANAGED_STATE_MARKER, recoveryState: compactRecoveryState(recoveryState) })}\n`;
+  const tmpPath = path.join(
+    path.dirname(filePath),
+    `.${path.basename(filePath)}.${process.pid}.${crypto.randomBytes(6).toString('hex')}.tmp`,
+  );
+  let tmpCreated = false;
   try {
-    const flags = fs.constants.O_WRONLY
-      | fs.constants.O_CREAT
-      | (meta.exists ? fs.constants.O_TRUNC : fs.constants.O_EXCL)
-      | (typeof fs.constants.O_NOFOLLOW === 'number' ? fs.constants.O_NOFOLLOW : 0);
-    const fd = fs.openSync(filePath, flags, 0o600);
+    const flags = fsImpl.constants.O_WRONLY
+      | fsImpl.constants.O_CREAT
+      | fsImpl.constants.O_EXCL
+      | (typeof fsImpl.constants.O_NOFOLLOW === 'number' ? fsImpl.constants.O_NOFOLLOW : 0);
+    const fd = fsImpl.openSync(tmpPath, flags, 0o600);
+    tmpCreated = true;
     try {
-      fs.writeFileSync(fd, payload, 'utf8');
+      fsImpl.writeFileSync(fd, payload, 'utf8');
+      if (typeof fsImpl.fsyncSync === 'function') {
+        try { fsImpl.fsyncSync(fd); } catch { /* best-effort flush */ }
+      }
     } finally {
-      fs.closeSync(fd);
+      fsImpl.closeSync(fd);
     }
+
+    // Re-check target immediately before atomic swap to narrow TOCTOU windows.
+    const swapCheck = validateWritableStateTarget(filePath, fsImpl);
+    if (!swapCheck.ok) {
+      try { fsImpl.rmSync(tmpPath, { force: true }); } catch { /* ignore cleanup error */ }
+      return swapCheck;
+    }
+
+    fsImpl.renameSync(tmpPath, filePath);
+    tmpCreated = false;
     try {
-      fs.chmodSync(filePath, 0o600);
+      fsImpl.chmodSync(filePath, 0o600);
     } catch {
       // Best-effort POSIX permission hardening; Windows ACLs govern NTFS files.
     }
     return { ok: true };
   } catch (err) {
+    if (tmpCreated) {
+      try { fsImpl.rmSync(tmpPath, { force: true }); } catch { /* ignore cleanup error */ }
+    }
     return { ok: false, errorCode: 'STATE_FILE_WRITE_ERROR', error: `Failed to write recovery state file "${filePath}": ${err.message}` };
   }
 }
@@ -5155,9 +5183,14 @@ function main(argv) {
       }
     }
     if (stateFile) {
-      const content = readCliTextFile(stateFile, 'Usage: workflow-check.js clarify --state-file <path> [--brief] [--compact] -- <clarification>');
+      const preMeta = readManagedStateMeta(stateFile);
+      if (preMeta.exists && preMeta.symlink) {
+        console.log(JSON.stringify({ ok: false, errorCode: 'SYMLINK_STATE_FILE', error: `Refusing to read recovery state through symbolic link "${stateFile}".` }, null, compact ? 0 : 2));
+        return 1;
+      }
+      const content = readCliTextFile(stateFile, 'Usage: workflow-check.js clarify --state-file <path> [--cleanup] [--brief] [--compact] -- <clarification>');
       if (content === null) {
-        console.log(JSON.stringify({ ok: false, error: `Cannot read recovery state file "${stateFile}".` }, null, 2));
+        console.log(JSON.stringify({ ok: false, errorCode: 'STATE_FILE_READ_ERROR', error: `Cannot read recovery state file "${stateFile}".` }, null, compact ? 0 : 2));
         return 1;
       }
       stateJson = content;
@@ -5506,6 +5539,8 @@ module.exports = {
   computeResumeAction,
   parseTokenTelemetry,
   extractTranscriptTelemetry,
+  readManagedStateMeta,
+  writePrivateStateFile,
 };
 
 if (require.main === module) {

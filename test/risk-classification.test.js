@@ -1429,3 +1429,91 @@ test('P1/P2 State-file hardening: refuses unmanaged overwrite, symlink, unmanage
     fs.rmSync(tmpDir, { recursive: true, force: true });
   }
 });
+
+test('Atomic recovery state write, mid-write failure preservation, TOCTOU protection, and legacy state-file compatibility', () => {
+  const { spawnSync } = require('node:child_process');
+  const fs = require('node:fs');
+  const os = require('node:os');
+  const path = require('node:path');
+  const wfCli = path.join(__dirname, '..', 'skills', 'ship-feature', 'scripts', 'workflow-check.js');
+
+  const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'sf-atomic-state-'));
+  try {
+    const statePath = path.join(tmpDir, 'recovery.json');
+    const state1 = {
+      selectionMode: 'auto',
+      mode: 'standard',
+      profile: 'FULL',
+      riskFloor: 'HIGH',
+      unresolvedOperations: ['Update README to add a payment endpoint'],
+      orderedOperations: [{ kind: 'ambiguous', clause: 'Update README to add a payment endpoint', targetLabel: 'payment endpoint', docLabel: 'README' }],
+    };
+
+    // 1. Atomic write succeeds and leaves zero leftover .tmp files
+    const okWrite = wf.writePrivateStateFile(statePath, state1);
+    assert.strictEqual(okWrite.ok, true);
+    const initialRaw = fs.readFileSync(statePath, 'utf8');
+    assert.strictEqual(JSON.parse(initialRaw).managedBy, 'ship-feature-recovery-state-v1');
+    assert.deepStrictEqual(fs.readdirSync(tmpDir).filter((f) => f.endsWith('.tmp')), []);
+
+    // 2. Mid-write failure (simulated ENOSPC in writeFileSync) preserves previous valid state file and cleans up temp file
+    const failingWriteFs = {
+      ...fs,
+      writeFileSync() {
+        const err = new Error('ENOSPC: no space left on device');
+        err.code = 'ENOSPC';
+        throw err;
+      },
+    };
+    const midFail = wf.writePrivateStateFile(statePath, { ...state1, riskFloor: 'CRITICAL' }, { fsImpl: failingWriteFs });
+    assert.strictEqual(midFail.ok, false);
+    assert.strictEqual(midFail.errorCode, 'STATE_FILE_WRITE_ERROR');
+    assert.strictEqual(fs.readFileSync(statePath, 'utf8'), initialRaw, 'previous valid state must remain uncorrupted');
+    assert.deepStrictEqual(fs.readdirSync(tmpDir).filter((f) => f.endsWith('.tmp')), [], 'no leftover .tmp file');
+
+    // 3. TOCTOU race before atomic swap (target becomes symlink right before rename) aborts safely
+    let lstatCalls = 0;
+    const toctouFs = {
+      ...fs,
+      lstatSync(p) {
+        if (p === statePath) {
+          lstatCalls += 1;
+          if (lstatCalls >= 2) return { isSymbolicLink: () => true, isFile: () => false };
+        }
+        return fs.lstatSync(p);
+      },
+    };
+    const toctouRes = wf.writePrivateStateFile(statePath, { ...state1, riskFloor: 'CRITICAL' }, { fsImpl: toctouFs });
+    assert.strictEqual(toctouRes.ok, false);
+    assert.strictEqual(toctouRes.errorCode, 'SYMLINK_STATE_FILE');
+    assert.strictEqual(fs.readFileSync(statePath, 'utf8'), initialRaw, 'original managed file untouched after TOCTOU abort');
+    assert.deepStrictEqual(fs.readdirSync(tmpDir).filter((f) => f.endsWith('.tmp')), []);
+
+    // 4. Legacy recovery file (without managedBy) is readable by clarify, NEVER overwritten, and NEVER deleted by --cleanup
+    const legacyPath = path.join(tmpDir, 'legacy-recovery.json');
+    const legacyRaw = JSON.stringify({ recoveryState: state1 });
+    fs.writeFileSync(legacyPath, legacyRaw, 'utf8');
+    const legacyStill = spawnSync(
+      process.execPath,
+      [wfCli, 'clarify', '--state-file', legacyPath, '--cleanup', '--compact', '--', 'yes'],
+      { encoding: 'utf8' },
+    );
+    assert.strictEqual(legacyStill.status, 0, legacyStill.stderr);
+    assert.strictEqual(JSON.parse(legacyStill.stdout).requiresClarification, true);
+    assert.strictEqual(fs.readFileSync(legacyPath, 'utf8'), legacyRaw, 'legacy file never overwritten');
+
+    const legacyResolved = spawnSync(
+      process.execPath,
+      [wfCli, 'clarify', '--state-file', legacyPath, '--cleanup', '--compact', '--', 'document only'],
+      { encoding: 'utf8' },
+    );
+    assert.strictEqual(legacyResolved.status, 0, legacyResolved.stderr);
+    const lrJson = JSON.parse(legacyResolved.stdout);
+    assert.strictEqual(lrJson.intentState, 'DOCUMENTATION');
+    assert.strictEqual(lrJson.cleanedUpStateFile, undefined);
+    assert.match(lrJson.cleanupSkipped, /unmanaged/i);
+    assert.strictEqual(fs.existsSync(legacyPath), true, 'legacy file never deleted by --cleanup');
+  } finally {
+    fs.rmSync(tmpDir, { recursive: true, force: true });
+  }
+});
