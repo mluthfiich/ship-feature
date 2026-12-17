@@ -1603,3 +1603,229 @@ test('Atomic recovery state write, mid-write failure preservation, TOCTOU protec
     fs.rmSync(tmpDir, { recursive: true, force: true });
   }
 });
+
+test('Real concurrent multi-process symlink-swap race never exposes secret target or leaks temp files', async (t) => {
+  const { spawn } = require('node:child_process');
+  const fs = require('node:fs');
+  const os = require('node:os');
+  const path = require('node:path');
+
+  const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'sf-real-sym-race-'));
+  try {
+    const statePath = path.join(tmpDir, 'recovery.json');
+    const stagingPath = path.join(tmpDir, 'staging.json');
+    const probeLink = path.join(tmpDir, 'probe-link.json');
+    const secretPath = path.join(tmpDir, 'secret.json');
+
+    const safePayload = JSON.stringify({
+      managedBy: 'ship-feature-recovery-state-v1',
+      recoveryState: { mode: 'standard', profile: 'FULL', riskFloor: 'HIGH', selectionMode: 'auto' },
+    }) + '\n';
+    const secretPayload = JSON.stringify({
+      managedBy: 'attacker-secret',
+      secretToken: 'DO_NOT_LEAK_SECRET_TOKEN',
+    }) + '\n';
+
+    fs.writeFileSync(statePath, safePayload, 'utf8');
+    fs.writeFileSync(stagingPath, safePayload, 'utf8');
+    fs.writeFileSync(secretPath, secretPayload, 'utf8');
+
+    try {
+      fs.symlinkSync(secretPath, probeLink, 'file');
+      assert.strictEqual(fs.lstatSync(probeLink).isSymbolicLink(), true);
+      fs.unlinkSync(probeLink);
+    } catch (err) {
+      if (err && (err.code === 'EPERM' || err.code === 'ENOTSUP')) {
+        t.skip(`Host lacks symlink privilege (${err.code})`);
+        return;
+      }
+      throw err;
+    }
+
+    // Spawn a separate process continuously racing statePath between a real file copy and a file symlink to secretPath.
+    const racerCode = `
+      const fs = require('node:fs');
+      const [statePath, stagingPath, secretPath] = process.argv.slice(1);
+      let stop = false;
+      process.stdin.once('data', () => { stop = true; });
+      process.stdin.on('end', () => { stop = true; });
+      process.stdin.resume();
+      console.log('RACER_READY');
+      let iter = 0;
+      const timer = setInterval(() => {
+        if (stop) { clearInterval(timer); process.exit(0); }
+        for (let i = 0; i < 8 && !stop; i += 1) {
+          iter += 1;
+          try { fs.rmSync(statePath, { force: true }); } catch {}
+          try {
+            if (iter % 2 === 0) {
+              fs.symlinkSync(secretPath, statePath, 'file');
+            } else {
+              fs.copyFileSync(stagingPath, statePath);
+            }
+          } catch {}
+        }
+      }, 0);
+    `;
+    const racer = spawn(process.execPath, ['-e', racerCode, statePath, stagingPath, secretPath], {
+      stdio: ['pipe', 'pipe', 'pipe'],
+    });
+
+    await new Promise((resolve, reject) => {
+      const timeout = setTimeout(() => reject(new Error('Racer startup timeout')), 5000);
+      racer.stdout.on('data', (chunk) => {
+        if (String(chunk).includes('RACER_READY')) {
+          clearTimeout(timeout);
+          resolve();
+        }
+      });
+      racer.on('error', reject);
+    });
+
+    let readsOk = 0;
+    let rejections = 0;
+    try {
+      for (let i = 0; i < 150; i += 1) {
+        const res = wf.readStateFileSafely(statePath);
+        if (res.ok) {
+          readsOk += 1;
+          assert.strictEqual(res.managed, true, 'only legitimate managed payload may pass readStateFileSafely');
+          assert.strictEqual(res.parsed.secretToken, undefined, 'secret target content must NEVER leak through symlink race');
+        } else {
+          rejections += 1;
+          assert.ok(
+            ['SYMLINK_STATE_FILE', 'STATE_FILE_RACE_ERROR', 'STATE_FILE_READ_ERROR'].includes(res.errorCode),
+            `unexpected errorCode during concurrent race: ${res.errorCode}`,
+          );
+          if (res.raw) {
+            assert.strictEqual(res.raw.includes('DO_NOT_LEAK_SECRET_TOKEN'), false, 'raw secret must never be returned');
+          }
+        }
+        const targetCheck = wf.validateWritableStateTarget(statePath);
+        if (!targetCheck.ok) {
+          assert.ok(
+            ['SYMLINK_STATE_FILE', 'UNMANAGED_STATE_FILE', 'INVALID_STATE_FILE', 'STATE_FILE_RACE_ERROR', 'STATE_FILE_READ_ERROR'].includes(targetCheck.errorCode),
+            `unexpected write-target rejection code: ${targetCheck.errorCode}`,
+          );
+        }
+      }
+      assert.ok(readsOk + rejections === 150);
+    } finally {
+      racer.stdin.end('stop\n');
+      await new Promise((resolve) => racer.once('close', resolve));
+    }
+    assert.deepStrictEqual(fs.readdirSync(tmpDir).filter((f) => f.endsWith('.tmp')), []);
+
+    // Also test a dangling symlink directly (target missing) must fail closed as SYMLINK_STATE_FILE.
+    fs.rmSync(statePath, { force: true });
+    fs.symlinkSync(path.join(tmpDir, 'does-not-exist.json'), statePath, 'file');
+    const danglingRead = wf.readStateFileSafely(statePath);
+    assert.strictEqual(danglingRead.ok, false);
+    assert.strictEqual(danglingRead.errorCode, 'SYMLINK_STATE_FILE');
+    const danglingWrite = wf.validateWritableStateTarget(statePath);
+    assert.strictEqual(danglingWrite.ok, false);
+    assert.strictEqual(danglingWrite.errorCode, 'SYMLINK_STATE_FILE');
+  } finally {
+    fs.rmSync(tmpDir, { recursive: true, force: true });
+  }
+});
+
+test('Windows separate-process FileShare locks exercise real EBUSY/EPERM fail-closed and bounded transient recovery', { skip: process.platform !== 'win32' }, async () => {
+  const { spawn } = require('node:child_process');
+  const fs = require('node:fs');
+  const os = require('node:os');
+  const path = require('node:path');
+
+  const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'sf-win-os-lock-'));
+  try {
+    const statePath = path.join(tmpDir, 'recovery.json');
+    const stateV1 = { mode: 'standard', profile: 'FULL', riskFloor: 'HIGH', selectionMode: 'auto' };
+    const stateV2 = { mode: 'standard', profile: 'FULL', riskFloor: 'CRITICAL', selectionMode: 'auto' };
+    assert.strictEqual(wf.writePrivateStateFile(statePath, stateV1).ok, true);
+    const v1Raw = fs.readFileSync(statePath, 'utf8');
+
+    const runPsLocker = (psLines) => {
+      const enc = Buffer.from(psLines.join('; '), 'utf16le').toString('base64');
+      return spawn('powershell.exe', ['-NoProfile', '-EncodedCommand', enc], {
+        env: { ...process.env, LOCK_TARGET: statePath },
+        stdio: ['pipe', 'pipe', 'pipe'],
+      });
+    };
+
+    const waitForReady = (child) => new Promise((resolve, reject) => {
+      const timeout = setTimeout(() => reject(new Error('Locker timeout')), 8000);
+      child.stdout.on('data', (chunk) => {
+        if (String(chunk).includes('LOCK_READY')) {
+          clearTimeout(timeout);
+          resolve();
+        }
+      });
+      child.on('error', reject);
+    });
+
+    // 1. Sustained FileShare.None lock from a separate OS process -> read & write fail closed, original intact, 0 .tmp files.
+    const psNone = runPsLocker([
+      '$s = [System.IO.File]::Open($env:LOCK_TARGET, [System.IO.FileMode]::Open, [System.IO.FileAccess]::ReadWrite, [System.IO.FileShare]::None)',
+      '[Console]::Out.WriteLine("LOCK_READY")',
+      '[Console]::Out.Flush()',
+      '[void][Console]::In.ReadLine()',
+      '$s.Close()',
+    ]);
+    await waitForReady(psNone);
+    try {
+      const readWhileNone = wf.readStateFileSafely(statePath);
+      assert.strictEqual(readWhileNone.ok, false);
+      assert.strictEqual(readWhileNone.errorCode, 'STATE_FILE_READ_ERROR');
+      assert.match(readWhileNone.error, /EBUSY|EPERM|EACCES|locked|busy/i);
+
+      const writeWhileNone = wf.writePrivateStateFile(statePath, stateV2);
+      assert.strictEqual(writeWhileNone.ok, false);
+      assert.strictEqual(writeWhileNone.errorCode, 'STATE_FILE_READ_ERROR');
+      assert.match(writeWhileNone.error, /EBUSY|EPERM|EACCES|locked|busy/i);
+      assert.deepStrictEqual(fs.readdirSync(tmpDir).filter((f) => f.endsWith('.tmp')), []);
+    } finally {
+      psNone.stdin.end('release\n');
+      await new Promise((resolve) => psNone.once('close', resolve));
+    }
+    assert.strictEqual(fs.readFileSync(statePath, 'utf8'), v1Raw, 'original state uncorrupted after FileShare.None lock');
+
+    // 2. Sustained FileShare.Read lock (without FileShare.Delete) -> preCheck & swapCheck read OK, atomicRenameCrossOs hits real EPERM and fails closed cleanly.
+    const psReadNoDel = runPsLocker([
+      '$s = [System.IO.File]::Open($env:LOCK_TARGET, [System.IO.FileMode]::Open, [System.IO.FileAccess]::Read, [System.IO.FileShare]::Read)',
+      '[Console]::Out.WriteLine("LOCK_READY")',
+      '[Console]::Out.Flush()',
+      '[void][Console]::In.ReadLine()',
+      '$s.Close()',
+    ]);
+    await waitForReady(psReadNoDel);
+    try {
+      const writeWhileReadLock = wf.writePrivateStateFile(statePath, stateV2);
+      assert.strictEqual(writeWhileReadLock.ok, false);
+      assert.strictEqual(writeWhileReadLock.errorCode, 'STATE_FILE_WRITE_ERROR');
+      assert.match(writeWhileReadLock.error, /EPERM|EBUSY|EACCES/i);
+      assert.deepStrictEqual(fs.readdirSync(tmpDir).filter((f) => f.endsWith('.tmp')), [], 'cleanup after real OS rename failure');
+    } finally {
+      psReadNoDel.stdin.end('release\n');
+      await new Promise((resolve) => psReadNoDel.once('close', resolve));
+    }
+    assert.strictEqual(fs.readFileSync(statePath, 'utf8'), v1Raw, 'original state uncorrupted after real OS EPERM rename failure');
+
+    // 3. Transient FileShare.Read lock (~25ms) from a separate OS process -> atomicRenameCrossOs bounded backoff recovers and succeeds cleanly.
+    const psTransient = runPsLocker([
+      '[System.Threading.Thread]::Sleep(0)',
+      '$s = [System.IO.File]::Open($env:LOCK_TARGET, [System.IO.FileMode]::Open, [System.IO.FileAccess]::Read, [System.IO.FileShare]::Read)',
+      '[Console]::Out.WriteLine("LOCK_READY")',
+      '[Console]::Out.Flush()',
+      '[System.Threading.Thread]::Sleep(25)',
+      '$s.Close()',
+    ]);
+    await waitForReady(psTransient);
+    const recoveredWrite = wf.writePrivateStateFile(statePath, stateV2);
+    await new Promise((resolve) => psTransient.once('close', resolve));
+    assert.strictEqual(recoveredWrite.ok, true, recoveredWrite.error || 'transient Windows lock should recover via bounded retry');
+    assert.strictEqual(JSON.parse(fs.readFileSync(statePath, 'utf8')).recoveryState.riskFloor, 'CRITICAL');
+    assert.deepStrictEqual(fs.readdirSync(tmpDir).filter((f) => f.endsWith('.tmp')), []);
+  } finally {
+    fs.rmSync(tmpDir, { recursive: true, force: true });
+  }
+});

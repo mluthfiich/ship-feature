@@ -4893,9 +4893,10 @@ function compactRecoveryState(recoveryState) {
 const MANAGED_STATE_MARKER = 'ship-feature-recovery-state-v1';
 
 function readStateFileSafely(filePath, fsImpl = fs) {
+  const statOpts = fsImpl === fs ? { bigint: true } : undefined;
   let preStat;
   try {
-    preStat = fsImpl.lstatSync(filePath);
+    preStat = statOpts ? fsImpl.lstatSync(filePath, statOpts) : fsImpl.lstatSync(filePath);
     if (preStat.isSymbolicLink()) {
       return { ok: false, exists: true, symlink: true, regular: false, managed: false, errorCode: 'SYMLINK_STATE_FILE', error: `Refusing to read recovery state through symbolic link "${filePath}".` };
     }
@@ -4918,22 +4919,36 @@ function readStateFileSafely(filePath, fsImpl = fs) {
     if (err && err.code === 'ELOOP') {
       return { ok: false, exists: true, symlink: true, regular: false, managed: false, errorCode: 'SYMLINK_STATE_FILE', error: `Refusing to read recovery state through symbolic link "${filePath}".` };
     }
+    if (err && err.code === 'ENOENT') {
+      // Distinguish true deletion from a concurrent dangling-symlink / replacement race after preStat succeeded.
+      try {
+        const raceStat = statOpts ? fsImpl.lstatSync(filePath, statOpts) : fsImpl.lstatSync(filePath);
+        if (raceStat.isSymbolicLink()) {
+          return { ok: false, exists: true, symlink: true, regular: false, managed: false, errorCode: 'SYMLINK_STATE_FILE', error: `Refusing to read recovery state through symbolic link "${filePath}".` };
+        }
+        return { ok: false, exists: true, symlink: false, regular: raceStat.isFile(), managed: false, errorCode: 'STATE_FILE_RACE_ERROR', error: `Detected concurrent replacement while opening "${filePath}".` };
+      } catch (reErr) {
+        if (reErr && reErr.code === 'ENOENT') {
+          return { ok: false, exists: false, symlink: false, regular: false, managed: false, errorCode: 'STATE_FILE_RACE_ERROR', error: `Recovery state file "${filePath}" disappeared concurrently while opening.` };
+        }
+      }
+    }
     return { ok: false, exists: err?.code !== 'ENOENT', symlink: false, regular: false, managed: false, errorCode: 'STATE_FILE_READ_ERROR', error: `Cannot read recovery state file "${filePath}": ${err.message}` };
   }
 
   let raw;
   try {
-    const fdStat = fsImpl.fstatSync(fd);
+    const fdStat = statOpts ? fsImpl.fstatSync(fd, statOpts) : fsImpl.fstatSync(fd);
     if (!fdStat.isFile()) {
       return { ok: false, exists: true, symlink: false, regular: false, managed: false, errorCode: 'INVALID_STATE_FILE', error: `Recovery state path "${filePath}" is not a regular file.` };
     }
     // Cross-OS identity check (essential on Windows where O_NOFOLLOW is unavailable):
-    // if lstat and fstat inodes/devices diverge, a symlink or file swap raced between lstat and open.
+    // compare 64-bit NTFS ino/dev via BigInt when using native fs so swapped symlinks/files never slip through.
     if (preStat.ino && fdStat.ino && (preStat.ino !== fdStat.ino || preStat.dev !== fdStat.dev)) {
       return { ok: false, exists: true, symlink: false, regular: false, managed: false, errorCode: 'STATE_FILE_RACE_ERROR', error: `Detected concurrent file/symlink swap while opening "${filePath}".` };
     }
     if (!hasNoFollow) {
-      const postStat = fsImpl.lstatSync(filePath);
+      const postStat = statOpts ? fsImpl.lstatSync(filePath, statOpts) : fsImpl.lstatSync(filePath);
       if (postStat.isSymbolicLink()) {
         return { ok: false, exists: true, symlink: true, regular: false, managed: false, errorCode: 'SYMLINK_STATE_FILE', error: `Refusing to read recovery state through symbolic link "${filePath}".` };
       }
@@ -4964,6 +4979,7 @@ function readManagedStateMeta(filePath, fsImpl = fs) {
     symlink: res.symlink,
     regular: res.regular,
     managed: res.managed,
+    ...(res.errorCode ? { errorCode: res.errorCode } : {}),
     ...(res.error ? { error: res.error } : {}),
   };
 }
@@ -4973,6 +4989,9 @@ function validateWritableStateTarget(filePath, fsImpl = fs) {
   if (!meta.exists) return { ok: true, meta };
   if (meta.symlink) {
     return { ok: false, errorCode: 'SYMLINK_STATE_FILE', error: `Refusing to overwrite symbolic link "${filePath}".` };
+  }
+  if (meta.errorCode === 'STATE_FILE_RACE_ERROR' || meta.errorCode === 'STATE_FILE_READ_ERROR') {
+    return { ok: false, errorCode: meta.errorCode, error: meta.error };
   }
   if (!meta.regular) {
     return { ok: false, errorCode: 'INVALID_STATE_FILE', error: `Refusing to overwrite non-regular file "${filePath}".` };
@@ -4984,8 +5003,9 @@ function validateWritableStateTarget(filePath, fsImpl = fs) {
 }
 
 function atomicRenameCrossOs(tmpPath, filePath, fsImpl = fs) {
+  const retryDelaysMs = [20, 50, 100];
   let lastErr = null;
-  for (let attempt = 0; attempt < 3; attempt += 1) {
+  for (let attempt = 0; attempt <= retryDelaysMs.length; attempt += 1) {
     try {
       fsImpl.renameSync(tmpPath, filePath);
       lastErr = null;
@@ -4993,9 +5013,9 @@ function atomicRenameCrossOs(tmpPath, filePath, fsImpl = fs) {
     } catch (err) {
       lastErr = err;
       // Windows NTFS can transiently return EPERM/EBUSY when antivirus/readers briefly touch the file.
-      if (attempt < 2 && err && (err.code === 'EPERM' || err.code === 'EBUSY')) {
+      if (attempt < retryDelaysMs.length && err && (err.code === 'EPERM' || err.code === 'EBUSY')) {
         try {
-          Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 15);
+          Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, retryDelaysMs[attempt]);
         } catch { /* ignore if SharedArrayBuffer unavailable */ }
         continue;
       }
@@ -5627,6 +5647,7 @@ module.exports = {
   extractTranscriptTelemetry,
   readStateFileSafely,
   readManagedStateMeta,
+  validateWritableStateTarget,
   writePrivateStateFile,
 };
 
