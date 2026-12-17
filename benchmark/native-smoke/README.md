@@ -2,7 +2,7 @@
 
 This directory records native runtime smoke attempts and current-head native E2E attempts, separate from the reviewer ground-truth evaluation and the benchmark protocol. A smoke record is not a benchmark cell and does not count toward the pilot-first 12-cell / 36-run target.
 
-**Current-head status (2026-12-16):** full native E2E at committed baseline `d3fcdbc` is **`BLOCKED`** by real HTTP 429 quota limits on both runtimes (Antigravity real `/ship-feature --mode lean` request: `RESOURCE_EXHAUSTED`, usage 0; Claude Code probe: weekly `usage_limit_reached`). The historical isolated Phase 1A PM/Architect smoke on `8c2dae2` remains **`PARTIALLY VERIFIED`** and is kept separate.
+**Status at `d3fcdbc` (2026-12-16, historical; later native E2E at `d517fdf` is in `docs/operations-guide.md` §8, current HEAD status in `docs/release-evidence.md`):** full native E2E at committed baseline `d3fcdbc` was **`BLOCKED`** by real HTTP 429 quota limits on both runtimes (Antigravity real `/ship-feature --mode lean` request: `RESOURCE_EXHAUSTED`, usage 0; Claude Code probe: weekly `usage_limit_reached`). The historical isolated Phase 1A PM/Architect smoke on `8c2dae2` remains **`PARTIALLY VERIFIED`** and is kept separate.
 
 ## `live-e2e-head-d3fcdbc-20261216/`
 
@@ -39,7 +39,7 @@ This directory records native runtime smoke attempts and current-head native E2E
 
 ## `phase1a-20261216/` (historical, pre-`d3fcdbc`)
 
-**Historical status: `PARTIALLY VERIFIED`.** One native Antigravity CLI 1.5.31 run of the `pm-architect` role prompt at historical head `8c2dae2` completed Phase 1A on a disposable brownfield fixture and returned a valid 15-section lean draft contract. This evidence predates current committed baseline `d3fcdbc` and is retained separately; it is not current-head full E2E.
+**Historical status: `PARTIALLY VERIFIED`.** One native Antigravity CLI 1.5.31 run of the `pm-architect` role prompt at historical head `8c2dae2` completed Phase 1A on a disposable brownfield fixture and returned a valid 15-section lean draft contract. This evidence predates historical baseline `d3fcdbc` and is retained separately; it is not current-head full E2E.
 
 | Field | Value |
 |---|---|

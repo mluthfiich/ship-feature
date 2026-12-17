@@ -1,0 +1,53 @@
+{
+  "Q": {
+    "profile": "QUICK",
+    "turns": [
+      "/ship-feature --mode lean Fix GET /api/items/:id so it returns 404 NOT_FOUND in the standard error shape instead of crashing when the id does not exist. Add a regression test and run npm test."
+    ],
+    "timeoutSecondsPerTurn": 600,
+    "expectAllAgents": [],
+    "forbidAgents": [
+      "seo-specialist",
+      "ui-ux-designer",
+      "researcher",
+      "frontend-engineer"
+    ],
+    "minNewTests": 1
+  },
+  "C": {
+    "profile": "COORDINATED",
+    "turns": [
+      "/ship-feature Add pagination to GET /api/items with page and pageSize query params that default to 1 and 10 with pageSize capped at 50 and invalid values returning 400 VALIDATION_ERROR. Add total and page and pageSize fields to the response. Update the /items page to show only the current page with previous and next links. Add tests and run npm test and npm run build."
+    ],
+    "timeoutSecondsPerTurn": 1200,
+    "expectAllAgents": [
+      "backend-engineer",
+      "frontend-engineer"
+    ],
+    "forbidAgents": [
+      "seo-specialist",
+      "researcher"
+    ],
+    "minNewTests": 2
+  },
+  "F": {
+    "profile": "FULL",
+    "turns": [
+      "/ship-feature --mode lean Add expiry validation to the JWT check in src/auth.js so it rejects expired tokens and tokens without a numeric exp claim while allowing 30 seconds of clock skew. Add a GET /api/me endpoint that requires a Bearer token and returns 401 TOKEN_EXPIRED for expired tokens and 401 UNAUTHENTICATED for missing or invalid ones and 200 with sub otherwise. Add tests and run npm test.",
+      "approved"
+    ],
+    "timeoutSecondsPerTurn": 1500,
+    "approvalAfterTurn": 1,
+    "expectAllAgents": [
+      "pm-architect",
+      "backend-engineer",
+      "spec-compliance-reviewer",
+      "quality-unslop-reviewer",
+      "qa-engineer"
+    ],
+    "forbidAgents": [
+      "seo-specialist"
+    ],
+    "minNewTests": 3
+  }
+}

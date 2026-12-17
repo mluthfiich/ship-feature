@@ -8,10 +8,11 @@ on:
 permissions:
   contents: read
 
-# A newer push supersedes an older run on the same ref.
+# Newer PR pushes supersede older PR runs. Runs on main are never cancelled:
+# each main SHA keeps its own complete result as release evidence.
 concurrency:
   group: ci-${{ github.ref }}
-  cancel-in-progress: true
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
   test:
@@ -33,6 +34,7 @@ jobs:
       - uses: actions/setup-node@v7
         with:
           node-version: ${{ matrix.node }}
+      - run: echo "sha=$GITHUB_SHA os=$RUNNER_OS node=$(node -v)"
       # Installer, manifests, skill and agent structure, and agent-file sync.
       - run: npm test
       - run: node scripts/build-agents.js --check

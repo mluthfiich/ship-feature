@@ -365,3 +365,9 @@ test('local links in README.md and the skill point at files that exist', () => {
     }
   }
 });
+
+test('SKILL.md says where the helper scripts live and forbids routing by hand when route cannot run', () => {
+  const src = text(skillDir, 'SKILL.md');
+  assert.match(src, /Script location:[^\n]*directory holding this SKILL\.md[^\n]*never to the user's project/);
+  assert.match(src, /never route, classify risk, or skip the approval gate by hand/);
+});

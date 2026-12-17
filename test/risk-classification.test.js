@@ -1684,19 +1684,18 @@ test('Real concurrent multi-process symlink-swap race never exposes secret targe
       racer.on('error', reject);
     });
 
-    let readsOk = 0;
     let rejections = 0;
     try {
       for (let i = 0; i < 150; i += 1) {
         const res = wf.readStateFileSafely(statePath);
         if (res.ok) {
-          readsOk += 1;
           assert.strictEqual(res.managed, true, 'only legitimate managed payload may pass readStateFileSafely');
           assert.strictEqual(res.parsed.secretToken, undefined, 'secret target content must NEVER leak through symlink race');
         } else {
           rejections += 1;
           assert.ok(
-            ['SYMLINK_STATE_FILE', 'STATE_FILE_RACE_ERROR', 'STATE_FILE_READ_ERROR', 'INVALID_STATE_JSON'].includes(res.errorCode),
+            // INVALID_STATE_JSON is deliberately absent: the racer replaces the file by atomic rename, so a partial/torn read is a regression.
+            ['SYMLINK_STATE_FILE', 'STATE_FILE_RACE_ERROR', 'STATE_FILE_READ_ERROR'].includes(res.errorCode),
             `unexpected errorCode during concurrent race: ${res.errorCode}`,
           );
           if (res.raw) {
@@ -1711,7 +1710,7 @@ test('Real concurrent multi-process symlink-swap race never exposes secret targe
           );
         }
       }
-      assert.ok(readsOk + rejections === 150);
+      assert.ok(rejections > 0, 'racer must actually interleave: at least one read must be rejected fail-closed');
     } finally {
       racer.stdin.end('stop\n');
       await new Promise((resolve) => racer.once('close', resolve));

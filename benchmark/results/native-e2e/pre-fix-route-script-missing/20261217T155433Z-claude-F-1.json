@@ -1,0 +1,132 @@
+{
+  "schema_version": 1,
+  "run_id": "20261217T155433Z-claude-F-1",
+  "status": "FAIL",
+  "started": "2026-12-17T15:54:34.001Z",
+  "finished": "2026-12-17T15:55:18.769Z",
+  "cacheCondition": "warm",
+  "repo": {
+    "head": "74c03820051e19190660a06cee42b4dcc52ded5c",
+    "dirty": true
+  },
+  "runtime": {
+    "name": "claude",
+    "version": "2.1.331 (Claude Code)"
+  },
+  "model": "claude-sonnet-5-5",
+  "scenario": "F",
+  "profile": "FULL",
+  "timeoutSecondsPerTurn": 1500,
+  "totals": {
+    "durationS": 44.5,
+    "nonCached": 4034,
+    "processed": 132263,
+    "input": 6,
+    "output": 973,
+    "cacheRead": 128229,
+    "costUsd": 0.4073,
+    "agentsInvoked": [
+      "backend-engineer"
+    ],
+    "toolInvocations": 6,
+    "retries": 0
+  },
+  "verification": {
+    "baselineTests": {
+      "exit": 0,
+      "tests": 4,
+      "pass": 4,
+      "fail": 0
+    },
+    "finalTests": {
+      "exit": 0,
+      "tests": 9,
+      "pass": 9,
+      "fail": 0
+    },
+    "probes": {
+      "expired401": true,
+      "skewAllowed": true,
+      "valid200": true,
+      "noExpRejected": true,
+      "missing401": true,
+      "garbage401": true,
+      "checkTokenRejectsExpired": true
+    },
+    "checks": {
+      "completed": true,
+      "probesAllTrue": true,
+      "testsPass": true,
+      "newTests": true,
+      "expectedAgents": false,
+      "noForbiddenAgents": true,
+      "gateBeforeEdits": false
+    },
+    "stage": {
+      "afterApproval": {
+        "contractExists": false,
+        "srcUntouched": false,
+        "workflowCheck": "file:///private/var/folders/_c/_tpqng3j6g7bw6sx8kbqn99h0000gn/T/sf-e2e-QIDAgV/.claude/skills/ship-feature/scripts/workflow-check.js:6\nconst crypto = require('node:crypto');\n               ^\n\nReferenceError: require is not defined in ES module scope, you can use import instead\nThis file is being treated as an ES module because it has a '.js' file extension and '/private/var/folders/_c/_tpqng3j6g7bw6sx8kbqn99h0000gn/T/sf-e2e-QIDAgV/package.json' contains \"type\": \"module\". To treat it as a CommonJS"
+      }
+    }
+  },
+  "turns": [
+    {
+      "n": 1,
+      "durationS": 40.5,
+      "timedOut": false,
+      "exitCode": 0,
+      "tokens": {
+        "input": 4,
+        "output": 813,
+        "cacheCreation": 2317,
+        "cacheRead": 84419,
+        "nonCached": 3134,
+        "processed": 87553,
+        "costUsd": 0.19915910000000003
+      },
+      "toolCounts": {
+        "Bash": 5,
+        "Agent": 1
+      },
+      "stepCounts": {},
+      "stepSamples": {},
+      "agents": [
+        "backend-engineer"
+      ],
+      "retries": 0,
+      "errors": [],
+      "stderrTail": "",
+      "timeline": [
+        {
+          "t": 11,
+          "kind": "agent",
+          "name": "backend-engineer"
+        }
+      ]
+    },
+    {
+      "n": 2,
+      "durationS": 4,
+      "timedOut": false,
+      "exitCode": 0,
+      "tokens": {
+        "input": 2,
+        "output": 160,
+        "cacheCreation": 738,
+        "cacheRead": 43810,
+        "nonCached": 900,
+        "processed": 44710,
+        "costUsd": 0.20809610000000003
+      },
+      "toolCounts": {},
+      "stepCounts": {},
+      "stepSamples": {},
+      "agents": [],
+      "retries": 0,
+      "errors": [],
+      "stderrTail": "",
+      "timeline": []
+    }
+  ]
+}

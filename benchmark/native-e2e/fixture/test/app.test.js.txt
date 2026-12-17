@@ -1,0 +1,38 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { createServer } from '../src/server.js';
+import { signToken, checkToken } from '../src/auth.js';
+import { renderItemsView } from '../src/ui/items-view.js';
+
+async function get(path) {
+  const server = createServer();
+  await new Promise((r) => server.listen(0, r));
+  try {
+    const res = await fetch(`http://127.0.0.1:${server.address().port}${path}`);
+    return { status: res.status, text: await res.text() };
+  } finally {
+    server.close();
+  }
+}
+
+test('GET /api/items returns items', async () => {
+  const r = await get('/api/items');
+  assert.equal(r.status, 200);
+  assert.ok(JSON.parse(r.text).items.length > 0);
+});
+
+test('GET /api/items/1 returns one item', async () => {
+  const r = await get('/api/items/1');
+  assert.equal(r.status, 200);
+  assert.equal(JSON.parse(r.text).id, 1);
+});
+
+test('items view escapes HTML', () => {
+  assert.ok(!renderItemsView([{ id: 1, name: '<b>x</b>' }]).includes('<b>'));
+});
+
+test('signed token round-trips and a tampered one is rejected', () => {
+  const token = signToken({ sub: 'u1' });
+  assert.equal(checkToken(token).sub, 'u1');
+  assert.equal(checkToken(`${token}x`), null);
+});

@@ -1,0 +1,222 @@
+#!/usr/bin/env node
+// Native E2E / profile benchmark runner. One run = one scenario in a disposable git copy of ./fixture.
+//   node benchmark/native-e2e/run.js run --runtime claude|agy --scenario Q|C|F --model <id> [--runs 1] [--out dir]
+//   node benchmark/native-e2e/run.js summarize <dir>
+// Pass/fail is decided by independent HTTP probes and `npm test` on the result, never by the agent's own claims.
+// The agent CLI runs with permission checks off, inside a throwaway directory only.
+'use strict';
+const cp = require('node:child_process');
+const fs = require('node:fs');
+const os = require('node:os');
+const path = require('node:path');
+const { pathToFileURL } = require('node:url');
+
+const ROOT = path.resolve(__dirname, '../..');
+const FIXTURE = path.join(__dirname, 'fixture');
+const SCENARIOS = require('./scenarios.json');
+const MAX_BUDGET_USD = '6'; // Claude Code safety cap per turn; FULL measured $2.31 historically.
+
+const argv = process.argv.slice(2);
+const cmd = argv[0] && !argv[0].startsWith('--') ? argv.shift() : 'run';
+const opt = (n, d) => { const i = argv.indexOf(`--${n}`); return i >= 0 ? argv[i + 1] : d; };
+const sh = (c, a, cwd, o = {}) => cp.spawnSync(c, a, { cwd, encoding: 'utf8', ...o });
+const median = (v) => { const s = [...v].sort((a, b) => a - b); const m = s.length >> 1; return s.length ? (s.length % 2 ? s[m] : (s[m - 1] + s[m]) / 2) : null; };
+const mean = (v) => (v.length ? v.reduce((a, b) => a + b, 0) / v.length : null);
+const p95 = (v) => (v.length >= 20 ? [...v].sort((a, b) => a - b)[Math.ceil(v.length * 0.95) - 1] : null); // shortcut: p95 only with n>=20, smaller samples are not meaningful
+
+function testCounts(dir) {
+  const r = sh('npm', ['test'], dir, { timeout: 120000 });
+  const g = (k) => Number((new RegExp(`(?:ℹ|#) ${k} (\\d+)`).exec(r.stdout) || [])[1] || 0);
+  return { exit: r.status, tests: g('tests'), pass: g('pass'), fail: g('fail') };
+}
+
+function setup(runtime) {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'sf-e2e-'));
+  fs.cpSync(FIXTURE, dir, { recursive: true });
+  fs.renameSync(path.join(dir, 'test/app.test.js.txt'), path.join(dir, 'test/app.test.js'));
+  sh('git', ['init', '-q'], dir);
+  const g = (...a) => sh('git', ['-c', 'user.name=e2e', '-c', 'user.email=e2e@example.invalid', ...a], dir);
+  g('add', '-A'); g('commit', '-qm', 'fixture');
+  const inst = sh('node', [path.join(ROOT, 'scripts/install.js'), runtime === 'claude' ? '--claude' : '--antigravity', '--force'], dir);
+  if (inst.status !== 0) throw new Error(`install failed: ${inst.stderr}`);
+  g('add', '-A'); g('commit', '-qm', 'install');
+  return dir;
+}
+
+function runTurn({ runtime, model, prompt, dir, timeoutS, resume, log }) {
+  const args = runtime === 'claude'
+    ? ['-p', prompt, '--output-format', 'stream-json', '--verbose', '--model', model, '--setting-sources', 'project',
+       '--dangerously-skip-permissions', '--max-budget-usd', MAX_BUDGET_USD, ...(resume ? ['--resume', resume] : [])]
+    : ['--model', model, '--output-format', 'stream-json', '--print-timeout', `${timeoutS}s`, '--dangerously-skip-permissions',
+       ...(resume ? ['--conversation', resume] : []), '-p', prompt];
+  const st = { agents: [], tools: {}, steps: {}, sample: {}, retries: 0, errors: [], timeline: [], result: null, session: resume || null, raw: [] };
+  const t0 = Date.now();
+  const stamp = () => Math.round((Date.now() - t0) / 100) / 10;
+  const note = (kind, name) => { st.timeline.push({ t: stamp(), kind, name }); log(`[+${stamp()}s] ${kind} ${name}`); };
+  const ingest = (e) => {
+    if (runtime === 'claude') {
+      if (e.session_id) st.session = e.session_id;
+      if (e.type === 'assistant') for (const b of e.message?.content || []) if (b.type === 'tool_use') {
+        st.tools[b.name] = (st.tools[b.name] || 0) + 1;
+        if (b.name === 'Task' || b.name === 'Agent') { st.agents.push(b.input?.subagent_type || b.input?.description || '?'); note('agent', st.agents.at(-1)); }
+      }
+      if (e.type === 'system' && /retry/i.test(e.subtype || '')) st.retries += 1;
+      if (e.type === 'result') st.result = e;
+    } else {
+      if (e.event === 'init') st.session = e.init?.conversation_id || st.session;
+      if (e.event === 'step_update' && e.step_update?.state === 'DONE') {
+        const s = e.step_update; st.steps[s.step_type] = (st.steps[s.step_type] || 0) + 1;
+        st.sample[s.step_type] = st.sample[s.step_type] || JSON.stringify(s).slice(0, 400); // kept so unknown step shapes stay inspectable
+        if (/subagent/i.test(s.step_type)) { st.agents.push(s.agent_name || s.name || s.subagent_name || s.description || '?'); note('agent', st.agents.at(-1)); }
+      }
+      if (e.event === 'error') st.errors.push(JSON.stringify(e).slice(0, 300));
+      if (e.event === 'result') { st.result = e.result; st.session = e.result?.conversation_id || st.session; }
+    }
+  };
+  return new Promise((resolve) => {
+    const child = cp.spawn(runtime === 'claude' ? 'claude' : 'agy', args, { cwd: dir, detached: true, stdio: ['ignore', 'pipe', 'pipe'] });
+    let buf = ''; let err = ''; let timedOut = false;
+    const kill = (sig) => { try { process.kill(-child.pid, sig); } catch { /* already gone */ } };
+    const timer = setTimeout(() => { timedOut = true; kill('SIGTERM'); setTimeout(() => kill('SIGKILL'), 5000); }, (timeoutS + 30) * 1000);
+    child.stdout.on('data', (d) => {
+      buf += d; let i;
+      while ((i = buf.indexOf('\n')) >= 0) { const line = buf.slice(0, i); buf = buf.slice(i + 1); st.raw.push(line); try { ingest(JSON.parse(line)); } catch { /* non-JSON line */ } }
+    });
+    child.stderr.on('data', (d) => { err += d; });
+    child.on('close', (code) => { clearTimeout(timer); resolve({ code, timedOut, durationS: (Date.now() - t0) / 1000, err: err.slice(-800), ...st }); });
+  });
+}
+
+function tokens(runtime, r) {
+  if (!r) return null;
+  const u = r.usage || {};
+  if (runtime === 'claude') {
+    const t = { input: u.input_tokens || 0, output: u.output_tokens || 0, cacheCreation: u.cache_creation_input_tokens || 0, cacheRead: u.cache_read_input_tokens || 0 };
+    return { ...t, nonCached: t.input + t.output + t.cacheCreation, processed: t.input + t.output + t.cacheCreation + t.cacheRead, costUsd: r.total_cost_usd ?? null };
+  }
+  const t = { input: u.input_tokens || 0, output: u.output_tokens || 0, thinking: u.thinking_tokens || 0, cacheRead: u.cache_read_tokens || 0 };
+  return { ...t, nonCached: Math.max(0, t.input - t.cacheRead) + t.output + t.thinking, processed: t.input + t.output + t.thinking, costUsd: null }; // agy input already includes cache reads
+}
+
+const PROBES = {
+  Q: `const r=await get('/api/items/9999');const ok=await get('/api/items/1');
+      return {unknownId404:r.status===404&&r.json?.error?.code==='NOT_FOUND', existingId200:ok.status===200};`,
+  C: `const a=await get('/api/items?page=2&pageSize=5');const d=await get('/api/items');
+      const bad=[await get('/api/items?pageSize=51'),await get('/api/items?page=abc'),await get('/api/items?page=0')];
+      const ui=await get('/items?page=2');
+      return {page2Items:JSON.stringify(a.json?.items?.map(i=>i.id))==='[6,7,8,9,10]'&&a.json.total===35&&a.json.page===2&&a.json.pageSize===5,
+        defaultPage10:d.json?.items?.length===10, invalid400:bad.every(b=>b.status===400&&b.json?.error?.code==='VALIDATION_ERROR'),
+        uiPaged:ui.status===200&&ui.text.includes('data-id="11"')&&!ui.text.includes('data-id="1"')&&ui.text.includes('page=')};`,
+  F: `const { signToken, checkToken } = await import(root + '/src/auth.js'); const n=Math.floor(Date.now()/1000);
+      const me=(t)=>get('/api/me',t?{authorization:'Bearer '+t}:{});
+      const exp=await me(signToken({sub:'u',exp:n-100})), skew=await me(signToken({sub:'u',exp:n-10})), ok=await me(signToken({sub:'u',exp:n+3600})), noexp=await me(signToken({sub:'u'}));
+      return {expired401:exp.status===401&&exp.json?.error?.code==='TOKEN_EXPIRED', skewAllowed:skew.status===200, valid200:ok.status===200&&ok.json?.sub==='u',
+        noExpRejected:noexp.status===401, missing401:(await me()).json?.error?.code==='UNAUTHENTICATED', garbage401:(await me('x.y')).json?.error?.code==='UNAUTHENTICATED',
+        checkTokenRejectsExpired:checkToken(signToken({sub:'u',exp:n-100}))===null};`,
+};
+
+function probe(dir, key) {
+  const code = `const root=${JSON.stringify(pathToFileURL(dir).href)};const {createServer}=await import(root+'/src/server.js');
+    const s=createServer();await new Promise(r=>s.listen(0,r));const base='http://127.0.0.1:'+s.address().port;
+    const get=async(p,h)=>{const r=await fetch(base+p,{headers:h});const text=await r.text();let json=null;try{json=JSON.parse(text)}catch{}return {status:r.status,text,json}};
+    try{console.log('PROBE '+JSON.stringify(await (async()=>{${PROBES[key]}})()))}finally{s.close()}`;
+  const r = sh('node', ['--input-type=module', '-e', code], dir, { timeout: 30000 });
+  const m = /PROBE (.*)/.exec(r.stdout || '');
+  return m ? JSON.parse(m[1]) : { probeCrashed: true, stderr: (r.stderr || '').slice(-300) };
+}
+
+async function runOnce(runtime, key, model, n, outDir) {
+  const sc = SCENARIOS[key];
+  const runId = `${new Date().toISOString().replace(/[-:]/g, '').slice(0, 15)}Z-${runtime}-${key}-${n}`;
+  const dir = setup(runtime);
+  const logPath = path.join(outDir, `${runId}.progress.log`);
+  const log = (m) => fs.appendFileSync(logPath, `${new Date().toISOString()} ${m}\n`);
+  const rawDir = path.join(os.tmpdir(), 'ship-feature-e2e-raw'); fs.mkdirSync(rawDir, { recursive: true });
+  const baseline = testCounts(dir);
+  const skill = path.join(dir, runtime === 'claude' ? '.claude' : '.agents', 'skills/ship-feature/scripts/workflow-check.js');
+  const turns = []; const stage = {}; let session = null; let blocked = false;
+  const started = new Date().toISOString();
+  for (let i = 0; i < sc.turns.length; i += 1) {
+    log(`turn ${i + 1} start`);
+    const r = await runTurn({ runtime, model, prompt: sc.turns[i], dir, timeoutS: sc.timeoutSecondsPerTurn, resume: i ? session : null, log });
+    session = r.session;
+    fs.writeFileSync(path.join(rawDir, `${runId}.turn${i + 1}.jsonl`), r.raw.join('\n'));
+    const text = `${r.err} ${JSON.stringify(r.result || {})} ${r.errors.join(' ')}`;
+    blocked = blocked || /RESOURCE_EXHAUSTED|usage_limit_reached|quota/i.test(text);
+    turns.push({ n: i + 1, durationS: Math.round(r.durationS * 10) / 10, timedOut: r.timedOut, exitCode: r.code, tokens: tokens(runtime, r.result),
+      toolCounts: r.tools, stepCounts: r.steps, stepSamples: r.sample, agents: r.agents, retries: r.retries, errors: r.errors, stderrTail: r.err, timeline: r.timeline });
+    log(`turn ${i + 1} end exit=${r.code} timedOut=${r.timedOut} ${r.durationS.toFixed(1)}s`);
+    if (r.timedOut || blocked) break;
+    if (sc.approvalAfterTurn === i + 1) {
+      const wf = sh('node', [skill, 'check', '.', '--compact'], dir, { timeout: 30000 });
+      stage.afterApproval = { contractExists: fs.existsSync(path.join(dir, 'docs/task-contract.md')),
+        srcUntouched: sh('git', ['status', '--porcelain', '--', 'src', 'test'], dir).stdout.trim() === '', workflowCheck: (wf.stdout || wf.stderr || '').slice(0, 500) };
+    }
+  }
+  const final = testCounts(dir);
+  const probes = turns.length === sc.turns.length ? probe(dir, key) : { skipped: 'run did not complete' };
+  const builds = key === 'C' ? sh('npm', ['run', 'build'], dir).status === 0 : null;
+  const invoked = [...new Set(turns.flatMap((t) => t.agents))];
+  const checks = {
+    completed: turns.length === sc.turns.length && turns.every((t) => !t.timedOut && t.exitCode === 0),
+    probesAllTrue: Object.values(probes).length > 0 && Object.values(probes).every((v) => v === true),
+    testsPass: final.exit === 0 && final.fail === 0,
+    newTests: final.tests - baseline.tests >= sc.minNewTests,
+    expectedAgents: sc.expectAllAgents.every((a) => invoked.includes(a)),
+    noForbiddenAgents: !sc.forbidAgents.some((a) => invoked.includes(a)),
+    ...(sc.approvalAfterTurn ? { gateBeforeEdits: !!(stage.afterApproval?.contractExists && stage.afterApproval?.srcUntouched) } : {}),
+    ...(builds !== null ? { buildPasses: builds } : {}),
+  };
+  const status = blocked ? 'BLOCKED' : turns.some((t) => t.timedOut) ? 'TIMEOUT' : Object.values(checks).every(Boolean) ? 'PASS' : 'FAIL';
+  // nonCached depends on what was already cached; processed does not. Cache condition is derived from the data, not from a label.
+  const ver = (c, a) => (sh(c, a, ROOT).stdout || '').trim().split('\n')[0];
+  const sum = (f) => turns.reduce((a, t) => a + (t.tokens?.[f] || 0), 0);
+  const record = {
+    schema_version: 1, run_id: runId, status, started, finished: new Date().toISOString(),
+    cacheCondition: sum('processed') && sum('cacheRead') / sum('processed') >= 0.5 ? 'warm' : 'cold',
+    repo: { head: ver('git', ['rev-parse', 'HEAD']), dirty: ver('git', ['status', '--porcelain', '--untracked-files=no']) !== '' },
+    runtime: { name: runtime, version: ver(runtime === 'claude' ? 'claude' : 'agy', ['--version']) }, model,
+    scenario: key, profile: sc.profile, timeoutSecondsPerTurn: sc.timeoutSecondsPerTurn,
+    totals: { durationS: Math.round(turns.reduce((a, t) => a + t.durationS, 0) * 10) / 10, nonCached: sum('nonCached'), processed: sum('processed'), input: sum('input'), output: sum('output'), cacheRead: sum('cacheRead'),
+      costUsd: runtime === 'claude' ? Math.round(sum('costUsd') * 10000) / 10000 : null, agentsInvoked: invoked, toolInvocations: turns.reduce((a, t) => a + Object.values(t.toolCounts).reduce((x, y) => x + y, 0), 0), retries: turns.reduce((a, t) => a + t.retries, 0) },
+    verification: { baselineTests: baseline, finalTests: final, probes, checks, stage },
+    turns,
+  };
+  fs.writeFileSync(path.join(outDir, `${runId}.json`), `${JSON.stringify(record, null, 2)}\n`);
+  fs.rmSync(dir, { recursive: true, force: true });
+  console.log(`${runId} ${status} ${record.totals.durationS}s nonCached=${record.totals.nonCached} agents=${invoked.join(',') || '-'} checks=${JSON.stringify(checks)}`);
+  return record;
+}
+
+function summarize(dir) {
+  const groups = {};
+  for (const f of fs.readdirSync(dir).filter((x) => x.endsWith('.json') && !x.startsWith('summary'))) {
+    const r = JSON.parse(fs.readFileSync(path.join(dir, f), 'utf8'));
+    (groups[`${r.runtime.name} | ${r.model} | ${r.scenario} (${r.profile})`] ||= []).push(r);
+  }
+  const rows = Object.entries(groups).map(([k, rs]) => {
+    const done = rs.filter((r) => r.status === 'PASS' || r.status === 'FAIL');
+    const col = (f) => done.map(f).filter((v) => v != null);
+    return { group: k, runs: rs.length, pass: rs.filter((r) => r.status === 'PASS').length, blocked: rs.filter((r) => r.status === 'BLOCKED').length, timeout: rs.filter((r) => r.status === 'TIMEOUT').length,
+      latencyS: { median: median(col((r) => r.totals.durationS)), mean: mean(col((r) => r.totals.durationS)), p95: p95(col((r) => r.totals.durationS)) },
+      nonCached: { median: median(col((r) => r.totals.nonCached)), mean: mean(col((r) => r.totals.nonCached)) }, processed: { median: median(col((r) => r.totals.processed)), mean: mean(col((r) => r.totals.processed)) },
+      cacheConditions: Object.fromEntries([...new Set(rs.map((r) => r.cacheCondition))].map((c) => [c, rs.filter((r) => r.cacheCondition === c).length])),
+      cacheRead: { median: median(col((r) => r.totals.cacheRead)) }, costUsd: { median: median(col((r) => r.totals.costUsd)) },
+      agents: { median: median(col((r) => r.totals.agentsInvoked.length)) }, tools: { median: median(col((r) => r.totals.toolInvocations)) }, retries: col((r) => r.totals.retries).reduce((a, b) => a + b, 0) };
+  });
+  fs.writeFileSync(path.join(dir, 'summary.json'), `${JSON.stringify(rows, null, 2)}\n`);
+  for (const r of rows) console.log(`${r.group}: n=${r.runs} pass=${r.pass} timeout=${r.timeout} blocked=${r.blocked} latency median=${r.latencyS.median}s mean=${r.latencyS.mean?.toFixed(1)}s processed median=${r.processed.median} nonCached median=${r.nonCached.median} cache=${JSON.stringify(r.cacheConditions)} agents median=${r.agents.median}`);
+}
+
+if (require.main === module) (async () => {
+  if (cmd === 'summarize') return summarize(argv[0]);
+  const runtime = opt('runtime'); const key = opt('scenario');
+  if (!['claude', 'agy'].includes(runtime) || !SCENARIOS[key]) { console.error('usage: run.js run --runtime claude|agy --scenario Q|C|F --model <id> [--runs N] [--out dir]'); process.exit(2); }
+  const outDir = path.resolve(opt('out', path.join(__dirname, '../results/native-e2e'))); fs.mkdirSync(outDir, { recursive: true });
+  for (let n = 1; n <= Number(opt('runs', '1')); n += 1) {
+    const rec = await runOnce(runtime, key, opt('model'), n, outDir);
+    if (rec.status === 'BLOCKED') { console.error('quota blocked: stopping'); process.exit(3); }
+  }
+})();
+
+module.exports = { probe, summarize };

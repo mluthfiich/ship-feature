@@ -3929,7 +3929,7 @@ const SENSITIVE_PATH_RE = /(?:^|[\/\s])(?:auth|session|permissions?|jwt|oauth|rb
 // implementation decisions never diverge.
 function classifyIntent(featurePrompt) {
   const text = String(featurePrompt || '').trim();
-  const splitParts = text.split(/(,(?![^()]*\))|;|\.(?=\s|$)|\b(?:and|but|then|dan|tetapi|tapi|lalu|kemudian)\b)/i);
+  const splitParts = text.split(/(,(?![^(){}]*[)}])|;|\.(?=\s|$)|\b(?:and|but|then|dan|tetapi|tapi|lalu|kemudian)\b)/i);
   const clauseEntries = [];
   let pendingConnector = null;
   for (let i = 0; i < splitParts.length; i += 1) {

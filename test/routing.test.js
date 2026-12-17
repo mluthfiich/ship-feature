@@ -703,3 +703,9 @@ test('Adversarial & bilingual risk corpus (Section 4.2): destructive, financial,
     }
   }
 });
+
+test('a brace literal in a prompt is not split at its commas into an action-less clause', () => {
+  const routed = wf.classifyAndRoute({ featurePrompt: "Fix GET /api/items/:id to return { error: { code: 'NOT_FOUND', message } } for unknown ids." });
+  assert.strictEqual(routed.intentState, 'IMPLEMENTATION');
+  assert.notStrictEqual(routed.requiresClarification, true);
+});

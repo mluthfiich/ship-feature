@@ -1,0 +1,99 @@
+{
+  "schema_version": 1,
+  "run_id": "20261217T154255Z-claude-Q-3",
+  "status": "PASS",
+  "started": "2026-12-17T15:42:55.709Z",
+  "finished": "2026-12-17T15:43:23.351Z",
+  "cacheCondition": "warm",
+  "repo": {
+    "head": "74c03820051e19190660a06cee42b4dcc52ded5c",
+    "dirty": true
+  },
+  "runtime": {
+    "name": "claude",
+    "version": "2.1.331 (Claude Code)"
+  },
+  "model": "claude-sonnet-5-5",
+  "scenario": "Q",
+  "profile": "QUICK",
+  "timeoutSecondsPerTurn": 600,
+  "totals": {
+    "durationS": 27.4,
+    "nonCached": 2726,
+    "processed": 86767,
+    "input": 4,
+    "output": 542,
+    "cacheRead": 84041,
+    "costUsd": 0.1708,
+    "agentsInvoked": [
+      "backend-engineer"
+    ],
+    "toolInvocations": 10,
+    "retries": 0
+  },
+  "verification": {
+    "baselineTests": {
+      "exit": 0,
+      "tests": 4,
+      "pass": 4,
+      "fail": 0
+    },
+    "finalTests": {
+      "exit": 0,
+      "tests": 5,
+      "pass": 5,
+      "fail": 0
+    },
+    "probes": {
+      "unknownId404": true,
+      "existingId200": true
+    },
+    "checks": {
+      "completed": true,
+      "probesAllTrue": true,
+      "testsPass": true,
+      "newTests": true,
+      "expectedAgents": true,
+      "noForbiddenAgents": true
+    },
+    "stage": {}
+  },
+  "turns": [
+    {
+      "n": 1,
+      "durationS": 27.4,
+      "timedOut": false,
+      "exitCode": 0,
+      "tokens": {
+        "input": 4,
+        "output": 542,
+        "cacheCreation": 2180,
+        "cacheRead": 84041,
+        "nonCached": 2726,
+        "processed": 86767,
+        "costUsd": 0.17075380000000004
+      },
+      "toolCounts": {
+        "Bash": 5,
+        "Agent": 1,
+        "Read": 2,
+        "Edit": 2
+      },
+      "stepCounts": {},
+      "stepSamples": {},
+      "agents": [
+        "backend-engineer"
+      ],
+      "retries": 0,
+      "errors": [],
+      "stderrTail": "",
+      "timeline": [
+        {
+          "t": 11,
+          "kind": "agent",
+          "name": "backend-engineer"
+        }
+      ]
+    }
+  ]
+}

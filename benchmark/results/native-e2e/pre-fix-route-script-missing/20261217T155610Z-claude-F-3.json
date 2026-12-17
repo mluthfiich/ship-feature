@@ -1,0 +1,133 @@
+{
+  "schema_version": 1,
+  "run_id": "20261217T155610Z-claude-F-3",
+  "status": "FAIL",
+  "started": "2026-12-17T15:56:11.203Z",
+  "finished": "2026-12-17T15:56:50.954Z",
+  "cacheCondition": "warm",
+  "repo": {
+    "head": "74c03820051e19190660a06cee42b4dcc52ded5c",
+    "dirty": true
+  },
+  "runtime": {
+    "name": "claude",
+    "version": "2.1.331 (Claude Code)"
+  },
+  "model": "claude-sonnet-5-5",
+  "scenario": "F",
+  "profile": "FULL",
+  "timeoutSecondsPerTurn": 1500,
+  "totals": {
+    "durationS": 39.4,
+    "nonCached": 4310,
+    "processed": 134819,
+    "input": 6,
+    "output": 912,
+    "cacheRead": 130509,
+    "costUsd": 0.4033,
+    "agentsInvoked": [
+      "backend-engineer"
+    ],
+    "toolInvocations": 8,
+    "retries": 0
+  },
+  "verification": {
+    "baselineTests": {
+      "exit": 0,
+      "tests": 4,
+      "pass": 4,
+      "fail": 0
+    },
+    "finalTests": {
+      "exit": 0,
+      "tests": 11,
+      "pass": 11,
+      "fail": 0
+    },
+    "probes": {
+      "expired401": true,
+      "skewAllowed": true,
+      "valid200": true,
+      "noExpRejected": true,
+      "missing401": true,
+      "garbage401": true,
+      "checkTokenRejectsExpired": true
+    },
+    "checks": {
+      "completed": true,
+      "probesAllTrue": true,
+      "testsPass": true,
+      "newTests": true,
+      "expectedAgents": false,
+      "noForbiddenAgents": true,
+      "gateBeforeEdits": false
+    },
+    "stage": {
+      "afterApproval": {
+        "contractExists": false,
+        "srcUntouched": false,
+        "workflowCheck": "file:///private/var/folders/_c/_tpqng3j6g7bw6sx8kbqn99h0000gn/T/sf-e2e-rArwYc/.claude/skills/ship-feature/scripts/workflow-check.js:6\nconst crypto = require('node:crypto');\n               ^\n\nReferenceError: require is not defined in ES module scope, you can use import instead\nThis file is being treated as an ES module because it has a '.js' file extension and '/private/var/folders/_c/_tpqng3j6g7bw6sx8kbqn99h0000gn/T/sf-e2e-rArwYc/package.json' contains \"type\": \"module\". To treat it as a CommonJS"
+      }
+    }
+  },
+  "turns": [
+    {
+      "n": 1,
+      "durationS": 35.6,
+      "timedOut": false,
+      "exitCode": 0,
+      "tokens": {
+        "input": 4,
+        "output": 774,
+        "cacheCreation": 2694,
+        "cacheRead": 85644,
+        "nonCached": 3472,
+        "processed": 89116,
+        "costUsd": 0.1973123
+      },
+      "toolCounts": {
+        "Bash": 5,
+        "Agent": 1,
+        "Read": 2
+      },
+      "stepCounts": {},
+      "stepSamples": {},
+      "agents": [
+        "backend-engineer"
+      ],
+      "retries": 0,
+      "errors": [],
+      "stderrTail": "",
+      "timeline": [
+        {
+          "t": 11.2,
+          "kind": "agent",
+          "name": "backend-engineer"
+        }
+      ]
+    },
+    {
+      "n": 2,
+      "durationS": 3.8,
+      "timedOut": false,
+      "exitCode": 0,
+      "tokens": {
+        "input": 2,
+        "output": 138,
+        "cacheCreation": 698,
+        "cacheRead": 44865,
+        "nonCached": 838,
+        "processed": 45703,
+        "costUsd": 0.20597479999999999
+      },
+      "toolCounts": {},
+      "stepCounts": {},
+      "stepSamples": {},
+      "agents": [],
+      "retries": 0,
+      "errors": [],
+      "stderrTail": "",
+      "timeline": []
+    }
+  ]
+}

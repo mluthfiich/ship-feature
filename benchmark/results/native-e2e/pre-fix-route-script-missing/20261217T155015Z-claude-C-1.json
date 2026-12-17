@@ -1,0 +1,108 @@
+{
+  "schema_version": 1,
+  "run_id": "20261217T155015Z-claude-C-1",
+  "status": "PASS",
+  "started": "2026-12-17T15:50:16.060Z",
+  "finished": "2026-12-17T15:50:59.877Z",
+  "cacheCondition": "warm",
+  "repo": {
+    "head": "74c03820051e19190660a06cee42b4dcc52ded5c",
+    "dirty": true
+  },
+  "runtime": {
+    "name": "claude",
+    "version": "2.1.331 (Claude Code)"
+  },
+  "model": "claude-sonnet-5-5",
+  "scenario": "C",
+  "profile": "COORDINATED",
+  "timeoutSecondsPerTurn": 1200,
+  "totals": {
+    "durationS": 43.5,
+    "nonCached": 4665,
+    "processed": 94948,
+    "input": 4,
+    "output": 970,
+    "cacheRead": 90283,
+    "costUsd": 0.2735,
+    "agentsInvoked": [
+      "backend-engineer",
+      "frontend-engineer"
+    ],
+    "toolInvocations": 11,
+    "retries": 0
+  },
+  "verification": {
+    "baselineTests": {
+      "exit": 0,
+      "tests": 4,
+      "pass": 4,
+      "fail": 0
+    },
+    "finalTests": {
+      "exit": 0,
+      "tests": 16,
+      "pass": 16,
+      "fail": 0
+    },
+    "probes": {
+      "page2Items": true,
+      "defaultPage10": true,
+      "invalid400": true,
+      "uiPaged": true
+    },
+    "checks": {
+      "completed": true,
+      "probesAllTrue": true,
+      "testsPass": true,
+      "newTests": true,
+      "expectedAgents": true,
+      "noForbiddenAgents": true,
+      "buildPasses": true
+    },
+    "stage": {}
+  },
+  "turns": [
+    {
+      "n": 1,
+      "durationS": 43.5,
+      "timedOut": false,
+      "exitCode": 0,
+      "tokens": {
+        "input": 4,
+        "output": 970,
+        "cacheCreation": 3691,
+        "cacheRead": 90283,
+        "nonCached": 4665,
+        "processed": 94948,
+        "costUsd": 0.27349189999999995
+      },
+      "toolCounts": {
+        "Bash": 8,
+        "Agent": 2,
+        "Read": 1
+      },
+      "stepCounts": {},
+      "stepSamples": {},
+      "agents": [
+        "backend-engineer",
+        "frontend-engineer"
+      ],
+      "retries": 0,
+      "errors": [],
+      "stderrTail": "",
+      "timeline": [
+        {
+          "t": 14.2,
+          "kind": "agent",
+          "name": "backend-engineer"
+        },
+        {
+          "t": 17.3,
+          "kind": "agent",
+          "name": "frontend-engineer"
+        }
+      ]
+    }
+  ]
+}
