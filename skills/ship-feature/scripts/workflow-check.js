@@ -3892,15 +3892,12 @@ function computeResumeAction(workspaceDir) {
 }
 
 // Extract canonical domain target and doc target from an ambiguous clause without
-// collapsing unseen domains into generic "this change" or keeping hedge/doc wrappers.
+// truncating multi-word domain names (e.g. "financial reconciliation service") or
+// collapsing unseen domains into generic "this change".
 function extractAmbiguousTargetMeta(clause, { fallback = 'this change' } = {}) {
   const raw = String(clause || '').trim().replace(/[.,;:!?]+$/, '');
   const docMatch = raw.match(/\b(README|documentation|docs|guide|changelog)\b/i);
   const docLabel = docMatch ? docMatch[1] : null;
-  const specificMatch = raw.match(/\b(oauth\s+policy(?:\s+changes?)?|(?:payment|refund|billing|auth(?:entication)?|api|backend)\s+(?:endpoint|api|middleware|integration|service|route|webhook)|(?:endpoint|api|middleware|integration|service|route|webhook))\b/i);
-  if (specificMatch) {
-    return { targetLabel: specificMatch[1].trim(), docLabel };
-  }
   const stripped = raw
     .replace(/^(?:maybe|perhaps|might|probably|mungkin|please|tolong|also|then)\s+/i, '')
     .replace(/^(?:update|add|put|document|write|include|record|append|configure|perbarui|tambahkan|masukkan|catat)\s+(?:(?:the|our|this|a|an|new|existing|current)\s+)*(?:README|documentation|docs|guide|changelog)(?:\s+(?:for|with|about|on|to|in|into|regarding|of|tentang|untuk|ke|di))?\b\s*/i, '')
@@ -3952,7 +3949,7 @@ function classifyIntent(featurePrompt) {
   const DOC_QUALIFIER_RE = /\b(?:example|examples|doc|docs|documentation|description|section|reference|note|notes|entry|existing|typo|guide|procedure|prosedur|panduan|changelog)\b/i;
   const INFINITIVE_CODE_MUTATION_RE = /\bto\s+(?:modify|alter|change|fix|implement|configure|delete|drop|remove|erase|harden|override)\b/i;
   const AMBIGUOUS_DOC_ADD_RE = /\bto\s+(?:add|create|build|integrate)\s+(?:a\s+|an\s+|the\s+|new\s+)?(?:[\w-]+\s+){0,4}(?:endpoint|api|middleware|integration|service|feature|route|webhook|migration)\b/i;
-  const AMBIGUOUS_ADD_TO_DOC_RE = /^(?:add|create|put)\s+(?:a\s+|an\s+|the\s+|new\s+)?(?:[\w-]+\s+){0,2}(?:endpoint|api|middleware|integration|service|route|webhook)\s+(?:to|in|into)\s+(?:the\s+)?(?:readme|docs?|documentation|guide|changelog)\b/i;
+  const AMBIGUOUS_ADD_TO_DOC_RE = /^(?:add|create|put)\s+(?:a\s+|an\s+|the\s+|new\s+)?(?:[\w-]+\s+){0,4}(?:endpoint|api|middleware|integration|service|route|webhook)\s+(?:to|in|into)\s+(?:the\s+)?(?:readme|docs?|documentation|guide|changelog)\b/i;
   const AMBIGUOUS_CONFIG_DOC_RE = /^(?:configure|setup|set\s+up)\s+(?:the\s+)?(?:docs?|documentation|readme)\b/i;
   const CODE_MUTATION_NOUN_RE = /\b(?:api|endpoint|sql|database|backend|frontend|css|ui|auth(?:entication|orization)?|oauth|jwt|rbac|session|login|security|permissions?|access[-\s]+(?:rules?|grant|control|policies?)|hak\s+akses|izin\s+akun|aturan\s+akses|otorisasi|pemulihan\s+akun|validasi\s+(?:sesi|token|null)|hash\s+password|null\s+check|validation|refactor|implement|build|bug|billing|payment|refund|settlement|fee|ledger|tax|subscription|reconciliation|pembayaran|penagihan|tagihan|pengembalian\s+dana|pelunasan|schema|migration|records?|data|accounts?|akun|integration|metadata|canonical|sitemap)\b/i;
 

@@ -1135,4 +1135,33 @@ test('P1 Recovery generalization: domain-context binding on unseen domains and m
   assert.strictEqual(done.intentState, 'IMPLEMENTATION');
   assert.match(done.resolvedPrompt, /telemetry-pipeline/i);
   assert.match(done.resolvedPrompt, /search-indexer/i);
+
+  // 4. Multi-word domain names ending in service/endpoint/api/etc. are NEVER truncated
+  const fullDomainCases = [
+    ['Update README to add a financial reconciliation service.', 'financial reconciliation service', 'README', 'HIGH'],
+    ['Update README to add a tax calculation endpoint.', 'tax calculation endpoint', 'README', 'HIGH'],
+    ['Add financial reconciliation service to docs.', 'financial reconciliation service', 'docs', 'HIGH'],
+    ['Add tax calculation endpoint to README.', 'tax calculation endpoint', 'README', 'HIGH'],
+  ];
+  for (const [prompt, expectedTarget, expectedDoc, expectedRisk] of fullDomainCases) {
+    const init = wf.classifyAndRoute({ featurePrompt: prompt });
+    assert.strictEqual(init.requiresClarification, true, prompt);
+    assert.strictEqual(init.risk, expectedRisk, prompt);
+    assert.strictEqual(init.recoveryState.orderedOperations[0].targetLabel, expectedTarget, prompt);
+    assert.strictEqual(init.recoveryState.orderedOperations[0].docLabel, expectedDoc, prompt);
+    assert.ok(init.clarificationQuestion.includes(expectedTarget), `question preserves "${expectedTarget}"`);
+
+    const docOnly = wf.resumeAfterClarification(init.recoveryState, 'document only');
+    assert.strictEqual(docOnly.requiresClarification, false, `${prompt} -> document only`);
+    assert.strictEqual(docOnly.intentState, 'DOCUMENTATION');
+    assert.strictEqual(docOnly.risk, 'LOW');
+    assert.strictEqual(docOnly.resolvedPrompt, `Document existing ${expectedTarget} in ${expectedDoc}`);
+
+    const both = wf.resumeAfterClarification(init.recoveryState, 'both');
+    assert.strictEqual(both.requiresClarification, false, `${prompt} -> both`);
+    assert.strictEqual(both.intentState, 'IMPLEMENTATION');
+    assert.strictEqual(both.risk, expectedRisk);
+    assert.strictEqual(both.profile, 'FULL');
+    assert.strictEqual(both.resolvedPrompt, `Implement ${expectedTarget} and document it in ${expectedDoc}`);
+  }
 });
