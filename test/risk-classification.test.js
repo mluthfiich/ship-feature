@@ -1165,3 +1165,82 @@ test('P1 Recovery generalization: domain-context binding on unseen domains and m
     assert.strictEqual(both.resolvedPrompt, `Implement ${expectedTarget} and document it in ${expectedDoc}`);
   }
 });
+
+test('Indonesian ambiguity classification, broader domain coverage, and --state-file special-character recovery', () => {
+  const { spawnSync } = require('node:child_process');
+  const fs = require('node:fs');
+  const os = require('node:os');
+  const path = require('node:path');
+  const wfCli = path.join(__dirname, '..', 'skills', 'ship-feature', 'scripts', 'workflow-check.js');
+
+  // 1. Indonesian ambiguous doc/impl prompts trigger AMBIGUOUS and preserve full domain targets
+  const idAmbigCases = [
+    ['Perbarui README untuk menambahkan layanan rekonsiliasi keuangan.', 'layanan rekonsiliasi keuangan', 'README'],
+    ['Tambahkan endpoint pajak ke dokumentasi.', 'endpoint pajak', 'dokumentasi'],
+    ['Konfigurasi dokumentasi untuk layanan audit kepatuhan.', 'layanan audit kepatuhan', 'dokumentasi'],
+  ];
+  for (const [prompt, expTarget, expDoc] of idAmbigCases) {
+    const init = wf.classifyAndRoute({ featurePrompt: prompt });
+    assert.strictEqual(init.requiresClarification, true, prompt);
+    assert.strictEqual(init.intentState, 'AMBIGUOUS', prompt);
+    assert.strictEqual(init.recoveryState.orderedOperations[0].targetLabel, expTarget, prompt);
+    assert.strictEqual(init.recoveryState.orderedOperations[0].docLabel, expDoc, prompt);
+
+    const docRes = wf.resumeAfterClarification(init.recoveryState, 'cukup dokumentasi');
+    assert.strictEqual(docRes.requiresClarification, false, prompt);
+    assert.strictEqual(docRes.intentState, 'DOCUMENTATION', prompt);
+    assert.strictEqual(docRes.risk, 'LOW', prompt);
+    assert.strictEqual(docRes.resolvedPrompt, `Document existing ${expTarget} in ${expDoc}`);
+
+    const bothRes = wf.resumeAfterClarification(init.recoveryState, 'kode dan dokumentasi');
+    assert.strictEqual(bothRes.requiresClarification, false, prompt);
+    assert.strictEqual(bothRes.intentState, 'IMPLEMENTATION', prompt);
+    assert.strictEqual(bothRes.resolvedPrompt, `Implement ${expTarget} and document it in ${expDoc}`);
+  }
+
+  // 2. Pure Indonesian documentation request is NOT misclassified as AMBIGUOUS
+  const pureIdDoc = wf.classifyAndRoute({
+    featurePrompt: 'Perbarui dokumentasi untuk menjelaskan endpoint pembayaran yang ada.',
+  });
+  assert.strictEqual(pureIdDoc.requiresClarification, false);
+  assert.strictEqual(pureIdDoc.intentState, 'DOCUMENTATION');
+  assert.strictEqual(pureIdDoc.risk, 'LOW');
+
+  // 3. Broader domain targets (settlement gateway, multi-tenant rate limiter, webhook-retry-worker)
+  const broaderDomains = [
+    ['Update README to add a cross-border settlement gateway.', 'cross-border settlement gateway', 'README', 'HIGH'],
+    ['Configure docs for multi-tenant rate limiter.', 'multi-tenant rate limiter', 'docs', 'LOW'],
+    ['Add webhook-retry-worker to changelog.', 'webhook-retry-worker', 'changelog', 'MEDIUM'],
+  ];
+  for (const [prompt, expTarget, expDoc, expRisk] of broaderDomains) {
+    const init = wf.classifyAndRoute({ featurePrompt: prompt });
+    assert.strictEqual(init.requiresClarification, true, prompt);
+    assert.strictEqual(init.recoveryState.orderedOperations[0].targetLabel, expTarget, prompt);
+    const both = wf.resumeAfterClarification(init.recoveryState, 'both');
+    assert.strictEqual(both.requiresClarification, false, prompt);
+    assert.strictEqual(both.risk, expRisk, prompt);
+    assert.strictEqual(both.resolvedPrompt, `Implement ${expTarget} and document it in ${expDoc}`);
+  }
+
+  // 4. --state-file primary path safely handles quotes, $vars, and special characters
+  const specialPrompt = 'Update README to add "OAuth $policy" & \'rate-limit\' service.';
+  const routed = wf.classifyAndRoute({ featurePrompt: specialPrompt });
+  assert.strictEqual(routed.requiresClarification, true);
+  const stateFile = path.join(os.tmpdir(), `sf-special-state-${process.pid}.json`);
+  fs.writeFileSync(stateFile, JSON.stringify(routed), 'utf8');
+  try {
+    const cli = spawnSync(
+      process.execPath,
+      [wfCli, 'clarify', '--state-file', stateFile, '--brief', '--compact', '--', 'both'],
+      { encoding: 'utf8' },
+    );
+    assert.strictEqual(cli.status, 0, cli.stderr);
+    const out = JSON.parse(cli.stdout);
+    assert.strictEqual(out.ok, true);
+    assert.strictEqual(out.intentState, 'IMPLEMENTATION');
+    assert.strictEqual(out.risk, 'HIGH');
+    assert.match(out.resolvedPrompt, /OAuth \$policy.*rate-limit.*service/i);
+  } finally {
+    fs.rmSync(stateFile, { force: true });
+  }
+});

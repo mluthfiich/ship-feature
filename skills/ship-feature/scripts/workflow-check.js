@@ -3896,18 +3896,19 @@ function computeResumeAction(workspaceDir) {
 // collapsing unseen domains into generic "this change".
 function extractAmbiguousTargetMeta(clause, { fallback = 'this change' } = {}) {
   const raw = String(clause || '').trim().replace(/[.,;:!?]+$/, '');
-  const docMatch = raw.match(/\b(README|documentation|docs|guide|changelog)\b/i);
+  const docMatch = raw.match(/\b(README|documentation|dokumentasi|docs|guide|panduan|changelog)\b/i);
   const docLabel = docMatch ? docMatch[1] : null;
   const stripped = raw
     .replace(/^(?:maybe|perhaps|might|probably|mungkin|please|tolong|also|then)\s+/i, '')
-    .replace(/^(?:update|add|put|document|write|include|record|append|configure|perbarui|tambahkan|masukkan|catat)\s+(?:(?:the|our|this|a|an|new|existing|current)\s+)*(?:README|documentation|docs|guide|changelog)(?:\s+(?:for|with|about|on|to|in|into|regarding|of|tentang|untuk|ke|di))?\b\s*/i, '')
-    .replace(/^(?:to\s+)?(?:add|create|build|integrate|implement|document|explain|describe)\s+/i, '')
-    .replace(/\s+(?:to|in|into|on|for|di|ke)\s+(?:(?:the|our|this)\s+)?(?:README|documentation|docs|guide|changelog)\s*$/i, '')
+    .replace(/^(?:update|add|put|document|write|include|record|append|configure|perbarui|tambahkan|masukkan|catat|konfigurasi|atur)\s+(?:(?:the|our|this|a|an|new|existing|current|sebuah|suatu|baru)\s+)*(?:README|documentation|dokumentasi|docs|guide|panduan|changelog)(?:\s+(?:for|with|about|on|to|in|into|regarding|of|tentang|untuk|ke|di|pada))?\b\s*/i, '')
+    .replace(/^(?:(?:to|untuk)\s+)?(?:add|create|build|integrate|implement|document|explain|describe|menambahkan|membuat|membangun|mengintegrasikan|mengimplementasikan|mendokumentasikan|menjelaskan)\s+/i, '')
+    .replace(/\s+(?:to|in|into|on|for|di|ke|pada)\s+(?:(?:the|our|this)\s+)?(?:README|documentation|dokumentasi|docs|guide|panduan|changelog)\s*$/i, '')
     .replace(/^(?:add|include|put|record|append|tambahkan|masukkan|catat)\s+/i, '')
-    .replace(/^(?:(?:the|our|this|a|an|new|existing|current)\s+)+/i, '')
+    .replace(/^(?:(?:the|our|this|a|an|new|existing|current|sebuah|suatu|baru)\s+)+/i, '')
+    .replace(/\s+yang\s+ada$/i, '')
     .replace(/[.,;:!?]+$/, '')
     .trim();
-  if (!stripped || /^(?:README|documentation|docs|guide|changelog|it|this|that|them|itu|tersebut)$/i.test(stripped)) {
+  if (!stripped || /^(?:README|documentation|dokumentasi|docs|guide|panduan|changelog|it|this|that|them|itu|tersebut)$/i.test(stripped)) {
     return { targetLabel: fallback, docLabel };
   }
   return { targetLabel: stripped, docLabel };
@@ -3945,12 +3946,12 @@ function classifyIntent(featurePrompt) {
 
   const CLAUSE_NEGATION_RE = /^(?:do\s+not|don't|never|avoid|jangan|tidak\s+boleh|dilarang|hindari)\b|\b(?:must\s+not|should\s+not|must\s+be\s+avoided|must\s+remain\s+intact|tidak\s+terhapus|never|jangan|tidak\s+boleh)\b/i;
   const IMPERATIVE_NEGATION_PREFIX_RE = /^(?:do\s+not|don't|never|jangan|tidak\s+boleh|dilarang)\b/i;
-  const DOC_TARGET_RE = /\b(?:docs?|documentation|readme|changelog|guide|procedure|prosedur|panduan|policy\s+doc)\b/i;
-  const DOC_QUALIFIER_RE = /\b(?:example|examples|doc|docs|documentation|description|section|reference|note|notes|entry|existing|typo|guide|procedure|prosedur|panduan|changelog)\b/i;
-  const INFINITIVE_CODE_MUTATION_RE = /\bto\s+(?:modify|alter|change|fix|implement|configure|delete|drop|remove|erase|harden|override)\b/i;
-  const AMBIGUOUS_DOC_ADD_RE = /\bto\s+(?:add|create|build|integrate)\s+(?:a\s+|an\s+|the\s+|new\s+)?(?:[\w-]+\s+){0,4}(?:endpoint|api|middleware|integration|service|feature|route|webhook|migration)\b/i;
-  const AMBIGUOUS_ADD_TO_DOC_RE = /^(?:add|create|put)\s+(?:a\s+|an\s+|the\s+|new\s+)?(?:[\w-]+\s+){0,4}(?:endpoint|api|middleware|integration|service|route|webhook)\s+(?:to|in|into)\s+(?:the\s+)?(?:readme|docs?|documentation|guide|changelog)\b/i;
-  const AMBIGUOUS_CONFIG_DOC_RE = /^(?:configure|setup|set\s+up)\s+(?:the\s+)?(?:docs?|documentation|readme)\b/i;
+  const DOC_TARGET_RE = /\b(?:docs?|documentation|dokumentasi|readme|changelog|guide|procedure|prosedur|panduan|policy\s+doc)\b/i;
+  const DOC_QUALIFIER_RE = /\b(?:example|examples|contoh|doc|docs|documentation|dokumentasi|description|penjelasan|section|bagian|reference|referensi|note|notes|catatan|entry|existing|yang\s+ada|typo|guide|procedure|prosedur|panduan|changelog)\b/i;
+  const INFINITIVE_CODE_MUTATION_RE = /\b(?:to|untuk)\s+(?:modify|alter|change|fix|implement|configure|delete|drop|remove|erase|harden|override|mengubah|ubah|memperbaiki|perbaiki|mengimplementasikan|implementasikan|mengonfigurasi|konfigurasi|menghapus|hapus)\b/i;
+  const AMBIGUOUS_DOC_ADD_RE = /\b(?:to\s+(?:add|create|build|integrate)|untuk\s+(?:menambahkan|tambah|membuat|buat|membangun|bangun|mengintegrasikan|integrasikan))\s+(?:(?:a|an|the|new|sebuah|suatu)\s+)?(?:[\w"'$&-]+\s+){0,4}(?:[\w-]+-)?(?:endpoint|api|middleware|integration|integrasi|service|layanan|feature|fitur|route|rute|webhook|gateway|worker|handler|pipeline|job|module|modul|migration|migrasi)\b/i;
+  const AMBIGUOUS_ADD_TO_DOC_RE = /^(?:add|create|put|tambahkan|buat|masukkan)\s+(?:(?:a|an|the|new|sebuah|suatu)\s+)?(?:[\w-]+\s+){0,4}(?:[\w-]+-)?(?:endpoint|api|middleware|integration|integrasi|service|layanan|route|rute|webhook|gateway|worker|handler|pipeline|job|module|modul)(?:\s+[\w-]+){0,4}\s+(?:to|in|into|ke|di|pada)\s+(?:the\s+)?(?:readme|docs?|documentation|dokumentasi|guide|panduan|changelog)\b/i;
+  const AMBIGUOUS_CONFIG_DOC_RE = /^(?:configure|setup|set\s+up|konfigurasi|atur(?:\s+ulang)?)\s+(?:the\s+)?(?:docs?|documentation|dokumentasi|readme|panduan)\b/i;
   const CODE_MUTATION_NOUN_RE = /\b(?:api|endpoint|sql|database|backend|frontend|css|ui|auth(?:entication|orization)?|oauth|jwt|rbac|session|login|security|permissions?|access[-\s]+(?:rules?|grant|control|policies?)|hak\s+akses|izin\s+akun|aturan\s+akses|otorisasi|pemulihan\s+akun|validasi\s+(?:sesi|token|null)|hash\s+password|null\s+check|validation|refactor|implement|build|bug|billing|payment|refund|settlement|fee|ledger|tax|subscription|reconciliation|pembayaran|penagihan|tagihan|pengembalian\s+dana|pelunasan|schema|migration|records?|data|accounts?|akun|integration|metadata|canonical|sitemap)\b/i;
 
   const SEO_SPECIALIST_RE = /\b(?:seo\s+audit|audit\s+(?:the\s+)?(?:seo|canonical|sitemap|structured\s+data)|review\s+(?:the\s+)?sitemap|improve\s+seo\s+metadata|sitemap|robots\.txt|json-ld|meta\s+tags)\b/i;
@@ -4011,7 +4012,7 @@ function classifyIntent(featurePrompt) {
       && CODE_MUTATION_NOUN_RE.test(cleaned.slice(cleaned.search(INFINITIVE_CODE_MUTATION_RE)));
     const isAmbiguousDocClause = !hasInfinitiveCodeMutation && (
       (DOC_TARGET_RE.test(cleaned) && AMBIGUOUS_DOC_ADD_RE.test(cleaned) && !DOC_QUALIFIER_RE.test(cleaned.slice(cleaned.search(AMBIGUOUS_DOC_ADD_RE))))
-      || (AMBIGUOUS_ADD_TO_DOC_RE.test(cleaned) && !/\b(?:example|examples|documentation|docs|description|section|reference|note|entry|existing)\b/i.test(cleaned.split(/\b(?:to|in|into)\b/i)[0]))
+      || (AMBIGUOUS_ADD_TO_DOC_RE.test(cleaned) && !/\b(?:example|examples|contoh|documentation|dokumentasi|docs|description|section|bagian|reference|referensi|note|catatan|entry|existing|yang\s+ada)\b/i.test(cleaned.split(/\b(?:to|in|into|ke|di|pada)\b/i)[0]))
       || AMBIGUOUS_CONFIG_DOC_RE.test(cleaned)
     );
     if (isAmbiguousDocClause) {
@@ -4037,7 +4038,7 @@ function classifyIntent(featurePrompt) {
       || (
         (DOC_TARGET_RE.test(cleaned) || /\btypo\b/i.test(cleaned))
         && !/\b(?:implement|build|refactor|delete|drop|erase|remove|wipe|kosongkan|hilangkan|ubah|hapus|alter|modify|configure)\b/i.test(cleaned)
-        && (!CODE_MUTATION_NOUN_RE.test(cleaned) || DOC_QUALIFIER_RE.test(cleaned) || /\bto\s+(?:document|explain|describe)\b/i.test(cleaned))
+        && (!CODE_MUTATION_NOUN_RE.test(cleaned) || DOC_QUALIFIER_RE.test(cleaned) || /\b(?:to|untuk)\s+(?:document|explain|describe|mendokumentasikan|menjelaskan)\b/i.test(cleaned))
       )
     );
     if (isPureDocClause) {
@@ -4622,14 +4623,17 @@ function resumeAfterClarification(recoveryState, clarificationText) {
   };
 
   const STILL_AMBIGUOUS_REPLY_RE = /^(?:yes|yeah|yep|ok|okay|sure|ya|iya|oke|lanjut|continue|proceed|either|maybe|terserah|bebas|not\s+sure|belum\s+yakin|both\?)[!.?]*$/i;
-  const DOC_ONLY_REPLY_RE = /^(?:(?:only\s+|just\s+|hanya\s+)?(?:doc|docs|documentation|readme|dokumentasi)(?:\s+only|\s+saja)?|(?:just\s+|only\s+|hanya\s+)?(?:document|dokumentasikan)(?:\s+(?:it|only|saja|existing|the\s+existing(?:\s+one)?))?)[!.?]*$/i;
-  const BOTH_OR_IMPL_REPLY_RE = /^(?:both|keduanya|dua-duanya|doc(?:s)?\s*(?:\+|and|&)\s*(?:code|impl(?:ement(?:ation)?)?)|(?:code|impl(?:ement(?:ation)?))\s*(?:\+|and|&)\s*doc(?:s)?|(?:implement(?:asikan)?|code)\s+(?:and\s+document|dan\s+dokumentasikan|as\s+well|juga|too)|(?:also\s+)?implement(?:asikan)?(?:\s+(?:it|them|as\s+well|juga|too))?)[!.?]*$/i;
+  const DOC_ONLY_REPLY_RE = /^(?:(?:only\s+|just\s+|hanya\s+|cukup\s+)?(?:doc|docs|documentation|readme|dokumentasi)(?:\s+only|\s+saja)?|(?:just\s+|only\s+|hanya\s+|cukup\s+)?(?:document|dokumentasikan)(?:\s+(?:it|only|saja|existing|the\s+existing(?:\s+one)?))?)[!.?]*$/i;
+  const BOTH_OR_IMPL_REPLY_RE = /^(?:both|keduanya|dua-duanya|(?:doc(?:s)?|dokumentasi)\s*(?:\+|and|dan|&)\s*(?:code|kode|impl(?:ement(?:ation|asi)?)?)|(?:code|kode|impl(?:ement(?:ation|asi)?))\s*(?:\+|and|dan|&)\s*(?:doc(?:s)?|dokumentasi)|(?:implement(?:asikan)?|code)\s+(?:and\s+document|dan\s+dokumentasikan|as\s+well|juga|too)|(?:also\s+)?implement(?:asikan)?(?:\s+(?:it|them|as\s+well|juga|too))?)[!.?]*$/i;
   const READ_ONLY_REPLY_RE = /^(?:(?:only\s+|just\s+|cukup\s+|hanya\s+)?(?:read[- ]?only|inspect|explain|analyze|analysis|check|analisis|jelaskan|periksa)(?:\s+(?:it|only|saja))?)[!.?]*$/i;
   const SKIP_REPLY_RE = /^(?:skip(?:\s+it)?|ignore(?:\s+it)?|drop(?:\s+it)?|omit(?:\s+it)?|cancel(?:\s+that)?|tidak\s+perlu|abaikan(?:\s+saja)?|lewati(?:\s+saja)?)[!.?]*$/i;
   const PRONOUN_RE = /\b(?:it|them|this|that|itu|tersebut)\b/i;
 
   const hasPreservedNonAmbiguous = ordered.some((o) => o.kind !== 'ambiguous');
   const unresolvedIndices = ordered.map((o, idx) => (o.kind === 'ambiguous' ? idx : -1)).filter((i) => i >= 0);
+  const rewriteAmbiguous = (buildFn) => ordered.flatMap((entry) => (
+    entry.kind === 'ambiguous' ? buildFn(entry, extractMeta(entry)) : [entry.clause]
+  ));
 
   let finalClauses = [];
   if (STILL_AMBIGUOUS_REPLY_RE.test(clarified)) {
@@ -4637,45 +4641,19 @@ function resumeAfterClarification(recoveryState, clarificationText) {
     // so the ambiguity gate remains active with original unresolvedOperations + riskFloor.
     finalClauses = ordered.map((o) => o.clause);
   } else if (DOC_ONLY_REPLY_RE.test(clarified)) {
-    for (const entry of ordered) {
-      if (entry.kind === 'ambiguous') {
-        const { targetLabel, docLabel } = extractMeta(entry);
-        finalClauses.push(`Document existing ${targetLabel} in ${docLabel || 'documentation'}`);
-      } else {
-        finalClauses.push(entry.clause);
-      }
-    }
+    finalClauses = rewriteAmbiguous((_e, { targetLabel, docLabel }) => [
+      `Document existing ${targetLabel} in ${docLabel || 'documentation'}`,
+    ]);
   } else if (BOTH_OR_IMPL_REPLY_RE.test(clarified)) {
-    for (const entry of ordered) {
-      if (entry.kind === 'ambiguous') {
-        const { targetLabel, docLabel } = extractMeta(entry);
-        finalClauses.push(docLabel
-          ? `Implement ${targetLabel} and document it in ${docLabel}`
-          : `Implement ${targetLabel}`);
-      } else {
-        finalClauses.push(entry.clause);
-      }
-    }
+    finalClauses = rewriteAmbiguous((_e, { targetLabel, docLabel }) => [
+      docLabel ? `Implement ${targetLabel} and document it in ${docLabel}` : `Implement ${targetLabel}`,
+    ]);
   } else if (READ_ONLY_REPLY_RE.test(clarified)) {
-    for (const entry of ordered) {
-      if (entry.kind === 'ambiguous') {
-        const { targetLabel } = extractMeta(entry);
-        finalClauses.push(`Explain ${targetLabel}`);
-      } else {
-        finalClauses.push(entry.clause);
-      }
-    }
+    finalClauses = rewriteAmbiguous((_e, { targetLabel }) => [`Explain ${targetLabel}`]);
   } else if (SKIP_REPLY_RE.test(clarified)) {
-    for (const entry of ordered) {
-      if (entry.kind === 'ambiguous') {
-        if (!hasPreservedNonAmbiguous) {
-          const { targetLabel } = extractMeta(entry);
-          finalClauses.push(`Do not modify ${targetLabel}`);
-        }
-      } else {
-        finalClauses.push(entry.clause);
-      }
-    }
+    finalClauses = rewriteAmbiguous((_e, { targetLabel }) => (
+      hasPreservedNonAmbiguous ? [] : [`Do not modify ${targetLabel}`]
+    ));
   } else {
     // Explicit or pronoun-bound clarification text: substitute pronouns with targetLabel
     // when no concrete domain noun is named, replace addressed ambiguous slot(s) in-place,
@@ -4938,7 +4916,7 @@ function main(argv) {
       'Usage: node workflow-check.js <command> <path>',
       '  mode [--] <raw arguments>        Parse /ship-feature arguments into mode, selection, prompt, and PRD JSON',
       '  route [--] <raw arguments>       Parse arguments and compute AUTO/MANUAL profile, risk, and selected agents',
-      '  clarify --state <json>|--state-file <path> [--brief] [--compact] [--] <clarification> Resume routing after clarification',
+      '  clarify --state-file <path>|--state <json> [--brief] [--compact] [--] <clarification> Resume routing after clarification (--state-file preferred)',
       '  escalate --agent <id> --reason <text> [options] Compute incremental dynamic escalation plan',
       '  hash <file>                      Print sha256:<short> for artifact staleness tracking',
       '  revision <task-contract.md>      Print deterministic revision id of sections 1-14',
