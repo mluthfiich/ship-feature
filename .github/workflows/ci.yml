@@ -8,15 +8,26 @@ on:
 permissions:
   contents: read
 
+# A newer push supersedes an older run on the same ref.
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
 jobs:
   test:
     name: Node ${{ matrix.node }} on ${{ matrix.os }}
     runs-on: ${{ matrix.os }}
+    timeout-minutes: 10
     strategy:
       fail-fast: false
       matrix:
-        os: [ubuntu-latest, windows-latest, macos-latest]
+        os: [ubuntu-latest, windows-latest]
         node: [18, 22, 24]
+        include:
+          # macOS arm64 runners are capacity-limited and queue for up to 15 min,
+          # so one Node version covers the macOS-specific (POSIX rename/symlink) paths.
+          - os: macos-latest
+            node: 22
     steps:
       - uses: actions/checkout@v7
       - uses: actions/setup-node@v7
