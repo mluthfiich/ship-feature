@@ -46,7 +46,7 @@ Notes:
 - The macOS job waited about 10 minutes for a runner (GitHub macOS arm64 capacity) and then ran in 19 s. `timeout-minutes: 10` covers job execution only (slowest job: 30 s of tests); queue time is GitHub's own limit.
 - `cancel-in-progress` applies to pull requests only, so every `main` SHA keeps a complete result.
 - Each job logs `sha=… os=… node=…` so a log line ties the result to the tested commit.
-- **Not in CI:** macOS with Node 18 and Node 24. macOS Node 24 passes locally (§3). macOS Node 18 is `NOT RUN`. To check manually: switch Node with your version manager (e.g. `nvm use 18`) and run `npm test && node scripts/build-agents.js --check`. Do not claim macOS Node 18 support without that run.
+- **Not in CI:** macOS with Node 18 and Node 24. macOS Node 24 passes locally (§3). macOS Node 18 is `PASS` locally, not in CI: on macOS arm64 (Darwin) with Node v18.20.8 (the `node@18` npm binary in a scratch directory) at `f07dd57`, `node --test` gave 203 tests, 196 pass, 0 fail, 7 Windows-only skipped, and `node scripts/build-agents.js --check` exited 0 (`agent files are up to date`).
 
 ## 3. Local verification at `740ad53` + §6 changes — `PASS`
 
@@ -167,6 +167,6 @@ Details live in `docs/operations-guide.md` §8 and `benchmark/results/benchmark-
 | Human approval and recovery tested natively | `PASS` on Claude Code FULL (turn 2 "approved", 5/6; the failure is a gate-order finding, §5); `HISTORICAL PASS` on Antigravity (`d517fdf`) |
 | Documentation matches HEAD | `PASS` |
 | Benchmark reproducible with enough samples | `PASS` on Claude Code (N≥5 each profile, scripted, independent probes); `PARTIALLY VERIFIED` overall: Antigravity N=1, reviewer benchmark not re-run, no no-skill baseline |
-| macOS Node 18 tested | `NOT RUN` |
+| macOS Node 18 tested | `PASS` locally (macOS arm64, Node v18.20.8, 203/196/0/7); not part of CI |
 
-**Verdict: `RELEASE CANDIDATE`, not `PRODUCTION READY`.** CI (7/7), security regression and Claude Code native E2E at N≥5 are `PASS`. Still open: Antigravity at N≥5 (blocked by quota until 2026-12-23), macOS Node 18, the reviewer benchmark re-run, and the FULL-profile gate-order defect (1 of 6).
+**Verdict: `RELEASE CANDIDATE`, not `PRODUCTION READY`.** CI (7/7), security regression and Claude Code native E2E at N≥5 are `PASS`. Still open: Antigravity at N≥5 (blocked by quota until 2026-12-23), the reviewer benchmark re-run, and the FULL-profile gate-order defect (1 of 6).
