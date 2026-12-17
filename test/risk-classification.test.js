@@ -351,8 +351,8 @@ test('Section 9.1: Semantic documentation vs implementation vs ambiguous intent'
     assert.strictEqual(res.risk, expRisk, `conservative risk for "${prompt}"`);
     assert.strictEqual(res.profile, expProfile, prompt);
     assert.deepStrictEqual(res.selectedAgents, [], `0 agents while ambiguous for "${prompt}"`);
-    assert.strictEqual(res.needsDiscovery, true, prompt);
-    assert.strictEqual(res.directOrchestrator, 'targeted-discovery-or-clarify', prompt);
+    assert.strictEqual(res.needsDiscovery, false, prompt);
+    assert.strictEqual(res.directOrchestrator, 'clarification-required', prompt);
     assert.ok(typeof res.clarificationQuestion === 'string' && res.clarificationQuestion.length > 10, `clarification question for "${prompt}"`);
     assert.strictEqual(res.verification.approvalRequired, expApproval, prompt);
     assert.strictEqual(res.verification.formalContractRequired, false, prompt);
@@ -774,6 +774,91 @@ test('Section 3D & Section 4: Negation semantics and clause continuation audit (
     assert.strictEqual(res.requiresClarification, true, `must not silently drop clause in "${prompt}"`);
     assert.strictEqual(res.intentState, 'AMBIGUOUS', prompt);
     assert.strictEqual(res.risk, 'HIGH', prompt);
+    assert.strictEqual(res.needsDiscovery, false, prompt);
+    assert.strictEqual(res.directOrchestrator, 'clarification-required', prompt);
     assert.deepStrictEqual(res.selectedAgents, [], prompt);
   }
+});
+
+test('P1 Governance contract: ambiguity vs discovery separation, full operation preservation, and resumeAfterClarification', () => {
+  // 1. Ambiguity uses directOrchestrator="clarification-required" & needsDiscovery=false,
+  //    distinct from clear implementation with unknown module ("Fix the customer issue.")
+  const clearUnknownModule = wf.classifyAndRoute({ featurePrompt: 'Fix the customer issue.' });
+  assert.strictEqual(clearUnknownModule.requiresClarification, false);
+  assert.strictEqual(clearUnknownModule.needsDiscovery, true);
+  assert.strictEqual(clearUnknownModule.directOrchestrator, 'targeted-discovery-or-clarify');
+
+  const manualUnknownModule = wf.classifyAndRoute(wf.parseInvocation('--agent backend-engineer Fix the customer issue.'));
+  assert.strictEqual(manualUnknownModule.requiresClarification, false);
+  assert.strictEqual(manualUnknownModule.needsDiscovery, false);
+  assert.strictEqual(manualUnknownModule.directOrchestrator, null);
+  assert.deepStrictEqual(manualUnknownModule.selectedAgents, ['backend-engineer']);
+
+  // 2. Complete recoveryState preserves ALL non-ambiguous buckets + manual agents + mode + paths
+  const complexMixed = wf.classifyAndRoute({
+    featurePrompt: 'Inspect auth logs, do not delete production records, audit SEO canonical tags, update README to add a payment endpoint, and fix null check in API handler.',
+    mode: 'lean',
+    selectionMode: 'manual',
+    selectedAgents: ['backend-engineer'],
+    affectedPaths: ['src/api/orders.js'],
+  });
+  assert.strictEqual(complexMixed.requiresClarification, true);
+  assert.strictEqual(complexMixed.needsDiscovery, false);
+  assert.strictEqual(complexMixed.directOrchestrator, 'clarification-required');
+  assert.deepStrictEqual(complexMixed.selectedAgents, []);
+  assert.ok(complexMixed.recoveryState, 'recoveryState present');
+  assert.strictEqual(complexMixed.recoveryState.mode, 'lean');
+  assert.strictEqual(complexMixed.recoveryState.selectionMode, 'manual');
+  assert.strictEqual(complexMixed.recoveryState.riskFloor, 'HIGH');
+  assert.deepStrictEqual(complexMixed.recoveryState.pendingAgents, ['backend-engineer']);
+  assert.deepStrictEqual(complexMixed.recoveryState.affectedPaths, ['src/api/orders.js']);
+  assert.strictEqual(complexMixed.recoveryState.preservedIntent.readOnly.length, 1);
+  assert.strictEqual(complexMixed.recoveryState.preservedIntent.negated.length, 1);
+  assert.strictEqual(complexMixed.recoveryState.preservedIntent.specialist.length, 1);
+  assert.strictEqual(complexMixed.recoveryState.preservedIntent.affirmative.length, 1);
+  assert.strictEqual(complexMixed.recoveryState.unresolvedOperations.length, 1);
+
+  // 3. Recovery as implementation restores manual agent + preserves all operations + enforces HIGH/FULL
+  const resumedImpl = wf.resumeAfterClarification(
+    complexMixed.recoveryState,
+    'Implement the new payment endpoint and document it in README.',
+  );
+  assert.strictEqual(resumedImpl.ok, true, resumedImpl.error);
+  assert.strictEqual(resumedImpl.requiresClarification, false);
+  assert.strictEqual(resumedImpl.intentState, 'IMPLEMENTATION');
+  assert.strictEqual(resumedImpl.mode, 'lean');
+  assert.strictEqual(resumedImpl.risk, 'HIGH');
+  assert.strictEqual(resumedImpl.profile, 'FULL');
+  assert.ok(resumedImpl.selectedAgents.includes('backend-engineer'));
+  for (const m of MANDATORY) assert.ok(resumedImpl.selectedAgents.includes(m));
+  assert.strictEqual(resumedImpl.verification.approvalRequired, true);
+  assert.deepStrictEqual(resumedImpl.affectedPaths, ['src/api/orders.js']);
+
+  // 4. Recovery as pure documentation cleanly clears ambiguity without spawning coding agents
+  const pureAmbig = wf.classifyAndRoute(wf.parseInvocation('--agent backend-engineer Update README to add a payment endpoint.'));
+  assert.strictEqual(pureAmbig.requiresClarification, true);
+  assert.strictEqual(pureAmbig.directOrchestrator, 'clarification-required');
+  const resumedDoc = wf.resumeAfterClarification(
+    pureAmbig.recoveryState,
+    'Document the existing payment endpoint in README only.',
+  );
+  assert.strictEqual(resumedDoc.ok, true, resumedDoc.error);
+  assert.strictEqual(resumedDoc.requiresClarification, false);
+  assert.strictEqual(resumedDoc.intentState, 'DOCUMENTATION');
+  assert.strictEqual(resumedDoc.risk, 'LOW');
+  assert.strictEqual(resumedDoc.profile, 'QUICK');
+  assert.deepStrictEqual(resumedDoc.selectedAgents, []);
+  assert.strictEqual(resumedDoc.directOrchestrator, 'safe-doc-edit');
+
+  // 5. Still-ambiguous clarification stays blocked and preserves monotonic riskFloor
+  const stillAmbig = wf.resumeAfterClarification(pureAmbig.recoveryState, 'Something about the invoice module.');
+  assert.strictEqual(stillAmbig.ok, true);
+  assert.strictEqual(stillAmbig.requiresClarification, true);
+  assert.strictEqual(stillAmbig.directOrchestrator, 'clarification-required');
+  assert.strictEqual(stillAmbig.risk, 'HIGH', 'monotonic riskFloor preserved when still ambiguous');
+  assert.deepStrictEqual(stillAmbig.selectedAgents, []);
+
+  // 6. Fail-closed on empty/missing inputs
+  assert.strictEqual(wf.resumeAfterClarification(null, 'clarify').ok, false);
+  assert.strictEqual(wf.resumeAfterClarification(pureAmbig.recoveryState, '   ').ok, false);
 });

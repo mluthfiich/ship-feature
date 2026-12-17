@@ -4336,8 +4336,8 @@ function classifyAndRoute({
 
   if (isAmbiguous) {
     category = 'AMBIGUOUS';
-    needsDiscovery = true;
-    directOrchestrator = 'targeted-discovery-or-clarify';
+    needsDiscovery = false;
+    directOrchestrator = 'clarification-required';
     nonImplementationFullExempt = true;
   } else if (isExplain) {
     category = 'ANALYSIS';
@@ -4407,7 +4407,10 @@ function classifyAndRoute({
       requestedManualAgents.push(id);
       if (!intent.requiresClarification) selectedSet.add(id);
     }
-    if (!intent.requiresClarification) nonImplementationFullExempt = false;
+    if (!intent.requiresClarification) {
+      nonImplementationFullExempt = false;
+      needsDiscovery = false;
+    }
   } else {
     for (const id of baseAgents) selectedSet.add(id);
   }
@@ -4502,13 +4505,82 @@ function classifyAndRoute({
     escalatedSafeguards,
     verification,
   };
-  if (holdForClarification && requestedManualAgents.length > 0) {
-    result.pendingAgents = CANONICAL_AGENTS.filter((id) => requestedManualAgents.includes(id));
-  }
-  if (holdForClarification && intent.hasImplementationIntent) {
-    result.preservedOperations = [...intent.affirmativeOperations];
+  if (holdForClarification) {
+    const pendingAgents = requestedManualAgents.length > 0
+      ? CANONICAL_AGENTS.filter((id) => requestedManualAgents.includes(id))
+      : [];
+    if (pendingAgents.length > 0) result.pendingAgents = pendingAgents;
+    if (intent.hasImplementationIntent) {
+      result.preservedOperations = [...intent.affirmativeOperations];
+    }
+    result.recoveryState = {
+      selectionMode: normSel,
+      mode: normMode,
+      profile,
+      riskFloor: risk,
+      prdPath: prdPath || null,
+      affectedPaths: pathsList,
+      pendingAgents,
+      unresolvedOperations: intent.ambiguousOperations.map((a) => a.clause),
+      preservedIntent: {
+        affirmative: [...intent.affirmativeOperations],
+        readOnly: [...intent.readOnlyOperations],
+        documentation: [...intent.documentationOperations],
+        testing: [...intent.testingOperations],
+        specialist: intent.specialistOperations.map((s) => ({ kind: s.kind, clause: s.clause })),
+        negated: [...intent.negatedOperations],
+      },
+    };
   }
   return result;
+}
+
+// Re-route cleanly after a user clarifies an ambiguous turn without losing any
+// preserved non-ambiguous operations, manual agent selection, mode, PRD, or paths.
+function resumeAfterClarification(recoveryState, clarificationText) {
+  if (!recoveryState || typeof recoveryState !== 'object') {
+    return { ok: false, error: 'Missing recoveryState for clarification resume.' };
+  }
+  const clarified = String(clarificationText || '').trim();
+  if (!clarified) {
+    return { ok: false, error: 'Clarification response cannot be empty.' };
+  }
+  const p = recoveryState.preservedIntent || {};
+  const parts = [
+    clarified,
+    ...(Array.isArray(p.affirmative) ? p.affirmative : []),
+    ...(Array.isArray(p.readOnly) ? p.readOnly : []),
+    ...(Array.isArray(p.documentation) ? p.documentation : []),
+    ...(Array.isArray(p.testing) ? p.testing : []),
+    ...(Array.isArray(p.specialist) ? p.specialist.map((s) => (typeof s === 'string' ? s : s.clause)) : []),
+    ...(Array.isArray(p.negated) ? p.negated : []),
+  ].filter(Boolean);
+  const combinedPrompt = parts.join('; ');
+  const resolvedIntent = classifyIntent(combinedPrompt);
+  const keepRiskFloor = resolvedIntent.requiresClarification
+    && recoveryState.riskFloor
+    && VALID_RISK_LEVELS.has(String(recoveryState.riskFloor).toUpperCase());
+
+  // When a user clarifies an ambiguous prompt as pure documentation / read-only / testing
+  // / negation (no implementation intent), do not force a pending manual coding agent to
+  // escalate a non-mutating request unless the user explicitly re-specified implementation.
+  const isNonMutatingResolution = !resolvedIntent.requiresClarification
+    && !resolvedIntent.hasImplementationIntent
+    && ['DOCUMENTATION', 'READ_ONLY', 'TESTING', 'NEGATED'].includes(resolvedIntent.intentState);
+  const useManual = recoveryState.selectionMode === 'manual'
+    && Array.isArray(recoveryState.pendingAgents)
+    && recoveryState.pendingAgents.length > 0
+    && !isNonMutatingResolution;
+
+  return classifyAndRoute({
+    featurePrompt: combinedPrompt,
+    prdPath: recoveryState.prdPath || null,
+    mode: recoveryState.mode || 'standard',
+    selectionMode: useManual ? 'manual' : 'auto',
+    selectedAgents: useManual ? recoveryState.pendingAgents : [],
+    initialRisk: keepRiskFloor ? recoveryState.riskFloor : null,
+    affectedPaths: Array.isArray(recoveryState.affectedPaths) ? recoveryState.affectedPaths : [],
+  });
 }
 
 // Dynamic escalation: add only missing agents when a discovery warrants it,
@@ -4763,6 +4835,7 @@ function main(argv) {
       if (out.clarificationQuestion) slim.clarificationQuestion = out.clarificationQuestion;
       if (out.pendingAgents && out.pendingAgents.length > 0) slim.pendingAgents = out.pendingAgents;
       if (out.preservedOperations && out.preservedOperations.length > 0) slim.preservedOperations = out.preservedOperations;
+      if (out.recoveryState) slim.recoveryState = out.recoveryState;
       if (out.affectedPaths && out.affectedPaths.length > 0) slim.affectedPaths = out.affectedPaths;
       if (out.escalatedSafeguards && out.escalatedSafeguards.length > 0) slim.escalatedSafeguards = out.escalatedSafeguards;
       if (out.dailyBrief) slim.dailyBrief = out.dailyBrief;
@@ -5035,6 +5108,7 @@ module.exports = {
   classifyIntent,
   classifyRisk,
   classifyAndRoute,
+  resumeAfterClarification,
   planEscalation,
   computeContractRevision,
   extractNumberedHeadings,

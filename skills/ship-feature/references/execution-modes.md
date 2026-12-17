@@ -9,7 +9,7 @@
 
 ## Parsing and recording
 
-- Parse and route `$ARGUMENTS` once with `node scripts/workflow-check.js route -- <arguments>` (or `mode -- <arguments>` for parser-only output). It returns `intentState` (`IMPLEMENTATION` | `TESTING` | `DOCUMENTATION` | `READ_ONLY` | `SPECIALIST` | `NEGATED` | `AMBIGUOUS`), `requiresClarification`, `clarificationQuestion`, `mode`, `modeSource`, `selectionMode`, `selectedAgents`, `pendingAgents` (when manual + ambiguous), `preservedOperations` (when mixed ambiguous + implementation), `selectionSource`, `profile`, `risk`, `category`, `verification`, `featurePrompt`, and `prdPath`.
+- Parse and route `$ARGUMENTS` once with `node scripts/workflow-check.js route -- <arguments>` (or `mode -- <arguments>` for parser-only output). It returns `intentState` (`IMPLEMENTATION` | `TESTING` | `DOCUMENTATION` | `READ_ONLY` | `SPECIALIST` | `NEGATED` | `AMBIGUOUS`), `requiresClarification`, `clarificationQuestion`, `directOrchestrator` (`clarification-required` | `targeted-discovery-or-clarify` | `read-only-inspection` | `read-only-verification` | `safe-doc-edit` | `null`), `needsDiscovery`, `mode`, `modeSource`, `selectionMode`, `selectedAgents`, `pendingAgents`, `preservedOperations`, `recoveryState`, `selectionSource`, `profile`, `risk`, `category`, `verification`, `featurePrompt`, and `prdPath`.
 - Accepts `--mode lean|standard|full` (`--mode=lean`), `--agent <id>`, `--agents <id,id>`, quoted prompts, and `@path-to-prd.md`. Rejects unknown `--*` options, unknown agents, duplicate/conflicting flags, and empty list entries.
 - Legacy contracts without `Profile:` default to `FULL` so historical formal-contract rules remain intact.
 
@@ -23,7 +23,7 @@
 
 - Invalid `Profile:` or `Risk:` values fail closed (`BLOCKED_UNKNOWN_PROFILE` / `BLOCKED_UNKNOWN_RISK`) — never silently `QUICK`.
 - Manual `--agent` / `--agents` selection respects exact requested roles for `LOW`/`MEDIUM` tasks and automatically appends `quality-unslop-reviewer`, `qa-engineer`, and approval when `Risk` is `HIGH` or `CRITICAL`.
-- **Ambiguity governance gate**: Any unresolved ambiguous operation sets `requiresClarification: true` and `selectedAgents: []` for **both `AUTO` and `MANUAL`** (including `FULL` and `HIGH`/`CRITICAL`, and even when paired with affirmative implementation clauses). Unresolved ambiguity never downgrades risk; manual targets are preserved in `pendingAgents` and affirmative clauses in `preservedOperations` until the user clarifies and the orchestrator re-routes. Clarification resolves intent only — it never replaces explicit human approval on `FULL`/`HIGH`/`CRITICAL` work.
+- **Ambiguity governance gate**: Any unresolved ambiguous operation sets `requiresClarification: true`, `needsDiscovery: false`, `directOrchestrator: "clarification-required"`, and `selectedAgents: []` for **both `AUTO` and `MANUAL`** (including `FULL` and `HIGH`/`CRITICAL`, and even when paired with affirmative implementation clauses). Unresolved ambiguity never downgrades risk; all non-ambiguous operations (`affirmative`, `readOnly`, `documentation`, `testing`, `specialist`, `negated`), `pendingAgents`, `mode`, `prdPath`, and `affectedPaths` are preserved in `recoveryState` so `resumeAfterClarification()` restores full context after the user clarifies. Clarification resolves intent only — it never replaces explicit human approval on `FULL`/`HIGH`/`CRITICAL` work.
 
 ## What each mode changes
 
