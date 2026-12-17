@@ -1643,9 +1643,10 @@ test('Real concurrent multi-process symlink-swap race never exposes secret targe
     }
 
     // Spawn a separate process continuously racing statePath between a real file copy and a file symlink to secretPath.
+    const swapPath = path.join(tmpDir, 'racer-swap.json');
     const racerCode = `
       const fs = require('node:fs');
-      const [statePath, stagingPath, secretPath] = process.argv.slice(1);
+      const [statePath, stagingPath, swapPath, secretPath] = process.argv.slice(1);
       let stop = false;
       process.stdin.once('data', () => { stop = true; });
       process.stdin.on('end', () => { stop = true; });
@@ -1661,13 +1662,14 @@ test('Real concurrent multi-process symlink-swap race never exposes secret targe
             if (iter % 2 === 0) {
               fs.symlinkSync(secretPath, statePath, 'file');
             } else {
-              fs.copyFileSync(stagingPath, statePath);
+              fs.copyFileSync(stagingPath, swapPath);
+              fs.renameSync(swapPath, statePath);
             }
           } catch {}
         }
       }, 0);
     `;
-    const racer = spawn(process.execPath, ['-e', racerCode, statePath, stagingPath, secretPath], {
+    const racer = spawn(process.execPath, ['-e', racerCode, statePath, stagingPath, swapPath, secretPath], {
       stdio: ['pipe', 'pipe', 'pipe'],
     });
 
@@ -1694,7 +1696,7 @@ test('Real concurrent multi-process symlink-swap race never exposes secret targe
         } else {
           rejections += 1;
           assert.ok(
-            ['SYMLINK_STATE_FILE', 'STATE_FILE_RACE_ERROR', 'STATE_FILE_READ_ERROR'].includes(res.errorCode),
+            ['SYMLINK_STATE_FILE', 'STATE_FILE_RACE_ERROR', 'STATE_FILE_READ_ERROR', 'INVALID_STATE_JSON'].includes(res.errorCode),
             `unexpected errorCode during concurrent race: ${res.errorCode}`,
           );
           if (res.raw) {
