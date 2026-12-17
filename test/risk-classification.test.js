@@ -1033,3 +1033,106 @@ test('P1/P2 Clarification recovery: short answers bound to unresolvedOperations,
   assert.strictEqual(badJsonCli.status, 1);
   assert.match(JSON.parse(badJsonCli.stdout).error, /Invalid JSON/);
 });
+
+test('P1 Recovery generalization: domain-context binding on unseen domains and monotonic risk-floor recovery', () => {
+  // 1. Unseen domains never collapse to "this change" or retain hedge words in resolvedPrompt
+  const unseenCases = [
+    ['Update README to add an inventory ledger reconciliation feature.', /inventory ledger reconciliation feature/i, /README/i],
+    ['Update docs to build a telemetry-pipeline feature.', /telemetry-pipeline feature/i, /docs/i],
+    ['Configure documentation for search-indexer.', /search-indexer/i, /documentation/i],
+  ];
+
+  for (const [prompt, targetRe, docRe] of unseenCases) {
+    const initial = wf.classifyAndRoute({ featurePrompt: prompt });
+    assert.strictEqual(initial.requiresClarification, true, prompt);
+
+    const docRes = wf.resumeAfterClarification(initial.recoveryState, 'document only');
+    assert.strictEqual(docRes.requiresClarification, false, `${prompt} -> document only`);
+    assert.strictEqual(docRes.intentState, 'DOCUMENTATION');
+    assert.strictEqual(docRes.risk, 'LOW');
+    assert.match(docRes.resolvedPrompt, targetRe);
+    assert.match(docRes.resolvedPrompt, docRe);
+    assert.doesNotMatch(docRes.resolvedPrompt, /\bthis change\b/i);
+    assert.doesNotMatch(docRes.resolvedPrompt, /\bmaybe\b/i);
+
+    const bothRes = wf.resumeAfterClarification(initial.recoveryState, 'both');
+    assert.strictEqual(bothRes.requiresClarification, false, `${prompt} -> both`);
+    assert.strictEqual(bothRes.intentState, 'IMPLEMENTATION');
+    assert.match(bothRes.resolvedPrompt, targetRe);
+    assert.match(bothRes.resolvedPrompt, docRe);
+    assert.doesNotMatch(bothRes.resolvedPrompt, /\bthis change\b/i);
+    assert.doesNotMatch(bothRes.resolvedPrompt, /\bmaybe\b/i);
+
+    const explainRes = wf.resumeAfterClarification(initial.recoveryState, 'explain only');
+    assert.strictEqual(explainRes.requiresClarification, false, `${prompt} -> explain only`);
+    assert.strictEqual(explainRes.intentState, 'READ_ONLY');
+    assert.strictEqual(explainRes.risk, 'LOW');
+    assert.match(explainRes.resolvedPrompt, targetRe);
+
+    const implItRes = wf.resumeAfterClarification(initial.recoveryState, 'Implement it.');
+    assert.strictEqual(implItRes.requiresClarification, false, `${prompt} -> Implement it`);
+    assert.strictEqual(implItRes.intentState, 'IMPLEMENTATION');
+    assert.match(implItRes.resolvedPrompt, targetRe);
+  }
+
+  // Action-less unseen domain with hedge word strips hedge and binds cleanly
+  const bareUnseen = wf.classifyAndRoute({ featurePrompt: 'Maybe warehouse-sync-job.' });
+  assert.strictEqual(bareUnseen.requiresClarification, true);
+  const bareImpl = wf.resumeAfterClarification(bareUnseen.recoveryState, 'Implement it.');
+  assert.strictEqual(bareImpl.requiresClarification, false);
+  assert.strictEqual(bareImpl.intentState, 'IMPLEMENTATION');
+  assert.match(bareImpl.resolvedPrompt, /warehouse-sync-job/i);
+  assert.doesNotMatch(bareImpl.resolvedPrompt, /\bmaybe\b/i);
+
+  // 2. Risk-floor recovery: mutating clarifications NEVER downgrade prior HIGH/CRITICAL riskFloor
+  const highFloorUnseen = wf.classifyAndRoute({
+    featurePrompt: 'Configure docs for custom-ledger-sync.',
+    initialRisk: 'HIGH',
+  });
+  assert.strictEqual(highFloorUnseen.requiresClarification, true);
+  assert.strictEqual(highFloorUnseen.recoveryState.riskFloor, 'HIGH');
+
+  for (const reply of ['both', 'implement', 'Implement it.']) {
+    const recovered = wf.resumeAfterClarification(highFloorUnseen.recoveryState, reply);
+    assert.strictEqual(recovered.requiresClarification, false, reply);
+    assert.strictEqual(recovered.intentState, 'IMPLEMENTATION', reply);
+    assert.strictEqual(recovered.risk, 'HIGH', `must preserve HIGH riskFloor on "${reply}"`);
+    assert.strictEqual(recovered.profile, 'FULL', reply);
+    for (const m of MANDATORY) assert.ok(recovered.selectedAgents.includes(m), `${reply} includes ${m}`);
+    assert.strictEqual(recovered.verification.approvalRequired, true, reply);
+  }
+
+  // Pure non-mutating clarification on the same HIGH riskFloor cleanly resolves to LOW
+  const highFloorDocOnly = wf.resumeAfterClarification(highFloorUnseen.recoveryState, 'document only');
+  assert.strictEqual(highFloorDocOnly.requiresClarification, false);
+  assert.strictEqual(highFloorDocOnly.intentState, 'DOCUMENTATION');
+  assert.strictEqual(highFloorDocOnly.risk, 'LOW');
+
+  // Mixed prompt with CRITICAL riskFloor preserves CRITICAL when ambiguous clause is skipped
+  const criticalMixed = wf.classifyAndRoute({
+    featurePrompt: 'Configure docs for custom-ledger-sync, and add metrics endpoint.',
+    initialRisk: 'CRITICAL',
+  });
+  assert.strictEqual(criticalMixed.requiresClarification, true);
+  assert.strictEqual(criticalMixed.recoveryState.riskFloor, 'CRITICAL');
+  const skippedCrit = wf.resumeAfterClarification(criticalMixed.recoveryState, 'skip it');
+  assert.strictEqual(skippedCrit.requiresClarification, false);
+  assert.strictEqual(skippedCrit.intentState, 'IMPLEMENTATION');
+  assert.strictEqual(skippedCrit.risk, 'CRITICAL', 'CRITICAL riskFloor preserved when mutating op remains');
+  assert.strictEqual(skippedCrit.profile, 'FULL');
+
+  // 3. Partial multi-ambiguity resolution on unseen domains
+  const twoUnseen = wf.classifyAndRoute({
+    featurePrompt: 'Update README to add a telemetry-pipeline feature, and configure docs for search-indexer.',
+  });
+  assert.strictEqual(twoUnseen.recoveryState.unresolvedOperations.length, 2);
+  const partial = wf.resumeAfterClarification(twoUnseen.recoveryState, 'Document existing telemetry-pipeline in README only.');
+  assert.strictEqual(partial.requiresClarification, true);
+  assert.strictEqual(partial.recoveryState.unresolvedOperations.length, 1);
+  assert.match(partial.recoveryState.unresolvedOperations[0], /search-indexer/i);
+  const done = wf.resumeAfterClarification(partial.recoveryState, 'implement it');
+  assert.strictEqual(done.requiresClarification, false);
+  assert.strictEqual(done.intentState, 'IMPLEMENTATION');
+  assert.match(done.resolvedPrompt, /telemetry-pipeline/i);
+  assert.match(done.resolvedPrompt, /search-indexer/i);
+});

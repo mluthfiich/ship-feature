@@ -3891,6 +3891,31 @@ function computeResumeAction(workspaceDir) {
   return { action: 'BLOCKED_ASK_USER', reason: `Workflow is ${state.phase || 'UNKNOWN'}`, completedSteps, state };
 }
 
+// Extract canonical domain target and doc target from an ambiguous clause without
+// collapsing unseen domains into generic "this change" or keeping hedge/doc wrappers.
+function extractAmbiguousTargetMeta(clause, { fallback = 'this change' } = {}) {
+  const raw = String(clause || '').trim().replace(/[.,;:!?]+$/, '');
+  const docMatch = raw.match(/\b(README|documentation|docs|guide|changelog)\b/i);
+  const docLabel = docMatch ? docMatch[1] : null;
+  const specificMatch = raw.match(/\b(oauth\s+policy(?:\s+changes?)?|(?:payment|refund|billing|auth(?:entication)?|api|backend)\s+(?:endpoint|api|middleware|integration|service|route|webhook)|(?:endpoint|api|middleware|integration|service|route|webhook))\b/i);
+  if (specificMatch) {
+    return { targetLabel: specificMatch[1].trim(), docLabel };
+  }
+  const stripped = raw
+    .replace(/^(?:maybe|perhaps|might|probably|mungkin|please|tolong|also|then)\s+/i, '')
+    .replace(/^(?:update|add|put|document|write|include|record|append|configure|perbarui|tambahkan|masukkan|catat)\s+(?:(?:the|our|this|a|an|new|existing|current)\s+)*(?:README|documentation|docs|guide|changelog)(?:\s+(?:for|with|about|on|to|in|into|regarding|of|tentang|untuk|ke|di))?\b\s*/i, '')
+    .replace(/^(?:to\s+)?(?:add|create|build|integrate|implement|document|explain|describe)\s+/i, '')
+    .replace(/\s+(?:to|in|into|on|for|di|ke)\s+(?:(?:the|our|this)\s+)?(?:README|documentation|docs|guide|changelog)\s*$/i, '')
+    .replace(/^(?:add|include|put|record|append|tambahkan|masukkan|catat)\s+/i, '')
+    .replace(/^(?:(?:the|our|this|a|an|new|existing|current)\s+)+/i, '')
+    .replace(/[.,;:!?]+$/, '')
+    .trim();
+  if (!stripped || /^(?:README|documentation|docs|guide|changelog|it|this|that|them|itu|tersebut)$/i.test(stripped)) {
+    return { targetLabel: fallback, docLabel };
+  }
+  return { targetLabel: stripped, docLabel };
+}
+
 const POLITE_PREFIX_RE = /^(?:(?:please|kindly|tolong|mohon|just|only|first|also|cukup|hanya|pertama)\s+|(?:can|could|would|will)\s+you\s+(?:please\s+)?|(?:bisa(?:kah)?|dapatkah)\s+(?:kamu\s+|anda\s+)?(?:tolong\s+)?)+/i;
 const MUTATING_ACTION_RE = /\b(?:fix|implement|add|create|build|refactor|optimize|update|change|alter|configure|adjust|remove|erase|delete|drop|truncate|wipe|purge|flush|clear|rotate|disable|allow|rename|execute|run|migrate|patch|write|break|harden|enable|redesign|integrate|modify|make|improve|secure|encrypt|hash|deploy|reset|revise|hapus|ubah|perbaiki|tambah(?:kan)?|buat|migrasi|kosongkan|hilangkan|bersihkan|nonaktifkan|matikan|perbarui|ganti|modifikasi|implementasikan|atur\s+ulang)\b/i;
 const READ_ONLY_PREFIX_RE = /^(?:explain|describe|show(?:\s+me)?|list|what\s+(?:is|are|does|do)|where\s+(?:is|are|does|do)|why\s+(?:is|are|does|do)|how\s+(?:does|do|is|are)|does|do\s+(?!not\b)(?:we|the|our|these|those|this)|is|are|summarize|read|inspect|check|examine|verify|confirm|validate|assess|evaluate|analyze|compare|find\s+where|locate\s+where|trace\s+why|walk\s+through|understand|jelaskan|tunjukkan|lihat|di\s*mana|mengapa|apakah|bagaimana|periksa|verifikasi|evaluasi|analisis|bandingkan)\b/i;
@@ -3926,7 +3951,7 @@ function classifyIntent(featurePrompt) {
   const DOC_TARGET_RE = /\b(?:docs?|documentation|readme|changelog|guide|procedure|prosedur|panduan|policy\s+doc)\b/i;
   const DOC_QUALIFIER_RE = /\b(?:example|examples|doc|docs|documentation|description|section|reference|note|notes|entry|existing|typo|guide|procedure|prosedur|panduan|changelog)\b/i;
   const INFINITIVE_CODE_MUTATION_RE = /\bto\s+(?:modify|alter|change|fix|implement|configure|delete|drop|remove|erase|harden|override)\b/i;
-  const AMBIGUOUS_DOC_ADD_RE = /\bto\s+(?:add|create|build|integrate)\s+(?:a\s+|an\s+|the\s+|new\s+)?(?:[\w-]+\s+){0,2}(?:endpoint|api|middleware|integration|service|feature|route|webhook|migration)\b/i;
+  const AMBIGUOUS_DOC_ADD_RE = /\bto\s+(?:add|create|build|integrate)\s+(?:a\s+|an\s+|the\s+|new\s+)?(?:[\w-]+\s+){0,4}(?:endpoint|api|middleware|integration|service|feature|route|webhook|migration)\b/i;
   const AMBIGUOUS_ADD_TO_DOC_RE = /^(?:add|create|put)\s+(?:a\s+|an\s+|the\s+|new\s+)?(?:[\w-]+\s+){0,2}(?:endpoint|api|middleware|integration|service|route|webhook)\s+(?:to|in|into)\s+(?:the\s+)?(?:readme|docs?|documentation|guide|changelog)\b/i;
   const AMBIGUOUS_CONFIG_DOC_RE = /^(?:configure|setup|set\s+up)\s+(?:the\s+)?(?:docs?|documentation|readme)\b/i;
   const CODE_MUTATION_NOUN_RE = /\b(?:api|endpoint|sql|database|backend|frontend|css|ui|auth(?:entication|orization)?|oauth|jwt|rbac|session|login|security|permissions?|access[-\s]+(?:rules?|grant|control|policies?)|hak\s+akses|izin\s+akun|aturan\s+akses|otorisasi|pemulihan\s+akun|validasi\s+(?:sesi|token|null)|hash\s+password|null\s+check|validation|refactor|implement|build|bug|billing|payment|refund|settlement|fee|ledger|tax|subscription|reconciliation|pembayaran|penagihan|tagihan|pengembalian\s+dana|pelunasan|schema|migration|records?|data|accounts?|akun|integration|metadata|canonical|sitemap)\b/i;
@@ -3993,10 +4018,8 @@ function classifyIntent(featurePrompt) {
       || AMBIGUOUS_CONFIG_DOC_RE.test(cleaned)
     );
     if (isAmbiguousDocClause) {
-      const targetMatch = cleaned.match(/\b(oauth\s+policy(?:\s+changes?)?|(?:payment|refund|billing|auth(?:entication)?|api|backend)\s+(?:endpoint|api|middleware|integration|service|route|webhook)|(?:endpoint|api|middleware|integration|service|route|webhook))\b/i);
-      const targetLabel = targetMatch ? targetMatch[1].trim() : 'this change';
-      const docMatch = cleaned.match(/\b(README|documentation|docs|guide|changelog)\b/i);
-      const docLabel = docMatch ? docMatch[1] : 'documentation';
+      const { targetLabel, docLabel: extractedDoc } = extractAmbiguousTargetMeta(cleaned, { fallback: 'this change' });
+      const docLabel = extractedDoc || 'documentation';
       const ambigEntry = {
         clause,
         targetLabel,
@@ -4102,14 +4125,15 @@ function classifyIntent(featurePrompt) {
     }
 
     // 9. Unrecognized / action-less clause -> AMBIGUOUS (never silently assume implementation)
+    const { targetLabel: bareTarget } = extractAmbiguousTargetMeta(clause, { fallback: clause });
     ambiguousOperations.push({
       clause,
-      targetLabel: clause,
+      targetLabel: bareTarget,
       docLabel: null,
       reason: 'Unrecognized or action-less request; intent requires clarification',
       clarificationQuestion: `What action should be taken for "${clause}" (for example: inspect/explain, document, or implement a specific change)?`,
     });
-    orderedOperations.push({ kind: 'ambiguous', clause, targetLabel: clause, docLabel: null });
+    orderedOperations.push({ kind: 'ambiguous', clause, targetLabel: bareTarget, docLabel: null });
     lastBucket = 'ambiguous';
   }
 
@@ -4592,12 +4616,11 @@ function resumeAfterClarification(recoveryState, clarificationText) {
 
   const normKey = (s) => String(s || '').toLowerCase().replace(/[^\w\s-]/g, '').replace(/\s+/g, ' ').trim();
   const extractMeta = (entry) => {
-    const clause = String(entry.clause || '').trim();
-    const targetMatch = clause.match(/\b(oauth\s+policy(?:\s+changes?)?|(?:payment|refund|billing|auth(?:entication)?|api|backend)\s+(?:endpoint|api|middleware|integration|service|route|webhook)|(?:endpoint|api|middleware|integration|service|route|webhook))\b/i);
-    const docMatch = clause.match(/\b(README|documentation|docs|guide|changelog)\b/i);
+    const extracted = extractAmbiguousTargetMeta(entry.clause, { fallback: entry.clause });
+    const hasSpecificEntryTarget = entry.targetLabel && entry.targetLabel !== 'this change' && entry.targetLabel !== entry.clause;
     return {
-      targetLabel: entry.targetLabel || (targetMatch ? targetMatch[1].trim() : clause),
-      docLabel: entry.docLabel !== undefined ? entry.docLabel : (docMatch ? docMatch[1] : null),
+      targetLabel: hasSpecificEntryTarget ? entry.targetLabel : extracted.targetLabel,
+      docLabel: entry.docLabel !== undefined && entry.docLabel !== null ? entry.docLabel : extracted.docLabel,
     };
   };
 
@@ -4708,16 +4731,18 @@ function resumeAfterClarification(recoveryState, clarificationText) {
 
   const combinedPrompt = dedupedClauses.join('; ');
   const resolvedIntent = classifyIntent(combinedPrompt);
-  const keepRiskFloor = resolvedIntent.requiresClarification
-    && recoveryState.riskFloor
-    && VALID_RISK_LEVELS.has(String(recoveryState.riskFloor).toUpperCase());
-
   // When a user clarifies an ambiguous prompt as pure documentation / read-only / testing
-  // / negation (no implementation intent), do not force a pending manual coding agent to
-  // escalate a non-mutating request unless the user explicitly re-specified implementation.
+  // / negation (no implementation intent), do not force a pending manual coding agent or
+  // prior mutating risk floor to escalate a non-mutating request. Otherwise preserve riskFloor
+  // monotonically so resolved mutating clarifications NEVER downgrade risk.
   const isNonMutatingResolution = !resolvedIntent.requiresClarification
     && !resolvedIntent.hasImplementationIntent
     && ['DOCUMENTATION', 'READ_ONLY', 'TESTING', 'NEGATED'].includes(resolvedIntent.intentState);
+  const keepRiskFloor = Boolean(
+    recoveryState.riskFloor
+    && VALID_RISK_LEVELS.has(String(recoveryState.riskFloor).toUpperCase())
+    && (resolvedIntent.requiresClarification || !isNonMutatingResolution)
+  );
   const useManual = recoveryState.selectionMode === 'manual'
     && Array.isArray(recoveryState.pendingAgents)
     && recoveryState.pendingAgents.length > 0
