@@ -92,7 +92,9 @@ Fifteen runs (Q ×5 `PASS`, C ×5 `PASS`, F ×5 `FAIL`) were made first. Their t
 
 4. Benchmark artifact, not a product defect: with the router working, four of five Q runs took about 148 s because the fixture's seeded bug crashed the handler inside the test process, so the agent's red regression test hung `npm test` for the tool's 120 s limit (the fifth run fixed first and took 24 s). The fixture now turns handler exceptions into a 500 so a red test fails fast; those five runs are archived in `superseded-fixture-hang/` (tokens and cost valid, latency not).
 
-Fixes: `SKILL.md` now states where the scripts live and forbids routing, risk classification or skipping the gate by hand when `route` cannot run (guarded by a test). A one-line `skills/ship-feature/scripts/package.json` (`{ "type": "commonjs" }`) pins the scripts to CommonJS (test installs into an ES-module project and runs the installed router; it fails without the file). Records are kept, unedited, in `benchmark/results/native-e2e/pre-fix-route-script-missing/` and `pre-fix-esm-require-error/` and `superseded-fixture-hang/` and are not part of any summary.
+5. Benchmark specification, not a product defect: "pageSize capped at 50" was read two ways (clamp vs reject), so 2 of 5 COORDINATED runs failed my independent probe with both agents, tests and build fine. The prompt now says to return 400 above 50; those runs are in `superseded-ambiguous-prompt/`.
+
+Fixes: `SKILL.md` now states where the scripts live and forbids routing, risk classification or skipping the gate by hand when `route` cannot run (guarded by a test). A one-line `skills/ship-feature/scripts/package.json` (`{ "type": "commonjs" }`) pins the scripts to CommonJS (test installs into an ES-module project and runs the installed router; it fails without the file). Records are kept, unedited, in `benchmark/results/native-e2e/pre-fix-route-script-missing/` and `pre-fix-esm-require-error/` `superseded-fixture-hang/` and `superseded-ambiguous-prompt/` and are not part of any summary.
 
 Router findings (no contract change made):
 - The clause splitter cut commas inside `{ … }` and produced an action-less fragment (`message } }`) that triggered the ambiguity gate. Fixed (one regex character class) with a regression test that fails on the old splitter.
@@ -118,7 +120,7 @@ Details live in `docs/operations-guide.md` §8 and `benchmark/results/benchmark-
 | `skills/ship-feature/SKILL.md` | states that `scripts/…` paths are relative to the skill directory and forbids hand routing when `route` cannot run (test in `test/skill.test.js`) |
 | `skills/ship-feature/scripts/package.json` (new) | pins the installed scripts to CommonJS inside ES-module projects (test in `test/install.test.js`) |
 | `skills/ship-feature/scripts/workflow-check.js` | clause splitter no longer splits commas inside `{ }` (one regex character class; test in `test/routing.test.js`) |
-| `benchmark/results/native-e2e/pre-fix-*/`, `superseded-fixture-hang/` | 25 superseded runs (15 + 5 + 5) kept with explanations |
+| `benchmark/results/native-e2e/pre-fix-*/`, `superseded-*/` | 30 superseded runs (15 + 5 + 5 + 5) kept with explanations |
 | `docs/release-evidence.md` and stale claims in `README.md`, `CHANGELOG.md`, `docs/*`, `benchmark/*` | one current-status document; "9 jobs / macOS 15 Intel / current `d3fcdbc`" claims relabelled historical |
 
 ## 7. Known limitations
