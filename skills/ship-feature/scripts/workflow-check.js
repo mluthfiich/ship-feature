@@ -4892,18 +4892,65 @@ function compactRecoveryState(recoveryState) {
 
 const MANAGED_STATE_MARKER = 'ship-feature-recovery-state-v1';
 
-function readManagedStateMeta(filePath, fsImpl = fs) {
+function readStateFileSafely(filePath, fsImpl = fs) {
   try {
-    const st = fsImpl.lstatSync(filePath);
-    if (st.isSymbolicLink()) return { exists: true, symlink: true, regular: false, managed: false };
-    if (!st.isFile()) return { exists: true, symlink: false, regular: false, managed: false };
-    const parsed = JSON.parse(fsImpl.readFileSync(filePath, 'utf8'));
-    const managed = Boolean(parsed && typeof parsed === 'object' && parsed.managedBy === MANAGED_STATE_MARKER);
-    return { exists: true, symlink: false, regular: true, managed };
+    const preStat = fsImpl.lstatSync(filePath);
+    if (preStat.isSymbolicLink()) {
+      return { ok: false, exists: true, symlink: true, regular: false, managed: false, errorCode: 'SYMLINK_STATE_FILE', error: `Refusing to read recovery state through symbolic link "${filePath}".` };
+    }
+    if (!preStat.isFile()) {
+      return { ok: false, exists: true, symlink: false, regular: false, managed: false, errorCode: 'INVALID_STATE_FILE', error: `Recovery state path "${filePath}" is not a regular file.` };
+    }
   } catch (err) {
-    if (err && err.code === 'ENOENT') return { exists: false, symlink: false, regular: false, managed: false };
-    return { exists: true, symlink: false, regular: false, managed: false, error: err.message };
+    if (err && err.code === 'ENOENT') {
+      return { ok: false, exists: false, symlink: false, regular: false, managed: false, errorCode: 'STATE_FILE_READ_ERROR', error: `Cannot read recovery state file "${filePath}": ENOENT` };
+    }
+    return { ok: false, exists: true, symlink: false, regular: false, managed: false, errorCode: 'STATE_FILE_READ_ERROR', error: `Cannot read recovery state file "${filePath}": ${err.message}` };
   }
+
+  const readFlags = fsImpl.constants.O_RDONLY
+    | (typeof fsImpl.constants.O_NOFOLLOW === 'number' ? fsImpl.constants.O_NOFOLLOW : 0);
+  let fd;
+  try {
+    fd = fsImpl.openSync(filePath, readFlags);
+  } catch (err) {
+    if (err && err.code === 'ELOOP') {
+      return { ok: false, exists: true, symlink: true, regular: false, managed: false, errorCode: 'SYMLINK_STATE_FILE', error: `Refusing to read recovery state through symbolic link "${filePath}".` };
+    }
+    return { ok: false, exists: err?.code !== 'ENOENT', symlink: false, regular: false, managed: false, errorCode: 'STATE_FILE_READ_ERROR', error: `Cannot read recovery state file "${filePath}": ${err.message}` };
+  }
+
+  let raw;
+  try {
+    const fdStat = fsImpl.fstatSync(fd);
+    if (!fdStat.isFile()) {
+      return { ok: false, exists: true, symlink: false, regular: false, managed: false, errorCode: 'INVALID_STATE_FILE', error: `Recovery state path "${filePath}" is not a regular file.` };
+    }
+    raw = fsImpl.readFileSync(fd, 'utf8');
+  } catch (err) {
+    return { ok: false, exists: true, symlink: false, regular: false, managed: false, errorCode: 'STATE_FILE_READ_ERROR', error: `Cannot read recovery state file "${filePath}": ${err.message}` };
+  } finally {
+    fsImpl.closeSync(fd);
+  }
+
+  try {
+    const parsed = JSON.parse(raw);
+    const managed = Boolean(parsed && typeof parsed === 'object' && parsed.managedBy === MANAGED_STATE_MARKER);
+    return { ok: true, exists: true, symlink: false, regular: true, managed, raw, parsed };
+  } catch (err) {
+    return { ok: false, exists: true, symlink: false, regular: true, managed: false, raw, errorCode: 'INVALID_STATE_JSON', error: `Invalid JSON for recoveryState: ${err.message}` };
+  }
+}
+
+function readManagedStateMeta(filePath, fsImpl = fs) {
+  const res = readStateFileSafely(filePath, fsImpl);
+  return {
+    exists: res.exists,
+    symlink: res.symlink,
+    regular: res.regular,
+    managed: res.managed,
+    ...(res.error ? { error: res.error } : {}),
+  };
 }
 
 function validateWritableStateTarget(filePath, fsImpl = fs) {
@@ -4919,6 +4966,26 @@ function validateWritableStateTarget(filePath, fsImpl = fs) {
     return { ok: false, errorCode: 'UNMANAGED_STATE_FILE', error: `Refusing to overwrite unmanaged file "${filePath}" not owned by ship-feature.` };
   }
   return { ok: true, meta };
+}
+
+function atomicRenameCrossOs(tmpPath, filePath, fsImpl = fs) {
+  try {
+    fsImpl.renameSync(tmpPath, filePath);
+  } catch (err) {
+    // Windows NTFS can transiently return EPERM/EBUSY during replacement; retry once.
+    if (err && (err.code === 'EPERM' || err.code === 'EBUSY')) {
+      fsImpl.renameSync(tmpPath, filePath);
+    } else {
+      throw err;
+    }
+  }
+  // Best-effort POSIX parent-directory fsync for crash durability of the renamed entry.
+  if (process.platform !== 'win32' && typeof fsImpl.fsyncSync === 'function') {
+    try {
+      const dirFd = fsImpl.openSync(path.dirname(filePath), fsImpl.constants.O_RDONLY);
+      try { fsImpl.fsyncSync(dirFd); } finally { fsImpl.closeSync(dirFd); }
+    } catch { /* ignore unsupported dir fsync */ }
+  }
 }
 
 function writePrivateStateFile(filePath, recoveryState, { fsImpl = fs } = {}) {
@@ -4954,7 +5021,7 @@ function writePrivateStateFile(filePath, recoveryState, { fsImpl = fs } = {}) {
       return swapCheck;
     }
 
-    fsImpl.renameSync(tmpPath, filePath);
+    atomicRenameCrossOs(tmpPath, filePath, fsImpl);
     tmpCreated = false;
     try {
       fsImpl.chmodSync(filePath, 0o600);
@@ -5182,34 +5249,29 @@ function main(argv) {
         textParts.push(tok);
       }
     }
+    let parsedState;
+    let isManagedStateFile = false;
+    let stateSymlink = false;
     if (stateFile) {
-      const preMeta = readManagedStateMeta(stateFile);
-      if (preMeta.exists && preMeta.symlink) {
-        console.log(JSON.stringify({ ok: false, errorCode: 'SYMLINK_STATE_FILE', error: `Refusing to read recovery state through symbolic link "${stateFile}".` }, null, compact ? 0 : 2));
+      const readRes = readStateFileSafely(stateFile);
+      if (!readRes.ok) {
+        console.log(JSON.stringify({ ok: false, errorCode: readRes.errorCode, error: readRes.error }, null, compact ? 0 : 2));
         return 1;
       }
-      const content = readCliTextFile(stateFile, 'Usage: workflow-check.js clarify --state-file <path> [--cleanup] [--brief] [--compact] -- <clarification>');
-      if (content === null) {
-        console.log(JSON.stringify({ ok: false, errorCode: 'STATE_FILE_READ_ERROR', error: `Cannot read recovery state file "${stateFile}".` }, null, compact ? 0 : 2));
+      parsedState = readRes.parsed;
+      isManagedStateFile = readRes.managed;
+      stateSymlink = readRes.symlink;
+    } else if (stateJson) {
+      try {
+        parsedState = JSON.parse(stateJson);
+      } catch (err) {
+        console.log(JSON.stringify({ ok: false, errorCode: 'INVALID_STATE_JSON', error: `Invalid JSON for recoveryState: ${err.message}` }, null, compact ? 0 : 2));
         return 1;
       }
-      stateJson = content;
-    }
-    if (!stateJson) {
+    } else {
       console.log(JSON.stringify({ ok: false, error: 'Missing --state <json> or --state-file <path> for clarify.' }, null, 2));
       return 1;
     }
-    let parsedState;
-    try {
-      parsedState = JSON.parse(stateJson);
-    } catch (err) {
-      console.log(JSON.stringify({ ok: false, errorCode: 'INVALID_STATE_JSON', error: `Invalid JSON for recoveryState: ${err.message}` }, null, compact ? 0 : 2));
-      return 1;
-    }
-    const stateMeta = stateFile ? readManagedStateMeta(stateFile) : null;
-    const isManagedStateFile = Boolean(
-      stateMeta && !stateMeta.symlink && stateMeta.regular && stateMeta.managed
-    );
     // Accept either a raw recoveryState object or the full route JSON containing .recoveryState
     const recovery = (parsedState && typeof parsedState === 'object' && parsedState.recoveryState && typeof parsedState.recoveryState === 'object')
       ? parsedState.recoveryState
@@ -5230,7 +5292,7 @@ function main(argv) {
             return 1;
           }
         } else {
-          cleanupSkipped = stateMeta && stateMeta.symlink
+          cleanupSkipped = stateSymlink
             ? 'Refused cleanup of symbolic link'
             : 'Refused cleanup of unmanaged file not owned by ship-feature';
         }
@@ -5539,6 +5601,7 @@ module.exports = {
   computeResumeAction,
   parseTokenTelemetry,
   extractTranscriptTelemetry,
+  readStateFileSafely,
   readManagedStateMeta,
   writePrivateStateFile,
 };

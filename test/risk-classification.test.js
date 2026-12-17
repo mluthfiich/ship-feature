@@ -1513,6 +1513,43 @@ test('Atomic recovery state write, mid-write failure preservation, TOCTOU protec
     assert.strictEqual(lrJson.cleanedUpStateFile, undefined);
     assert.match(lrJson.cleanupSkipped, /unmanaged/i);
     assert.strictEqual(fs.existsSync(legacyPath), true, 'legacy file never deleted by --cleanup');
+
+    // 5. Single-fd O_NOFOLLOW ELOOP symlink race on read & non-regular file rejection
+    const eloopFs = {
+      ...fs,
+      openSync() {
+        const err = new Error('ELOOP: too many symbolic links encountered');
+        err.code = 'ELOOP';
+        throw err;
+      },
+    };
+    const eloopRead = wf.readStateFileSafely(statePath, eloopFs);
+    assert.strictEqual(eloopRead.ok, false);
+    assert.strictEqual(eloopRead.errorCode, 'SYMLINK_STATE_FILE');
+
+    const dirRead = wf.readStateFileSafely(tmpDir);
+    assert.strictEqual(dirRead.ok, false);
+    assert.strictEqual(dirRead.errorCode, 'INVALID_STATE_FILE');
+
+    // 6. Cross-OS atomic rename retry on transient Windows EPERM/EBUSY succeeds cleanly
+    let renameAttempts = 0;
+    const transientRenameFs = {
+      ...fs,
+      renameSync(src, dst) {
+        renameAttempts += 1;
+        if (renameAttempts === 1) {
+          const err = new Error('EBUSY: resource busy or locked');
+          err.code = 'EBUSY';
+          throw err;
+        }
+        return fs.renameSync(src, dst);
+      },
+    };
+    const retryRes = wf.writePrivateStateFile(statePath, { ...state1, riskFloor: 'CRITICAL' }, { fsImpl: transientRenameFs });
+    assert.strictEqual(retryRes.ok, true);
+    assert.strictEqual(renameAttempts, 2);
+    assert.strictEqual(JSON.parse(fs.readFileSync(statePath, 'utf8')).recoveryState.riskFloor, 'CRITICAL');
+    assert.deepStrictEqual(fs.readdirSync(tmpDir).filter((f) => f.endsWith('.tmp')), []);
   } finally {
     fs.rmSync(tmpDir, { recursive: true, force: true });
   }
