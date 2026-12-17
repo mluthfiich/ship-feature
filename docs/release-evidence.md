@@ -8,9 +8,9 @@ Status vocabulary: `PASS` (run, passed, on the stated commit) · `HISTORICAL PAS
 
 | Field | Value |
 |---|---|
-| Last CI-verified commit | `740ad53cb10792a0962710b36d2be8995e0f76cb` (`main`, package `1.5.2`) — run [`50101496423`](https://github.com/mluthfiich/ship-feature/actions/runs/50101496423), `success`, 7/7 jobs (created `2026-12-17T16:29:22Z`, last job finished `16:38:06Z`) |
+| Last CI-verified commit | `ff60d46` (`main`, package `1.5.2`) — run [`50132188194`](https://github.com/mluthfiich/ship-feature/actions/runs/50132188194): 6 jobs `success` on the first attempt; the macOS job was cancelled by GitHub ("not acquired by Runner … capacity constraints", queued 15 min) and `success` on `gh run rerun --failed` (19 s). Earlier: `740ad53`, run [`50101496423`](https://github.com/mluthfiich/ship-feature/actions/runs/50101496423), 7/7 |
 | Earlier CI baseline | `74c0382` — run [`50080167446`](https://github.com/mluthfiich/ship-feature/actions/runs/50080167446), 7/7, per-job table in §2 |
-| This change | the commit that adds the campaign records, the runner parser fix and the CI concurrency fix (§6); its own CI result is stated in the commit's check run, not here |
+| Campaign commit | `ff60d46` = campaign records, runner parser fix, CI concurrency fix (§6) |
 | Local verification | macOS, Node v24, working tree = `740ad53` + §6 |
 | Version | `package.json`, `.claude-plugin/*`, `.antigravity-plugin/plugin.json` all `1.5.2` (`test/manifests.test.js`) |
 
@@ -160,7 +160,7 @@ Details live in `docs/operations-guide.md` §8 and `benchmark/results/benchmark-
 
 | Gate | Status |
 |---|---|
-| Required CI jobs pass at the tested SHA | `PASS` (7/7 at `740ad53`); this change's own run is its commit check |
+| Required CI jobs pass at the tested SHA | `PASS` (7/7 at `ff60d46`, macOS after one capacity re-run; 7/7 at `740ad53`) |
 | Security regression passes | `PASS` (CI incl. Windows at `740ad53`, and macOS) |
 | No known critical/high issue open | `PASS` (none found in this audit) |
 | Native E2E for required profiles at HEAD | `PASS` on Claude Code (Q 5/5, C 5/5, F 5/6 valid); Antigravity: COORDINATED `PASS` N=1, QUICK and FULL `NOT RUN` at HEAD |
