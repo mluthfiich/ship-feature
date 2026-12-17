@@ -1550,6 +1550,55 @@ test('Atomic recovery state write, mid-write failure preservation, TOCTOU protec
     assert.strictEqual(renameAttempts, 2);
     assert.strictEqual(JSON.parse(fs.readFileSync(statePath, 'utf8')).recoveryState.riskFloor, 'CRITICAL');
     assert.deepStrictEqual(fs.readdirSync(tmpDir).filter((f) => f.endsWith('.tmp')), []);
+
+    // 7. Windows symlink/inode race protection when O_NOFOLLOW is unavailable
+    const noFollowConstants = { ...fs.constants, O_NOFOLLOW: undefined };
+    const swappedInodeFs = {
+      ...fs,
+      constants: noFollowConstants,
+      fstatSync(fd) {
+        const st = fs.fstatSync(fd);
+        return { isFile: () => true, dev: st.dev, ino: (st.ino || 1) + 999 };
+      },
+    };
+    const raceRead = wf.readStateFileSafely(statePath, swappedInodeFs);
+    assert.strictEqual(raceRead.ok, false);
+    assert.strictEqual(raceRead.errorCode, 'STATE_FILE_RACE_ERROR');
+
+    let postLstatCount = 0;
+    const postSymlinkFs = {
+      ...fs,
+      constants: noFollowConstants,
+      lstatSync(p) {
+        if (p === statePath) {
+          postLstatCount += 1;
+          if (postLstatCount >= 2) return { isSymbolicLink: () => true, isFile: () => false };
+        }
+        return fs.lstatSync(p);
+      },
+    };
+    const postSymRead = wf.readStateFileSafely(statePath, postSymlinkFs);
+    assert.strictEqual(postSymRead.ok, false);
+    assert.strictEqual(postSymRead.errorCode, 'SYMLINK_STATE_FILE');
+
+    // 8. Real OS file-handle locking test during atomic replacement (NTFS / POSIX):
+    //    holding an open read handle on statePath must either replace atomically OR fail closed
+    //    with zero corruption of statePath and zero leftover .tmp files.
+    const beforeLockRaw = fs.readFileSync(statePath, 'utf8');
+    const lockFd = fs.openSync(statePath, 'r');
+    try {
+      const lockedWrite = wf.writePrivateStateFile(statePath, { ...state1, riskFloor: 'HIGH' });
+      const afterRaw = fs.readFileSync(statePath, 'utf8');
+      if (lockedWrite.ok) {
+        assert.strictEqual(JSON.parse(afterRaw).recoveryState.riskFloor, 'HIGH');
+      } else {
+        assert.strictEqual(lockedWrite.errorCode, 'STATE_FILE_WRITE_ERROR');
+        assert.strictEqual(afterRaw, beforeLockRaw, 'locked file must remain uncorrupted on write failure');
+      }
+      assert.deepStrictEqual(fs.readdirSync(tmpDir).filter((f) => f.endsWith('.tmp')), []);
+    } finally {
+      fs.closeSync(lockFd);
+    }
   } finally {
     fs.rmSync(tmpDir, { recursive: true, force: true });
   }
