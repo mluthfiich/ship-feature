@@ -3900,7 +3900,7 @@ function extractAmbiguousTargetMeta(clause, { fallback = 'this change' } = {}) {
   const docLabel = docMatch ? docMatch[1] : null;
   const stripped = raw
     .replace(/^(?:maybe|perhaps|might|probably|mungkin|please|tolong|also|then)\s+/i, '')
-    .replace(/^(?:update|add|put|document|write|include|record|append|configure|perbarui|tambahkan|masukkan|catat|konfigurasi|atur)\s+(?:(?:the|our|this|a|an|new|existing|current|sebuah|suatu|baru)\s+)*(?:README|documentation|dokumentasi|docs|guide|panduan|changelog)(?:\s+(?:for|with|about|on|to|in|into|regarding|of|tentang|untuk|ke|di|pada))?\b\s*/i, '')
+    .replace(/^(?:update|add|put|document|write|include|record|append|configure|perbarui|memperbarui|tambahkan|menambahkan|masukkan|memasukkan|catat|mencatat|konfigurasi|mengonfigurasi|atur|mengatur)\s+(?:(?:the|our|this|a|an|new|existing|current|sebuah|suatu|baru)\s+)*(?:README|documentation|dokumentasi|docs|guide|panduan|changelog)(?:\s+(?:for|with|about|on|to|in|into|regarding|of|tentang|untuk|ke|di|pada))?\b\s*/i, '')
     .replace(/^(?:(?:to|untuk)\s+)?(?:add|create|build|integrate|implement|document|explain|describe|menambahkan|membuat|membangun|mengintegrasikan|mengimplementasikan|mendokumentasikan|menjelaskan)\s+/i, '')
     .replace(/\s+(?:to|in|into|on|for|di|ke|pada)\s+(?:(?:the|our|this)\s+)?(?:README|documentation|dokumentasi|docs|guide|panduan|changelog)\s*$/i, '')
     .replace(/^(?:add|include|put|record|append|tambahkan|masukkan|catat)\s+/i, '')
@@ -3915,8 +3915,8 @@ function extractAmbiguousTargetMeta(clause, { fallback = 'this change' } = {}) {
 }
 
 const POLITE_PREFIX_RE = /^(?:(?:please|kindly|tolong|mohon|just|only|first|also|cukup|hanya|pertama)\s+|(?:can|could|would|will)\s+you\s+(?:please\s+)?|(?:bisa(?:kah)?|dapatkah)\s+(?:kamu\s+|anda\s+)?(?:tolong\s+)?)+/i;
-const MUTATING_ACTION_RE = /\b(?:fix|implement|add|create|build|refactor|optimize|update|change|alter|configure|adjust|remove|erase|delete|drop|truncate|wipe|purge|flush|clear|rotate|disable|allow|rename|execute|run|migrate|patch|write|break|harden|enable|redesign|integrate|modify|make|improve|secure|encrypt|hash|deploy|reset|revise|hapus|ubah|perbaiki|tambah(?:kan)?|buat|migrasi|kosongkan|hilangkan|bersihkan|nonaktifkan|matikan|perbarui|ganti|modifikasi|implementasikan|atur\s+ulang)\b/i;
-const READ_ONLY_PREFIX_RE = /^(?:explain|describe|show(?:\s+me)?|list|what\s+(?:is|are|does|do)|where\s+(?:is|are|does|do)|why\s+(?:is|are|does|do)|how\s+(?:does|do|is|are)|does|do\s+(?!not\b)(?:we|the|our|these|those|this)|is|are|summarize|read|inspect|check|examine|verify|confirm|validate|assess|evaluate|analyze|compare|find\s+where|locate\s+where|trace\s+why|walk\s+through|understand|jelaskan|tunjukkan|lihat|di\s*mana|mengapa|apakah|bagaimana|periksa|verifikasi|evaluasi|analisis|bandingkan)\b/i;
+const MUTATING_ACTION_RE = /\b(?:fix|implement|add|create|build|refactor|optimize|update|change|alter|configure|adjust|remove|erase|delete|drop|truncate|wipe|purge|flush|clear|rotate|disable|allow|rename|execute|run|migrate|patch|write|break|harden|enable|redesign|integrate|modify|make|improve|secure|encrypt|hash|deploy|reset|revise|hapus|menghapus|ubah|mengubah|perbaiki|memperbaiki|tambah(?:kan)?|menambah(?:kan)?|buat|membuat|migrasi|memigrasikan|kosongkan|mengosongkan|hilangkan|menghilangkan|bersihkan|membersihkan|nonaktifkan|menonaktifkan|matikan|mematikan|perbarui|memperbarui|ganti|mengganti|modifikasi|memodifikasi|implementasikan|mengimplementasikan|integrasikan|mengintegrasikan|konfigurasi|mengonfigurasi|amankan|mengamankan|enkripsi|mengenkripsi|rombak|merombak|atur\s+ulang|mengatur\s+ulang)\b/i;
+const READ_ONLY_PREFIX_RE = /^(?:explain|describe|show(?:\s+me)?|list|what\s+(?:is|are|does|do)|where\s+(?:is|are|does|do)|why\s+(?:is|are|does|do)|how\s+(?:does|do|is|are)|does|do\s+(?!not\b)(?:we|the|our|these|those|this)|is|are|summarize|read|inspect|check|examine|verify|confirm|validate|assess|evaluate|analyze|compare|find\s+where|locate\s+where|trace\s+why|walk\s+through|understand|jelaskan|menjelaskan|uraikan|menguraikan|tunjukkan|menunjukkan|lihat|melihat|di\s*mana|mengapa|apakah|bagaimana|rangkum|merangkum|baca|membaca|periksa|memeriksa|cek|mengecek|verifikasi|memverifikasi|evaluasi|mengevaluasi|analisis|menganalisis|bandingkan|membandingkan|telusuri|menelusuri|pahami|memahami)\b/i;
 const READ_ONLY_TEST_PREFIX_RE = /^(?:test|uji)\b|^(?:run|execute|jalankan)\s+(?:the\s+)?(?:unit\s+|integration\s+|regression\s+|e2e\s+)?tests?\b|^(?:validate|verify|verifikasi)\b.*\bby\s+running\s+tests?\b/i;
 const IMPL_SYMPTOM_OR_OP_RE = /\b(?:investigate|debug|diagnose|troubleshoot|is\s+slow|is\s+broken|doesn't\s+work|does\s+not\s+work|intermittently|breaking\s+(?:api|change|migration)|(?:database\s+)?schema\s+migration)\b/i;
 const EDUCATIONAL_NEGATION_RE = /\b(?:should\s+not|must\s+not|never|avoid|without|don't|do\s+not|jangan|tidak\s+boleh|dilarang|hindari)\s+(?:be\s+)?(?:deleted?|dropped?|truncated?|wiped?|purged?|modified|changed|altered|updated|removed?|erased?|executed|migrated|broken|bypassing|hapus|ubah)\b/gi;
@@ -3952,12 +3952,12 @@ function classifyIntent(featurePrompt) {
   const AMBIGUOUS_DOC_ADD_RE = /\b(?:to\s+(?:add|create|build|integrate)|untuk\s+(?:menambahkan|tambah|membuat|buat|membangun|bangun|mengintegrasikan|integrasikan))\s+(?:(?:a|an|the|new|sebuah|suatu)\s+)?(?:[\w"'$&-]+\s+){0,4}(?:[\w-]+-)?(?:endpoint|api|middleware|integration|integrasi|service|layanan|feature|fitur|route|rute|webhook|gateway|worker|handler|pipeline|job|module|modul|migration|migrasi)\b/i;
   const AMBIGUOUS_ADD_TO_DOC_RE = /^(?:add|create|put|tambahkan|buat|masukkan)\s+(?:(?:a|an|the|new|sebuah|suatu)\s+)?(?:[\w-]+\s+){0,4}(?:[\w-]+-)?(?:endpoint|api|middleware|integration|integrasi|service|layanan|route|rute|webhook|gateway|worker|handler|pipeline|job|module|modul)(?:\s+[\w-]+){0,4}\s+(?:to|in|into|ke|di|pada)\s+(?:the\s+)?(?:readme|docs?|documentation|dokumentasi|guide|panduan|changelog)\b/i;
   const AMBIGUOUS_CONFIG_DOC_RE = /^(?:configure|setup|set\s+up|konfigurasi|atur(?:\s+ulang)?)\s+(?:the\s+)?(?:docs?|documentation|dokumentasi|readme|panduan)\b/i;
-  const CODE_MUTATION_NOUN_RE = /\b(?:api|endpoint|sql|database|backend|frontend|css|ui|auth(?:entication|orization)?|oauth|jwt|rbac|session|login|security|permissions?|access[-\s]+(?:rules?|grant|control|policies?)|hak\s+akses|izin\s+akun|aturan\s+akses|otorisasi|pemulihan\s+akun|validasi\s+(?:sesi|token|null)|hash\s+password|null\s+check|validation|refactor|implement|build|bug|billing|payment|refund|settlement|fee|ledger|tax|subscription|reconciliation|pembayaran|penagihan|tagihan|pengembalian\s+dana|pelunasan|schema|migration|records?|data|accounts?|akun|integration|metadata|canonical|sitemap)\b/i;
+  const CODE_MUTATION_NOUN_RE = /\b(?:api|endpoint|sql|database|backend|frontend|css|ui|auth(?:entication|orization)?|oauth|jwt|rbac|session|login|security|permissions?|access[-\s]+(?:rules?|grant|control|policies?)|hak\s+akses|izin\s+akun|aturan\s+akses|kebijakan\s+akses|otorisasi|pemulihan\s+akun|validasi\s+(?:sesi|token|null)|hash\s+password|null\s+check|validation|refactor|implement|build|bug|billing|payment|refund|settlement|fee|ledger|tax|subscription|reconciliation|pembayaran|penagihan|tagihan|pengembalian\s+dana|pelunasan|pajak|perpajakan|pembukuan|faktur|pencairan\s+dana|biaya\s+transaksi|rekonsiliasi(?:\s+(?:keuangan|transaksi|pembayaran))?|layanan|fitur|rute|schema|migration|records?|data|accounts?|akun|integration|metadata|canonical|sitemap)\b/i;
 
   const SEO_SPECIALIST_RE = /\b(?:seo\s+audit|audit\s+(?:the\s+)?(?:seo|canonical|sitemap|structured\s+data)|review\s+(?:the\s+)?sitemap|improve\s+seo\s+metadata|sitemap|robots\.txt|json-ld|meta\s+tags)\b/i;
   const RESEARCH_SPECIALIST_RE = /\b(?:research|evaluate\s+(?:the\s+)?(?:sdk|library|framework)|compare\s+(?:the\s+)?(?:latest\s+|current\s+)?(?:oauth\s+)?(?:sdks?|libraries|tools|frameworks))\b/i;
   const UI_UX_SPECIALIST_RE = /\b(?:ui\/ux|wireframe|design\s+(?:the\s+)?(?:new\s+)?(?:checkout\s+|dashboard\s+|screen|ui\b|spec)|create\s+(?:a\s+)?(?:dashboard\s+|ui\s+)?(?:design|wireframe)|user\s+journey|redesign\s+the\s+onboarding)\b/i;
-  const REVIEW_SPECIALIST_RE = /\b(?:code\s+review|security\s+review|(?:review|tinjau)\s+(?:this|the|pr|pull\s+request|diff|commit|ui\b|(?:[\w\s-]+\s+)?(?:architecture|arsitektur|system|sistem|guide|journey|code|implementation|implementasi|schema|ui)\b)|audit\s+(?:the\s+)?(?:existing\s+|current\s+)?(?:api|database|schema|code|repo|security|oauth|jwt|auth(?:entication|orization)?|access(?:[-\s]+(?:control|rules?|policies?))?|aturan\s+akses|kebijakan\s+otorisasi|otorisasi|payment|billing))\b/i;
+  const REVIEW_SPECIALIST_RE = /\b(?:code\s+review|security\s+review|(?:review|tinjau|meninjau)\s+(?:this|the|pr|pull\s+request|diff|commit|ui\b|(?:[\w\s-]+\s+)?(?:architecture|arsitektur|system|sistem|guide|journey|code|implementation|implementasi|schema|ui)\b)|(?:audit|mengaudit)\s+(?:the\s+)?(?:existing\s+|current\s+)?(?:api|database|schema|code|repo|security|oauth|jwt|auth(?:entication|orization)?|access(?:[-\s]+(?:control|rules?|policies?))?|aturan\s+akses|kebijakan\s+otorisasi|otorisasi|payment|billing))\b/i;
 
   const affirmativeOperations = [];
   const negatedOperations = [];
@@ -4031,8 +4031,8 @@ function classifyIntent(featurePrompt) {
       continue;
     }
 
-    const startsWithDocVerb = /^(?:document|dokumentasikan|tuliskan\s+panduan)\b/i.test(cleaned);
-    const afterDocVerb = startsWithDocVerb ? cleaned.replace(/^(?:document|dokumentasikan|tuliskan\s+panduan)\b/i, '').trim() : '';
+    const startsWithDocVerb = /^(?:document|dokumentasikan|mendokumentasikan|tuliskan\s+panduan|menuliskan\s+panduan)\b/i.test(cleaned);
+    const afterDocVerb = startsWithDocVerb ? cleaned.replace(/^(?:document|dokumentasikan|mendokumentasikan|tuliskan\s+panduan|menuliskan\s+panduan)\b/i, '').trim() : '';
     const isPureDocClause = !hasInfinitiveCodeMutation && (
       (startsWithDocVerb && !MUTATING_ACTION_RE.test(afterDocVerb))
       || (
@@ -4227,8 +4227,8 @@ function classifyRisk(featurePrompt, { prdPath = null, riskOverride = null, init
   const combinedText = `${promptText} ${pathsText}`.trim();
 
   const destructiveRe = /\b(?:(?:drop|flush|reset)\s+(?:(?:the|all)\s+)?(?:(?:production|prod)\s+)?(?:tables?|database|db|schema|collection)|truncate\b|rm\s+-rf|(?:delete|clear)\s+(?:all\s+)?(?:(?:customer|user|prod|production)\s+)*(?:records?|rows?)(?:\s+in\s+(?:prod|production))?|delete\s+all|remove\s+(?:all\s+)?(?:customer|user)\s+accounts?\s+in\s+bulk|erase\s+(?:historical\s+|all\s+)?(?:(?:customer|user|prod|production)\s+)*data|(?:hapus|bersihkan)\s+(?:(?:massal|seluruh|semua)\s+)+(?:data|rekaman|akun|tabel|database)(?:\s+(?:pelanggan|pengguna|customer|user|transaksi))?(?:\s+di\s+(?:produksi|production))?|kosongkan\s+(?:database|db|tabel)(?:\s+(?:produksi|production))?|hilangkan\s+(?:seluruh|semua)\s+data|hapus\s+tabel\b.*\bpermanen|wipe\b|purge\b|irreversible|production[- ]data|destroy\s+(?:data|db|database)|mass\s+delet\w*|reset\s+production|nuke\b)\b/i;
-  const securityBoundaryRe = /\b(?:auth(?:entication|orization)?\s+(?:bypass|policies?|policy|middleware|checks?|rules?|architecture|module)|authorization|pemeriksaan\s+autentikasi|jwt|oauth(?:\s+(?:policy|scopes?))?|rbac|idor|csrf|xss|cors\s+wildcard|refresh[-\s]+token|token\s+rotation|sql\s*injection|command\s*injection|path\s*traversal|ssrf|secrets?|credentials?|signing\s+keys?|kunci\s+enkripsi|session\s+cookie|httponly|samesite|password\s+hash\w*|hash\s+password|hashing|encrypt(?:ion)?|decrypt(?:ion)?|object[- ]level\s+auth\w*|permission\s+(?:check|enforcement)|(?:account|role|user|customer)\s+permissions?|(?:account\s+)?access[-\s]+(?:rules?|grant\s+mappings?|control|policies?)|user\s+role\s+assignment|session\s+validation|login\s+flow|account\s+recovery|hak\s+akses(?:\s+pengguna)?|izin\s+akun|aturan\s+akses|pembagian\s+hak\s+pengguna|kebijakan\s+otorisasi|validasi\s+(?:sesi|token)|pemulihan\s+akun|security[- ]sensitive|security\s+boundary|(?:improve|harden|fix|update|disable|nonaktifkan)\s+(?:security|csrf|auth(?:entication|orization)?)|break\s+(?:public\s+)?api|breaking\s+(?:api|change|migration)|(?:production\s+)?(?:database\s+)?schema\s+migration|database\s+migration|(?:database|schema)\b.*\bmigration|migrate\s+(?:the\s+)?(?:(?:customer|user|production|prod)\s+)?(?:database\s+)?schema|billing\s+(?:calculation|logic|rules|engine|correction)|refund\s+(?:calculation|logic|processing|checkout|api|endpoint)|perhitungan\s+refund|payment\s+(?:fee|fees|processing|gateway|refund|endpoint|api|integration|architecture|system)|fee\s+(?:calculation|formulas?)|settlement(?:\s+rules)?|chargeback|reconciliation|financial\s+ledger|tax\s+calculation|subscription\s+charging|invoice\s+generation\s+logic|penagihan|perhitungan\s+(?:tagihan|pajak|pengembalian\s+dana)|biaya\s+transaksi|pengembalian\s+dana|pelunasan|rekonsiliasi\s+keuangan|pencatatan\s+transaksi|aturan\s+(?:tagihan|settlement)|logika\s+pembayaran)\b/i;
-  const authOrPaymentLogicRe = /\b(?:implement|fix|add|update|change|alter|configure|harden|refactor|migrate|rotate|disable|allow|verify|validate|bypass|execute|make|improve|secure|ubah|perbaiki|ganti|perbarui|modifikasi|nonaktifkan|matikan|atur\s+ulang)\b.*\b(?:authentication|authorization|autentikasi|account\s+recovery|user\s+permissions?|account\s+permissions?|role\s+permissions?|access[-\s]+(?:rules?|grant|control|policies?)|login\s+flow|session\s+(?:token|validation|cookie)|oauth|jwt|csrf|cors|hak\s+akses|izin\s+akun|aturan\s+akses|otorisasi|pemulihan\s+akun|validasi\s+(?:sesi|token)|hash\s+password|payment\s+(?:transaction\s+|fee\s+)?(?:processing|gateway|webhook|charge|refund|calculation|formulas?|endpoint|api)|billing\s+(?:calculation|engine|webhook|charge|rules)|checkout\s+(?:flow|api|payment|refund)|pembayaran|penagihan|tagihan|pengembalian\s+dana|perhitungan\s+refund|settlement|stripe)\b/i;
+  const securityBoundaryRe = /\b(?:auth(?:entication|orization)?\s+(?:bypass|policies?|policy|middleware|checks?|rules?|architecture|module)|authorization|pemeriksaan\s+autentikasi|jwt|oauth(?:\s+(?:policy|scopes?))?|rbac|idor|csrf|xss|cors\s+wildcard|refresh[-\s]+token|token\s+rotation|sql\s*injection|command\s*injection|path\s*traversal|ssrf|secrets?|credentials?|signing\s+keys?|kunci\s+enkripsi|session\s+cookie|httponly|samesite|password\s+hash\w*|hash\s+password|hashing|encrypt(?:ion)?|decrypt(?:ion)?|object[- ]level\s+auth\w*|permission\s+(?:check|enforcement)|(?:account|role|user|customer)\s+permissions?|(?:account\s+)?access[-\s]+(?:rules?|grant\s+mappings?|control|policies?)|user\s+role\s+assignment|session\s+validation|login\s+flow|account\s+recovery|hak\s+akses(?:\s+pengguna)?|izin\s+akun|aturan\s+akses|kebijakan\s+akses|pembagian\s+hak\s+pengguna|kebijakan\s+otorisasi|validasi\s+(?:sesi|token)|pemulihan\s+akun|security[- ]sensitive|security\s+boundary|(?:improve|harden|fix|update|disable|nonaktifkan|menonaktifkan)\s+(?:security|csrf|auth(?:entication|orization)?)|break\s+(?:public\s+)?api|breaking\s+(?:api|change|migration)|(?:production\s+)?(?:database\s+)?schema\s+migration|database\s+migration|(?:database|schema)\b.*\bmigration|migrate\s+(?:the\s+)?(?:(?:customer|user|production|prod)\s+)?(?:database\s+)?schema|billing\s+(?:calculation|logic|rules|engine|correction)|refund\s+(?:calculation|logic|processing|checkout|api|endpoint)|perhitungan\s+refund|payment\s+(?:fee|fees|processing|gateway|refund|endpoint|api|integration|architecture|system)|fee\s+(?:calculation|formulas?)|settlement(?:\s+rules)?|chargeback|reconciliation|financial\s+ledger|tax\s+calculation|subscription\s+charging|invoice\s+generation\s+logic|penagihan|perhitungan\s+(?:tagihan|pajak|pengembalian\s+dana)|perpajakan|pembukuan(?:\s+faktur)?|pencairan\s+dana|biaya\s+transaksi|pengembalian\s+dana|pelunasan|rekonsiliasi(?:\s+(?:keuangan|transaksi|pembayaran))?|pencatatan\s+transaksi|aturan\s+(?:tagihan|penagihan|settlement)|logika\s+pembayaran)\b/i;
+  const authOrPaymentLogicRe = /\b(?:implement|fix|add|update|change|alter|configure|harden|refactor|migrate|rotate|disable|allow|verify|validate|bypass|execute|make|improve|secure|ubah|mengubah|perbaiki|memperbaiki|ganti|mengganti|perbarui|memperbarui|modifikasi|memodifikasi|nonaktifkan|menonaktifkan|matikan|mematikan|atur\s+ulang|mengatur\s+ulang|implementasikan|mengimplementasikan|tambahkan|menambahkan)\b.*\b(?:authentication|authorization|autentikasi|account\s+recovery|user\s+permissions?|account\s+permissions?|role\s+permissions?|access[-\s]+(?:rules?|grant|control|policies?)|login\s+flow|session\s+(?:token|validation|cookie)|oauth|jwt|csrf|cors|hak\s+akses|izin\s+akun|aturan\s+akses|kebijakan\s+akses|otorisasi|pemulihan\s+akun|validasi\s+(?:sesi|token)|hash\s+password|payment\s+(?:transaction\s+|fee\s+)?(?:processing|gateway|webhook|charge|refund|calculation|formulas?|endpoint|api)|billing\s+(?:calculation|engine|webhook|charge|rules)|checkout\s+(?:flow|api|payment|refund)|pembayaran|penagihan|tagihan|pengembalian\s+dana|perhitungan\s+(?:refund|pajak)|perpajakan|pembukuan|faktur|pencairan\s+dana|rekonsiliasi|settlement|stripe)\b/i;
   const isUiStylingOnly = /\b(?:css|style|styling|alignment|align|padding|margin|color|theme|dark\s+mode|light\s+mode|toggle|icon|label|font|spacing|layout|responsive|hover|tooltip|placeholder|wording|button\s+text|sidebar|modal)\b/i.test(promptText)
     && !destructiveRe.test(combinedText)
     && !securityBoundaryRe.test(combinedText)
@@ -4859,7 +4859,48 @@ function readCliTextFile(filePath, usage) {
   }
 }
 
-function emitRouteDecision(out, { includeBrief = false, compact = false, taskText = '(task)' } = {}) {
+function compactRecoveryState(recoveryState) {
+  if (!recoveryState || typeof recoveryState !== 'object') return recoveryState;
+  const slim = {
+    selectionMode: recoveryState.selectionMode,
+    mode: recoveryState.mode,
+    profile: recoveryState.profile,
+    riskFloor: recoveryState.riskFloor,
+  };
+  if (recoveryState.prdPath) slim.prdPath = recoveryState.prdPath;
+  if (Array.isArray(recoveryState.affectedPaths) && recoveryState.affectedPaths.length > 0) {
+    slim.affectedPaths = recoveryState.affectedPaths;
+  }
+  if (Array.isArray(recoveryState.pendingAgents) && recoveryState.pendingAgents.length > 0) {
+    slim.pendingAgents = recoveryState.pendingAgents;
+  }
+  if (Array.isArray(recoveryState.unresolvedOperations) && recoveryState.unresolvedOperations.length > 0) {
+    slim.unresolvedOperations = recoveryState.unresolvedOperations;
+  }
+  if (Array.isArray(recoveryState.orderedOperations) && recoveryState.orderedOperations.length > 0) {
+    slim.orderedOperations = recoveryState.orderedOperations;
+  }
+  if (recoveryState.preservedIntent && typeof recoveryState.preservedIntent === 'object') {
+    const nonEmpty = {};
+    for (const [k, v] of Object.entries(recoveryState.preservedIntent)) {
+      if (Array.isArray(v) && v.length > 0) nonEmpty[k] = v;
+    }
+    if (Object.keys(nonEmpty).length > 0) slim.preservedIntent = nonEmpty;
+  }
+  return slim;
+}
+
+function writePrivateStateFile(filePath, recoveryState) {
+  const payload = `${JSON.stringify({ recoveryState: compactRecoveryState(recoveryState) })}\n`;
+  fs.writeFileSync(filePath, payload, { encoding: 'utf8', mode: 0o600 });
+  try {
+    fs.chmodSync(filePath, 0o600);
+  } catch {
+    // Best-effort POSIX permission hardening; Windows ACLs govern NTFS files.
+  }
+}
+
+function emitRouteDecision(out, { includeBrief = false, compact = false, taskText = '(task)', stateFileWritten = null, cleanedUpStateFile = false } = {}) {
   if (out.ok && includeBrief && out.profile !== 'FULL' && Array.isArray(out.selectedAgents) && out.selectedAgents.length > 0) {
     const { buildDailyBrief } = require('./context-pack.js');
     const briefRes = buildDailyBrief({
@@ -4898,7 +4939,9 @@ function emitRouteDecision(out, { includeBrief = false, compact = false, taskTex
     if (out.clarificationQuestion) slim.clarificationQuestion = out.clarificationQuestion;
     if (out.pendingAgents && out.pendingAgents.length > 0) slim.pendingAgents = out.pendingAgents;
     if (out.preservedOperations && out.preservedOperations.length > 0) slim.preservedOperations = out.preservedOperations;
-    if (out.recoveryState) slim.recoveryState = out.recoveryState;
+    if (stateFileWritten) slim.stateFile = stateFileWritten;
+    if (cleanedUpStateFile) slim.cleanedUpStateFile = true;
+    if (out.recoveryState && !stateFileWritten) slim.recoveryState = compactRecoveryState(out.recoveryState);
     if (out.affectedPaths && out.affectedPaths.length > 0) slim.affectedPaths = out.affectedPaths;
     if (out.escalatedSafeguards && out.escalatedSafeguards.length > 0) slim.escalatedSafeguards = out.escalatedSafeguards;
     if (out.dailyBrief) slim.dailyBrief = out.dailyBrief;
@@ -4915,8 +4958,8 @@ function main(argv) {
     console.log([
       'Usage: node workflow-check.js <command> <path>',
       '  mode [--] <raw arguments>        Parse /ship-feature arguments into mode, selection, prompt, and PRD JSON',
-      '  route [--] <raw arguments>       Parse arguments and compute AUTO/MANUAL profile, risk, and selected agents',
-      '  clarify --state-file <path>|--state <json> [--brief] [--compact] [--] <clarification> Resume routing after clarification (--state-file preferred)',
+      '  route [--write-state <path>] [--] <raw arguments> Parse arguments and compute AUTO/MANUAL profile, risk, and selected agents',
+      '  clarify --state-file <path>|--state <json> [--cleanup] [--brief] [--compact] [--] <clarification> Resume routing after clarification (--state-file preferred)',
       '  escalate --agent <id> --reason <text> [options] Compute incremental dynamic escalation plan',
       '  hash <file>                      Print sha256:<short> for artifact staleness tracking',
       '  revision <task-contract.md>      Print deterministic revision id of sections 1-14',
@@ -4941,6 +4984,7 @@ function main(argv) {
     let initialRisk = null;
     let includeBrief = false;
     let compact = false;
+    let writeStatePath = null;
     const affectedPaths = [];
     const cleaned = [];
     for (let i = 0; i < rawArgs.length; i += 1) {
@@ -4949,6 +4993,18 @@ function main(argv) {
         includeBrief = true;
       } else if (tok === '--compact') {
         compact = true;
+      } else if (tok === '--write-state') {
+        if (i + 1 >= rawArgs.length || rawArgs[i + 1].startsWith('--')) {
+          console.log(JSON.stringify({ ok: false, error: 'Missing path value for --write-state.' }, null, 2));
+          return 1;
+        }
+        writeStatePath = rawArgs[++i];
+      } else if (tok.startsWith('--write-state=')) {
+        writeStatePath = tok.slice('--write-state='.length);
+        if (!writeStatePath) {
+          console.log(JSON.stringify({ ok: false, error: 'Missing path value for --write-state=.' }, null, 2));
+          return 1;
+        }
       } else if (tok === '--initial-risk') {
         if (i + 1 >= rawArgs.length || rawArgs[i + 1].startsWith('--')) {
           const errRes = { ok: false, error: 'Missing value for --initial-risk. Expected LOW, MEDIUM, HIGH, or CRITICAL.' };
@@ -5004,7 +5060,12 @@ function main(argv) {
     const routed = classifyAndRoute({ ...parsed, riskOverride, initialRisk, affectedPaths });
     const { usage: _omitUsage, ...compactParsed } = parsed;
     const out = { ...compactParsed, ...routed };
-    emitRouteDecision(out, { includeBrief, compact, taskText: parsed.featurePrompt || '(PRD-backed task)' });
+    let stateFileWritten = null;
+    if (writeStatePath && routed.ok && routed.recoveryState) {
+      writePrivateStateFile(writeStatePath, routed.recoveryState);
+      stateFileWritten = writeStatePath;
+    }
+    emitRouteDecision(out, { includeBrief, compact, taskText: parsed.featurePrompt || '(PRD-backed task)', stateFileWritten });
     return routed.ok ? 0 : 1;
   }
   if (cmd === 'clarify') {
@@ -5013,6 +5074,7 @@ function main(argv) {
     let stateFile = null;
     let includeBrief = false;
     let compact = false;
+    let cleanupState = false;
     const textParts = [];
     let afterDashDash = false;
     for (let i = 0; i < rawArgs.length; i += 1) {
@@ -5023,6 +5085,8 @@ function main(argv) {
         includeBrief = true;
       } else if (!afterDashDash && tok === '--compact') {
         compact = true;
+      } else if (!afterDashDash && tok === '--cleanup') {
+        cleanupState = true;
       } else if (!afterDashDash && tok === '--state') {
         if (i + 1 >= rawArgs.length) {
           console.log(JSON.stringify({ ok: false, error: 'Missing JSON value for --state.' }, null, 2));
@@ -5068,7 +5132,24 @@ function main(argv) {
       : parsedState;
     const clarificationText = textParts.join(' ').trim();
     const routed = resumeAfterClarification(recovery, clarificationText);
-    emitRouteDecision(routed, { includeBrief, compact, taskText: routed.resolvedPrompt || clarificationText || '(clarified task)' });
+    let stateFileWritten = null;
+    let cleanedUpStateFile = false;
+    if (stateFile && routed.ok) {
+      if (!routed.requiresClarification && cleanupState) {
+        fs.rmSync(stateFile, { force: true });
+        cleanedUpStateFile = true;
+      } else if (routed.requiresClarification) {
+        writePrivateStateFile(stateFile, routed.recoveryState);
+        stateFileWritten = stateFile;
+      }
+    }
+    emitRouteDecision(routed, {
+      includeBrief,
+      compact,
+      taskText: routed.resolvedPrompt || clarificationText || '(clarified task)',
+      stateFileWritten,
+      cleanedUpStateFile,
+    });
     return routed.ok ? 0 : 1;
   }
   if (cmd === 'escalate') {

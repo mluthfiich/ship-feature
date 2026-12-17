@@ -1244,3 +1244,99 @@ test('Indonesian ambiguity classification, broader domain coverage, and --state-
     fs.rmSync(stateFile, { force: true });
   }
 });
+
+test('Indonesian morphology, HIGH/FULL financial risk, and --write-state / --cleanup temp state lifecycle', () => {
+  const { spawnSync } = require('node:child_process');
+  const fs = require('node:fs');
+  const os = require('node:os');
+  const path = require('node:path');
+  const wfCli = path.join(__dirname, '..', 'skills', 'ship-feature', 'scripts', 'workflow-check.js');
+
+  // 1. Active/passive Indonesian morphology + HIGH/FULL financial risk
+  const highFinancialIdPrompts = [
+    'Implementasikan perhitungan pajak dan pembukuan faktur.',
+    'Memperbarui layanan rekonsiliasi transaksi dan pencairan dana.',
+    'Mengimplementasikan aturan penagihan dan biaya transaksi.',
+  ];
+  for (const prompt of highFinancialIdPrompts) {
+    const res = wf.classifyAndRoute({ featurePrompt: prompt });
+    assert.strictEqual(res.requiresClarification, false, prompt);
+    assert.strictEqual(res.intentState, 'IMPLEMENTATION', prompt);
+    assert.strictEqual(res.risk, 'HIGH', prompt);
+    assert.strictEqual(res.profile, 'FULL', prompt);
+    assert.ok(res.selectedAgents.includes('backend-engineer'), prompt);
+    for (const m of MANDATORY) assert.ok(res.selectedAgents.includes(m), `${prompt} includes ${m}`);
+    assert.strictEqual(res.verification.approvalRequired, true, prompt);
+  }
+
+  // Indonesian active read-only morphology ("Menjelaskan...", "Menganalisis...") never mutates
+  for (const roId of [
+    'Menjelaskan alur rekonsiliasi keuangan dan perhitungan pajak.',
+    'Menganalisis aturan penagihan dan pencairan dana.',
+  ]) {
+    const res = wf.classifyAndRoute({ featurePrompt: roId });
+    assert.strictEqual(res.requiresClarification, false, roId);
+    assert.strictEqual(res.intentState, 'READ_ONLY', roId);
+    assert.strictEqual(res.risk, 'LOW', roId);
+    assert.deepStrictEqual(res.selectedAgents, [], roId);
+  }
+
+  // Indonesian ambiguous financial prompt preserves HIGH/FULL when clarified as "kode dan dokumentasi"
+  const ambigIdFin = wf.classifyAndRoute({
+    featurePrompt: 'Memperbarui README untuk menambahkan layanan perpajakan dan rekonsiliasi keuangan.',
+  });
+  assert.strictEqual(ambigIdFin.requiresClarification, true);
+  assert.strictEqual(ambigIdFin.risk, 'HIGH');
+  const resolvedIdFin = wf.resumeAfterClarification(ambigIdFin.recoveryState, 'kode dan dokumentasi');
+  assert.strictEqual(resolvedIdFin.requiresClarification, false);
+  assert.strictEqual(resolvedIdFin.intentState, 'IMPLEMENTATION');
+  assert.strictEqual(resolvedIdFin.risk, 'HIGH');
+  assert.strictEqual(resolvedIdFin.profile, 'FULL');
+
+  // 2. --write-state + --cleanup temp state file lifecycle & token-compact stdout
+  const tmpState = path.join(os.tmpdir(), `sf-write-cleanup-${process.pid}.json`);
+  try {
+    const routeOut = spawnSync(
+      process.execPath,
+      [wfCli, 'route', '--write-state', tmpState, '--brief', '--compact', '--', 'Perbarui README untuk menambahkan layanan rekonsiliasi keuangan.'],
+      { encoding: 'utf8' },
+    );
+    assert.strictEqual(routeOut.status, 0, routeOut.stderr);
+    const rJson = JSON.parse(routeOut.stdout);
+    assert.strictEqual(rJson.stateFile, tmpState);
+    assert.strictEqual(rJson.recoveryState, undefined, 'compact stdout omits redundant recoveryState when --write-state is used');
+    assert.strictEqual(fs.existsSync(tmpState), true);
+    if (process.platform !== 'win32') {
+      assert.strictEqual(fs.statSync(tmpState).mode & 0o777, 0o600, 'POSIX state file must be 0600');
+    }
+
+    // Still-ambiguous reply ("yes") retains temp state file and keeps HIGH risk
+    const stillOut = spawnSync(
+      process.execPath,
+      [wfCli, 'clarify', '--state-file', tmpState, '--cleanup', '--compact', '--', 'yes'],
+      { encoding: 'utf8' },
+    );
+    assert.strictEqual(stillOut.status, 0, stillOut.stderr);
+    const sJson = JSON.parse(stillOut.stdout);
+    assert.strictEqual(sJson.requiresClarification, true);
+    assert.strictEqual(sJson.risk, 'HIGH');
+    assert.strictEqual(sJson.cleanedUpStateFile, undefined);
+    assert.strictEqual(fs.existsSync(tmpState), true, 'file preserved across ambiguous round');
+
+    // Resolved reply ("kode dan dokumentasi") cleans up temp state file automatically
+    const doneOut = spawnSync(
+      process.execPath,
+      [wfCli, 'clarify', '--state-file', tmpState, '--cleanup', '--brief', '--compact', '--', 'kode dan dokumentasi'],
+      { encoding: 'utf8' },
+    );
+    assert.strictEqual(doneOut.status, 0, doneOut.stderr);
+    const dJson = JSON.parse(doneOut.stdout);
+    assert.strictEqual(dJson.requiresClarification, undefined);
+    assert.strictEqual(dJson.intentState, 'IMPLEMENTATION');
+    assert.strictEqual(dJson.risk, 'HIGH');
+    assert.strictEqual(dJson.cleanedUpStateFile, true);
+    assert.strictEqual(fs.existsSync(tmpState), false, '--cleanup removed temp state file');
+  } finally {
+    fs.rmSync(tmpState, { force: true });
+  }
+});
