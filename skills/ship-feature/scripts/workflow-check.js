@@ -3943,6 +3943,7 @@ function classifyIntent(featurePrompt) {
   const testingOperations = [];
   const specialistOperations = [];
   const ambiguousOperations = [];
+  const orderedOperations = [];
   let lastBucket = null;
 
   for (const { clause, connector } of clauseEntries) {
@@ -3951,7 +3952,9 @@ function classifyIntent(featurePrompt) {
 
     // 1. Read-only test / verification execution clause (without mutating code)
     if (READ_ONLY_TEST_PREFIX_RE.test(cleaned) && !MUTATING_ACTION_RE.test(cleaned.replace(/\bby\s+running\s+tests?\b/i, ''))) {
-      testingOperations.push(cleaned || normalized);
+      const val = cleaned || normalized;
+      testingOperations.push(val);
+      orderedOperations.push({ kind: 'testing', clause: val });
       lastBucket = 'testing';
       continue;
     }
@@ -3963,7 +3966,9 @@ function classifyIntent(featurePrompt) {
       && !RESEARCH_SPECIALIST_RE.test(cleaned)
       && !/\binvestigate\b/i.test(cleaned);
     if (isReadOnly) {
-      readOnlyOperations.push(cleaned || normalized);
+      const val = cleaned || normalized;
+      readOnlyOperations.push(val);
+      orderedOperations.push({ kind: 'readOnly', clause: val });
       lastBucket = 'readonly';
       continue;
     }
@@ -3974,6 +3979,7 @@ function classifyIntent(featurePrompt) {
     //    with "Document why..." continue into step 4.
     if (IMPERATIVE_NEGATION_PREFIX_RE.test(normalized)) {
       negatedOperations.push(clause);
+      orderedOperations.push({ kind: 'negated', clause });
       lastBucket = 'negated';
       continue;
     }
@@ -3991,11 +3997,15 @@ function classifyIntent(featurePrompt) {
       const targetLabel = targetMatch ? targetMatch[1].trim() : 'this change';
       const docMatch = cleaned.match(/\b(README|documentation|docs|guide|changelog)\b/i);
       const docLabel = docMatch ? docMatch[1] : 'documentation';
-      ambiguousOperations.push({
+      const ambigEntry = {
         clause,
+        targetLabel,
+        docLabel,
         reason: 'Ambiguous documentation vs implementation phrasing',
         clarificationQuestion: `Do you want me to document existing ${targetLabel} in ${docLabel}, or implement/modify ${targetLabel} as well?`,
-      });
+      };
+      ambiguousOperations.push(ambigEntry);
+      orderedOperations.push({ kind: 'ambiguous', clause, targetLabel, docLabel });
       lastBucket = 'ambiguous';
       continue;
     }
@@ -4012,6 +4022,7 @@ function classifyIntent(featurePrompt) {
     );
     if (isPureDocClause) {
       documentationOperations.push(clause);
+      orderedOperations.push({ kind: 'documentation', clause });
       lastBucket = 'doc';
       continue;
     }
@@ -4020,6 +4031,7 @@ function classifyIntent(featurePrompt) {
     const isNegated = CLAUSE_NEGATION_RE.test(normalized) || (!cleaned && normalized.length > 0);
     if (isNegated) {
       negatedOperations.push(clause);
+      orderedOperations.push({ kind: 'negated', clause });
       lastBucket = 'negated';
       continue;
     }
@@ -4030,21 +4042,25 @@ function classifyIntent(featurePrompt) {
     if (!clauseHasImplVerb) {
       if (SEO_SPECIALIST_RE.test(cleaned) && !/\b(?:private\s+dashboard|authenticated|internal\s+tool)\b/i.test(cleaned)) {
         specialistOperations.push({ kind: 'seo', clause });
+        orderedOperations.push({ kind: 'specialist', role: 'seo', clause });
         lastBucket = 'specialist';
         continue;
       }
       if (RESEARCH_SPECIALIST_RE.test(cleaned)) {
         specialistOperations.push({ kind: 'research', clause });
+        orderedOperations.push({ kind: 'specialist', role: 'research', clause });
         lastBucket = 'specialist';
         continue;
       }
       if (UI_UX_SPECIALIST_RE.test(cleaned)) {
         specialistOperations.push({ kind: 'ui-ux', clause });
+        orderedOperations.push({ kind: 'specialist', role: 'ui-ux', clause });
         lastBucket = 'specialist';
         continue;
       }
       if (REVIEW_SPECIALIST_RE.test(cleaned)) {
         specialistOperations.push({ kind: 'review', clause });
+        orderedOperations.push({ kind: 'specialist', role: 'review', clause });
         lastBucket = 'specialist';
         continue;
       }
@@ -4053,7 +4069,9 @@ function classifyIntent(featurePrompt) {
     // 7. Affirmative implementation / bug-symptom / migration clause
     const hasExplicitImplAction = MUTATING_ACTION_RE.test(cleaned) || IMPL_SYMPTOM_OR_OP_RE.test(cleaned);
     if (hasExplicitImplAction) {
-      affirmativeOperations.push(cleaned || clause);
+      const val = cleaned || clause;
+      affirmativeOperations.push(val);
+      orderedOperations.push({ kind: 'affirmative', clause: val });
       lastBucket = 'affirmative';
       continue;
     }
@@ -4065,8 +4083,9 @@ function classifyIntent(featurePrompt) {
     //    "but", "lalu", "kemudian") are NEVER silently discarded.
     const isDirectAndContinuation = connector === 'and' || connector === 'dan';
     if (isDirectAndContinuation && lastBucket && lastBucket !== 'ambiguous' && lastBucket !== 'negated') {
+      const addition = (lastBucket === 'doc' || lastBucket === 'specialist') ? clause : (cleaned || clause);
       if (lastBucket === 'affirmative' && affirmativeOperations.length > 0) {
-        affirmativeOperations[affirmativeOperations.length - 1] += ` ${cleaned || clause}`;
+        affirmativeOperations[affirmativeOperations.length - 1] += ` ${addition}`;
       } else if (lastBucket === 'readonly' && readOnlyOperations.length > 0) {
         readOnlyOperations[readOnlyOperations.length - 1] += ` ${cleaned || normalized}`;
       } else if (lastBucket === 'doc' && documentationOperations.length > 0) {
@@ -4076,15 +4095,21 @@ function classifyIntent(featurePrompt) {
       } else if (lastBucket === 'specialist' && specialistOperations.length > 0) {
         specialistOperations[specialistOperations.length - 1].clause += ` ${clause}`;
       }
+      if (orderedOperations.length > 0) {
+        orderedOperations[orderedOperations.length - 1].clause += ` ${addition}`;
+      }
       continue;
     }
 
     // 9. Unrecognized / action-less clause -> AMBIGUOUS (never silently assume implementation)
     ambiguousOperations.push({
       clause,
+      targetLabel: clause,
+      docLabel: null,
       reason: 'Unrecognized or action-less request; intent requires clarification',
       clarificationQuestion: `What action should be taken for "${clause}" (for example: inspect/explain, document, or implement a specific change)?`,
     });
+    orderedOperations.push({ kind: 'ambiguous', clause, targetLabel: clause, docLabel: null });
     lastBucket = 'ambiguous';
   }
 
@@ -4136,6 +4161,7 @@ function classifyIntent(featurePrompt) {
     testingOperations,
     specialistOperations,
     ambiguousOperations,
+    orderedOperations,
     affirmativeText,
     readOnlyText,
     specialistText,
@@ -4522,6 +4548,7 @@ function classifyAndRoute({
       affectedPaths: pathsList,
       pendingAgents,
       unresolvedOperations: intent.ambiguousOperations.map((a) => a.clause),
+      orderedOperations: intent.orderedOperations.map((o) => ({ ...o })),
       preservedIntent: {
         affirmative: [...intent.affirmativeOperations],
         readOnly: [...intent.readOnlyOperations],
@@ -4535,8 +4562,12 @@ function classifyAndRoute({
   return result;
 }
 
-// Re-route cleanly after a user clarifies an ambiguous turn without losing any
-// preserved non-ambiguous operations, manual agent selection, mode, PRD, or paths.
+// Re-route cleanly after a user clarifies an ambiguous turn:
+// - Binds short clarification replies ("document only", "both", "implement it", "explain only",
+//   "skip it") to the exact unresolvedOperations target so no domain/risk context is lost.
+// - Refuses non-disambiguating confirmations ("yes", "ok", "lanjut", "either") and retains
+//   unresolvedOperations + monotonic riskFloor across repeated clarification rounds.
+// - Preserves original operation order and deduplicates repeated clauses during reclassification.
 function resumeAfterClarification(recoveryState, clarificationText) {
   if (!recoveryState || typeof recoveryState !== 'object') {
     return { ok: false, error: 'Missing recoveryState for clarification resume.' };
@@ -4545,17 +4576,137 @@ function resumeAfterClarification(recoveryState, clarificationText) {
   if (!clarified) {
     return { ok: false, error: 'Clarification response cannot be empty.' };
   }
+
   const p = recoveryState.preservedIntent || {};
-  const parts = [
-    clarified,
-    ...(Array.isArray(p.affirmative) ? p.affirmative : []),
-    ...(Array.isArray(p.readOnly) ? p.readOnly : []),
-    ...(Array.isArray(p.documentation) ? p.documentation : []),
-    ...(Array.isArray(p.testing) ? p.testing : []),
-    ...(Array.isArray(p.specialist) ? p.specialist.map((s) => (typeof s === 'string' ? s : s.clause)) : []),
-    ...(Array.isArray(p.negated) ? p.negated : []),
-  ].filter(Boolean);
-  const combinedPrompt = parts.join('; ');
+  const ordered = Array.isArray(recoveryState.orderedOperations) && recoveryState.orderedOperations.length > 0
+    ? recoveryState.orderedOperations.map((o) => ({ ...o }))
+    : [
+      ...(Array.isArray(recoveryState.unresolvedOperations) ? recoveryState.unresolvedOperations.map((c) => ({ kind: 'ambiguous', clause: c })) : []),
+      ...(Array.isArray(p.affirmative) ? p.affirmative.map((c) => ({ kind: 'affirmative', clause: c })) : []),
+      ...(Array.isArray(p.readOnly) ? p.readOnly.map((c) => ({ kind: 'readOnly', clause: c })) : []),
+      ...(Array.isArray(p.documentation) ? p.documentation.map((c) => ({ kind: 'documentation', clause: c })) : []),
+      ...(Array.isArray(p.testing) ? p.testing.map((c) => ({ kind: 'testing', clause: c })) : []),
+      ...(Array.isArray(p.specialist) ? p.specialist.map((s) => ({ kind: 'specialist', clause: typeof s === 'string' ? s : s.clause })) : []),
+      ...(Array.isArray(p.negated) ? p.negated.map((c) => ({ kind: 'negated', clause: c })) : []),
+    ];
+
+  const normKey = (s) => String(s || '').toLowerCase().replace(/[^\w\s-]/g, '').replace(/\s+/g, ' ').trim();
+  const extractMeta = (entry) => {
+    const clause = String(entry.clause || '').trim();
+    const targetMatch = clause.match(/\b(oauth\s+policy(?:\s+changes?)?|(?:payment|refund|billing|auth(?:entication)?|api|backend)\s+(?:endpoint|api|middleware|integration|service|route|webhook)|(?:endpoint|api|middleware|integration|service|route|webhook))\b/i);
+    const docMatch = clause.match(/\b(README|documentation|docs|guide|changelog)\b/i);
+    return {
+      targetLabel: entry.targetLabel || (targetMatch ? targetMatch[1].trim() : clause),
+      docLabel: entry.docLabel !== undefined ? entry.docLabel : (docMatch ? docMatch[1] : null),
+    };
+  };
+
+  const STILL_AMBIGUOUS_REPLY_RE = /^(?:yes|yeah|yep|ok|okay|sure|ya|iya|oke|lanjut|continue|proceed|either|maybe|terserah|bebas|not\s+sure|belum\s+yakin|both\?)[!.?]*$/i;
+  const DOC_ONLY_REPLY_RE = /^(?:(?:only\s+|just\s+|hanya\s+)?(?:doc|docs|documentation|readme|dokumentasi)(?:\s+only|\s+saja)?|(?:just\s+|only\s+|hanya\s+)?(?:document|dokumentasikan)(?:\s+(?:it|only|saja|existing|the\s+existing(?:\s+one)?))?)[!.?]*$/i;
+  const BOTH_OR_IMPL_REPLY_RE = /^(?:both|keduanya|dua-duanya|doc(?:s)?\s*(?:\+|and|&)\s*(?:code|impl(?:ement(?:ation)?)?)|(?:code|impl(?:ement(?:ation)?))\s*(?:\+|and|&)\s*doc(?:s)?|(?:implement(?:asikan)?|code)\s+(?:and\s+document|dan\s+dokumentasikan|as\s+well|juga|too)|(?:also\s+)?implement(?:asikan)?(?:\s+(?:it|them|as\s+well|juga|too))?)[!.?]*$/i;
+  const READ_ONLY_REPLY_RE = /^(?:(?:only\s+|just\s+|cukup\s+|hanya\s+)?(?:read[- ]?only|inspect|explain|analyze|analysis|check|analisis|jelaskan|periksa)(?:\s+(?:it|only|saja))?)[!.?]*$/i;
+  const SKIP_REPLY_RE = /^(?:skip(?:\s+it)?|ignore(?:\s+it)?|drop(?:\s+it)?|omit(?:\s+it)?|cancel(?:\s+that)?|tidak\s+perlu|abaikan(?:\s+saja)?|lewati(?:\s+saja)?)[!.?]*$/i;
+  const PRONOUN_RE = /\b(?:it|them|this|that|itu|tersebut)\b/i;
+
+  const hasPreservedNonAmbiguous = ordered.some((o) => o.kind !== 'ambiguous');
+  const unresolvedIndices = ordered.map((o, idx) => (o.kind === 'ambiguous' ? idx : -1)).filter((i) => i >= 0);
+
+  let finalClauses = [];
+  if (STILL_AMBIGUOUS_REPLY_RE.test(clarified)) {
+    // Non-disambiguating reply ("yes", "ok", "lanjut"): keep every original clause intact
+    // so the ambiguity gate remains active with original unresolvedOperations + riskFloor.
+    finalClauses = ordered.map((o) => o.clause);
+  } else if (DOC_ONLY_REPLY_RE.test(clarified)) {
+    for (const entry of ordered) {
+      if (entry.kind === 'ambiguous') {
+        const { targetLabel, docLabel } = extractMeta(entry);
+        finalClauses.push(`Document existing ${targetLabel} in ${docLabel || 'documentation'}`);
+      } else {
+        finalClauses.push(entry.clause);
+      }
+    }
+  } else if (BOTH_OR_IMPL_REPLY_RE.test(clarified)) {
+    for (const entry of ordered) {
+      if (entry.kind === 'ambiguous') {
+        const { targetLabel, docLabel } = extractMeta(entry);
+        finalClauses.push(docLabel
+          ? `Implement ${targetLabel} and document it in ${docLabel}`
+          : `Implement ${targetLabel}`);
+      } else {
+        finalClauses.push(entry.clause);
+      }
+    }
+  } else if (READ_ONLY_REPLY_RE.test(clarified)) {
+    for (const entry of ordered) {
+      if (entry.kind === 'ambiguous') {
+        const { targetLabel } = extractMeta(entry);
+        finalClauses.push(`Explain ${targetLabel}`);
+      } else {
+        finalClauses.push(entry.clause);
+      }
+    }
+  } else if (SKIP_REPLY_RE.test(clarified)) {
+    for (const entry of ordered) {
+      if (entry.kind === 'ambiguous') {
+        if (!hasPreservedNonAmbiguous) {
+          const { targetLabel } = extractMeta(entry);
+          finalClauses.push(`Do not modify ${targetLabel}`);
+        }
+      } else {
+        finalClauses.push(entry.clause);
+      }
+    }
+  } else {
+    // Explicit or pronoun-bound clarification text: substitute pronouns with targetLabel
+    // when no concrete domain noun is named, replace addressed ambiguous slot(s) in-place,
+    // and keep unaddressed ambiguous operations when multiple existed.
+    let usedClarified = false;
+    const clarifiedHasMultiTarget = unresolvedIndices.length > 1;
+    const clarifiedLow = clarified.toLowerCase();
+    for (let i = 0; i < ordered.length; i += 1) {
+      const entry = ordered[i];
+      if (entry.kind !== 'ambiguous') {
+        finalClauses.push(entry.clause);
+        continue;
+      }
+      const { targetLabel } = extractMeta(entry);
+      const targetTokens = targetLabel.toLowerCase().split(/\s+/).filter((t) => t.length >= 3);
+      const addressesThis = !clarifiedHasMultiTarget
+        || targetTokens.some((tok) => clarifiedLow.includes(tok));
+      if (addressesThis) {
+        if (!usedClarified) {
+          const bound = (PRONOUN_RE.test(clarified) && !targetTokens.some((tok) => clarifiedLow.includes(tok)))
+            ? clarified.replace(PRONOUN_RE, targetLabel)
+            : clarified;
+          finalClauses.push(bound);
+          usedClarified = true;
+        }
+      } else {
+        finalClauses.push(entry.clause);
+      }
+    }
+    if (!usedClarified) finalClauses.unshift(clarified);
+  }
+
+  // Deduplicate repeated clauses (e.g. when user restates a preserved operation in their
+  // clarification) while preserving exact first-seen operation order.
+  const dedupedClauses = [];
+  const seenKeys = new Set();
+  for (const rawEntry of finalClauses) {
+    const subClauses = String(rawEntry || '').split(/(?:;|\.(?=\s|$))/).map((c) => c.trim()).filter(Boolean);
+    for (const sc of subClauses) {
+      const key = normKey(sc);
+      if (!key || seenKeys.has(key)) continue;
+      // Also avoid re-adding a standalone preserved clause already contained verbatim inside
+      // an earlier compound clarification clause.
+      const alreadyContained = [...seenKeys].some((existing) => existing.length > key.length && existing.includes(key));
+      if (alreadyContained) continue;
+      seenKeys.add(key);
+      dedupedClauses.push(sc);
+    }
+  }
+
+  const combinedPrompt = dedupedClauses.join('; ');
   const resolvedIntent = classifyIntent(combinedPrompt);
   const keepRiskFloor = resolvedIntent.requiresClarification
     && recoveryState.riskFloor
@@ -4572,7 +4723,7 @@ function resumeAfterClarification(recoveryState, clarificationText) {
     && recoveryState.pendingAgents.length > 0
     && !isNonMutatingResolution;
 
-  return classifyAndRoute({
+  const routed = classifyAndRoute({
     featurePrompt: combinedPrompt,
     prdPath: recoveryState.prdPath || null,
     mode: recoveryState.mode || 'standard',
@@ -4581,6 +4732,10 @@ function resumeAfterClarification(recoveryState, clarificationText) {
     initialRisk: keepRiskFloor ? recoveryState.riskFloor : null,
     affectedPaths: Array.isArray(recoveryState.affectedPaths) ? recoveryState.affectedPaths : [],
   });
+  if (routed.ok) {
+    routed.resolvedPrompt = combinedPrompt;
+  }
+  return routed;
 }
 
 // Dynamic escalation: add only missing agents when a discovery warrants it,
@@ -4704,6 +4859,56 @@ function readCliTextFile(filePath, usage) {
   }
 }
 
+function emitRouteDecision(out, { includeBrief = false, compact = false, taskText = '(task)' } = {}) {
+  if (out.ok && includeBrief && out.profile !== 'FULL' && Array.isArray(out.selectedAgents) && out.selectedAgents.length > 0) {
+    const { buildDailyBrief } = require('./context-pack.js');
+    const briefRes = buildDailyBrief({
+      task: taskText,
+      category: out.category,
+      profile: out.profile,
+      risk: out.risk,
+      selection: out.selectionMode.toUpperCase(),
+      selectedAgents: out.selectedAgents,
+      relevantPaths: out.profile === 'COORDINATED' && (!out.affectedPaths || out.affectedPaths.length === 0)
+        ? ['(assign during targeted discovery)']
+        : out.affectedPaths,
+      acceptance: out.profile === 'COORDINATED'
+        ? [`Verify "${taskText}" behavior and integration tests`]
+        : [],
+    });
+    if (briefRes.ok) out.dailyBrief = briefRes.markdown;
+  }
+  if (compact) {
+    const slim = {
+      ok: out.ok,
+      intentState: out.intentState,
+      mode: out.mode,
+      selectionMode: out.selectionMode,
+      profile: out.profile,
+      risk: out.risk,
+      category: out.category,
+      selectedAgents: out.selectedAgents,
+      needsDiscovery: out.needsDiscovery,
+      verification: out.verification,
+    };
+    if (out.prdPath) slim.prdPath = out.prdPath;
+    if (out.resolvedPrompt) slim.resolvedPrompt = out.resolvedPrompt;
+    if (out.requiresClarification) slim.requiresClarification = true;
+    if (out.directOrchestrator) slim.directOrchestrator = out.directOrchestrator;
+    if (out.clarificationQuestion) slim.clarificationQuestion = out.clarificationQuestion;
+    if (out.pendingAgents && out.pendingAgents.length > 0) slim.pendingAgents = out.pendingAgents;
+    if (out.preservedOperations && out.preservedOperations.length > 0) slim.preservedOperations = out.preservedOperations;
+    if (out.recoveryState) slim.recoveryState = out.recoveryState;
+    if (out.affectedPaths && out.affectedPaths.length > 0) slim.affectedPaths = out.affectedPaths;
+    if (out.escalatedSafeguards && out.escalatedSafeguards.length > 0) slim.escalatedSafeguards = out.escalatedSafeguards;
+    if (out.dailyBrief) slim.dailyBrief = out.dailyBrief;
+    if (!out.ok && out.error) slim.error = out.error;
+    console.log(JSON.stringify(slim));
+  } else {
+    console.log(JSON.stringify(out, null, 2));
+  }
+}
+
 function main(argv) {
   const [cmd, target] = argv;
   if (!cmd || cmd === '-h' || cmd === '--help') {
@@ -4711,6 +4916,7 @@ function main(argv) {
       'Usage: node workflow-check.js <command> <path>',
       '  mode [--] <raw arguments>        Parse /ship-feature arguments into mode, selection, prompt, and PRD JSON',
       '  route [--] <raw arguments>       Parse arguments and compute AUTO/MANUAL profile, risk, and selected agents',
+      '  clarify --state <json>|--state-file <path> [--brief] [--compact] [--] <clarification> Resume routing after clarification',
       '  escalate --agent <id> --reason <text> [options] Compute incremental dynamic escalation plan',
       '  hash <file>                      Print sha256:<short> for artifact staleness tracking',
       '  revision <task-contract.md>      Print deterministic revision id of sections 1-14',
@@ -4798,52 +5004,71 @@ function main(argv) {
     const routed = classifyAndRoute({ ...parsed, riskOverride, initialRisk, affectedPaths });
     const { usage: _omitUsage, ...compactParsed } = parsed;
     const out = { ...compactParsed, ...routed };
-    if (routed.ok && includeBrief && routed.profile !== 'FULL' && routed.selectedAgents.length > 0) {
-      const { buildDailyBrief } = require('./context-pack.js');
-      const briefRes = buildDailyBrief({
-        task: parsed.featurePrompt || '(PRD-backed task)',
-        category: routed.category,
-        profile: routed.profile,
-        risk: routed.risk,
-        selection: routed.selectionMode.toUpperCase(),
-        selectedAgents: routed.selectedAgents,
-        relevantPaths: routed.profile === 'COORDINATED' && (!routed.affectedPaths || routed.affectedPaths.length === 0)
-          ? ['(assign during targeted discovery)']
-          : routed.affectedPaths,
-        acceptance: routed.profile === 'COORDINATED'
-          ? [`Verify "${parsed.featurePrompt || 'task'}" behavior and integration tests`]
-          : [],
-      });
-      if (briefRes.ok) out.dailyBrief = briefRes.markdown;
+    emitRouteDecision(out, { includeBrief, compact, taskText: parsed.featurePrompt || '(PRD-backed task)' });
+    return routed.ok ? 0 : 1;
+  }
+  if (cmd === 'clarify') {
+    const rawArgs = argv.slice(1);
+    let stateJson = null;
+    let stateFile = null;
+    let includeBrief = false;
+    let compact = false;
+    const textParts = [];
+    let afterDashDash = false;
+    for (let i = 0; i < rawArgs.length; i += 1) {
+      const tok = rawArgs[i];
+      if (!afterDashDash && tok === '--') {
+        afterDashDash = true;
+      } else if (!afterDashDash && tok === '--brief') {
+        includeBrief = true;
+      } else if (!afterDashDash && tok === '--compact') {
+        compact = true;
+      } else if (!afterDashDash && tok === '--state') {
+        if (i + 1 >= rawArgs.length) {
+          console.log(JSON.stringify({ ok: false, error: 'Missing JSON value for --state.' }, null, 2));
+          return 1;
+        }
+        stateJson = rawArgs[++i];
+      } else if (!afterDashDash && tok.startsWith('--state=')) {
+        stateJson = tok.slice('--state='.length);
+      } else if (!afterDashDash && tok === '--state-file') {
+        if (i + 1 >= rawArgs.length) {
+          console.log(JSON.stringify({ ok: false, error: 'Missing path value for --state-file.' }, null, 2));
+          return 1;
+        }
+        stateFile = rawArgs[++i];
+      } else if (!afterDashDash && tok.startsWith('--state-file=')) {
+        stateFile = tok.slice('--state-file='.length);
+      } else {
+        textParts.push(tok);
+      }
     }
-    if (compact) {
-      const slim = {
-        ok: out.ok,
-        intentState: out.intentState,
-        mode: out.mode,
-        selectionMode: out.selectionMode,
-        profile: out.profile,
-        risk: out.risk,
-        category: out.category,
-        selectedAgents: out.selectedAgents,
-        needsDiscovery: out.needsDiscovery,
-        verification: out.verification,
-      };
-      if (out.prdPath) slim.prdPath = out.prdPath;
-      if (out.requiresClarification) slim.requiresClarification = true;
-      if (out.directOrchestrator) slim.directOrchestrator = out.directOrchestrator;
-      if (out.clarificationQuestion) slim.clarificationQuestion = out.clarificationQuestion;
-      if (out.pendingAgents && out.pendingAgents.length > 0) slim.pendingAgents = out.pendingAgents;
-      if (out.preservedOperations && out.preservedOperations.length > 0) slim.preservedOperations = out.preservedOperations;
-      if (out.recoveryState) slim.recoveryState = out.recoveryState;
-      if (out.affectedPaths && out.affectedPaths.length > 0) slim.affectedPaths = out.affectedPaths;
-      if (out.escalatedSafeguards && out.escalatedSafeguards.length > 0) slim.escalatedSafeguards = out.escalatedSafeguards;
-      if (out.dailyBrief) slim.dailyBrief = out.dailyBrief;
-      if (!out.ok && out.error) slim.error = out.error;
-      console.log(JSON.stringify(slim));
-    } else {
-      console.log(JSON.stringify(out, null, 2));
+    if (stateFile) {
+      const content = readCliTextFile(stateFile, 'Usage: workflow-check.js clarify --state-file <path> [--brief] [--compact] -- <clarification>');
+      if (content === null) {
+        console.log(JSON.stringify({ ok: false, error: `Cannot read recovery state file "${stateFile}".` }, null, 2));
+        return 1;
+      }
+      stateJson = content;
     }
+    if (!stateJson) {
+      console.log(JSON.stringify({ ok: false, error: 'Missing --state <json> or --state-file <path> for clarify.' }, null, 2));
+      return 1;
+    }
+    let parsedState;
+    try {
+      parsedState = JSON.parse(stateJson);
+    } catch (err) {
+      console.log(JSON.stringify({ ok: false, error: `Invalid JSON for recoveryState: ${err.message}` }, null, 2));
+      return 1;
+    }
+    // Accept either a raw recoveryState object or the full route JSON containing .recoveryState
+    const recovery = (parsedState && typeof parsedState === 'object' && parsedState.recoveryState && typeof parsedState.recoveryState === 'object')
+      ? parsedState.recoveryState
+      : parsedState;
+    const clarificationText = textParts.join(' ').trim();
+    const routed = resumeAfterClarification(recovery, clarificationText);
+    emitRouteDecision(routed, { includeBrief, compact, taskText: routed.resolvedPrompt || clarificationText || '(clarified task)' });
     return routed.ok ? 0 : 1;
   }
   if (cmd === 'escalate') {

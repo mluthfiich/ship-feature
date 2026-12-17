@@ -862,3 +862,174 @@ test('P1 Governance contract: ambiguity vs discovery separation, full operation 
   assert.strictEqual(wf.resumeAfterClarification(null, 'clarify').ok, false);
   assert.strictEqual(wf.resumeAfterClarification(pureAmbig.recoveryState, '   ').ok, false);
 });
+
+test('P1/P2 Clarification recovery: short answers bound to unresolvedOperations, multi-round loops, order, dedup, and CLI clarify', () => {
+  const { spawnSync } = require('node:child_process');
+  const fs = require('node:fs');
+  const os = require('node:os');
+  const path = require('node:path');
+  const wfCli = path.join(__dirname, '..', 'skills', 'ship-feature', 'scripts', 'workflow-check.js');
+
+  // 1. Short doc-only replies ("document only", "docs only", "dokumentasi saja") bind to unresolved target
+  const ambigDoc = wf.classifyAndRoute(wf.parseInvocation('--agent backend-engineer Update README to add a payment endpoint.'));
+  for (const reply of ['document only', 'docs only', 'dokumentasi saja', 'README only']) {
+    const res = wf.resumeAfterClarification(ambigDoc.recoveryState, reply);
+    assert.strictEqual(res.ok, true, `${reply}: ${res.error}`);
+    assert.strictEqual(res.requiresClarification, false, reply);
+    assert.strictEqual(res.intentState, 'DOCUMENTATION', reply);
+    assert.strictEqual(res.risk, 'LOW', reply);
+    assert.strictEqual(res.profile, 'QUICK', reply);
+    assert.deepStrictEqual(res.selectedAgents, [], reply);
+    assert.match(res.resolvedPrompt, /payment endpoint/i, `binds target for "${reply}"`);
+    assert.match(res.resolvedPrompt, /README/i, `binds doc target for "${reply}"`);
+  }
+
+  // 2. Short implementation / "both" replies bind to unresolved payment endpoint -> HIGH / FULL / backend-engineer
+  for (const reply of ['both', 'keduanya', 'implement as well', 'implement', 'code + docs']) {
+    const res = wf.resumeAfterClarification(ambigDoc.recoveryState, reply);
+    assert.strictEqual(res.ok, true, `${reply}: ${res.error}`);
+    assert.strictEqual(res.requiresClarification, false, reply);
+    assert.strictEqual(res.intentState, 'IMPLEMENTATION', reply);
+    assert.strictEqual(res.risk, 'HIGH', `preserves HIGH risk for "${reply}"`);
+    assert.strictEqual(res.profile, 'FULL', reply);
+    assert.ok(res.selectedAgents.includes('backend-engineer'), reply);
+    for (const m of MANDATORY) assert.ok(res.selectedAgents.includes(m), `${reply} includes ${m}`);
+    assert.strictEqual(res.verification.approvalRequired, true, reply);
+  }
+
+  // 3. Pronoun-bound and read-only short replies on action-less sensitive topic ("Payment gateway.")
+  const bareTopic = wf.classifyAndRoute({ featurePrompt: 'Payment gateway.' });
+  assert.strictEqual(bareTopic.requiresClarification, true);
+  for (const roReply of ['explain only', 'jelaskan saja', 'inspect it']) {
+    const res = wf.resumeAfterClarification(bareTopic.recoveryState, roReply);
+    assert.strictEqual(res.requiresClarification, false, roReply);
+    assert.strictEqual(res.intentState, 'READ_ONLY', roReply);
+    assert.strictEqual(res.risk, 'LOW', roReply);
+    assert.deepStrictEqual(res.selectedAgents, [], roReply);
+    assert.match(res.resolvedPrompt, /Payment gateway/i, roReply);
+  }
+  const implIt = wf.resumeAfterClarification(bareTopic.recoveryState, 'Implement it.');
+  assert.strictEqual(implIt.requiresClarification, false);
+  assert.strictEqual(implIt.intentState, 'IMPLEMENTATION');
+  assert.strictEqual(implIt.risk, 'HIGH');
+  assert.strictEqual(implIt.profile, 'FULL');
+  assert.ok(implIt.selectedAgents.includes('backend-engineer'));
+
+  // 4. "skip it" drops unresolved op and keeps preserved ops (or becomes NEGATED when alone)
+  const mixed = wf.classifyAndRoute({
+    featurePrompt: 'Inspect auth logs, update README to add a payment endpoint, and modify refund calculation.',
+    selectionMode: 'manual',
+    selectedAgents: ['backend-engineer'],
+  });
+  const skippedMixed = wf.resumeAfterClarification(mixed.recoveryState, 'skip it');
+  assert.strictEqual(skippedMixed.requiresClarification, false);
+  assert.strictEqual(skippedMixed.intentState, 'IMPLEMENTATION');
+  assert.strictEqual(skippedMixed.risk, 'HIGH');
+  assert.doesNotMatch(skippedMixed.resolvedPrompt, /payment endpoint/i);
+  assert.match(skippedMixed.resolvedPrompt, /Inspect auth logs.*modify refund calculation/i);
+
+  const skippedAlone = wf.resumeAfterClarification(ambigDoc.recoveryState, 'skip it');
+  assert.strictEqual(skippedAlone.requiresClarification, false);
+  assert.strictEqual(skippedAlone.intentState, 'NEGATED');
+  assert.strictEqual(skippedAlone.risk, 'LOW');
+  assert.deepStrictEqual(skippedAlone.selectedAgents, []);
+
+  // 5. Bare confirmations ("yes", "ok", "lanjut", "either") NEVER bypass ambiguity;
+  //    repeated clarification preserves unresolvedOperations, pendingAgents, and riskFloor
+  let currentState = mixed.recoveryState;
+  for (const nonAnswer of ['yes', 'ok', 'ya', 'lanjut', 'either']) {
+    const blocked = wf.resumeAfterClarification(currentState, nonAnswer);
+    assert.strictEqual(blocked.ok, true, nonAnswer);
+    assert.strictEqual(blocked.requiresClarification, true, `"${nonAnswer}" must stay blocked`);
+    assert.strictEqual(blocked.directOrchestrator, 'clarification-required', nonAnswer);
+    assert.strictEqual(blocked.risk, 'HIGH', nonAnswer);
+    assert.deepStrictEqual(blocked.selectedAgents, [], nonAnswer);
+    assert.deepStrictEqual(blocked.pendingAgents, ['backend-engineer'], nonAnswer);
+    assert.strictEqual(blocked.recoveryState.unresolvedOperations.length, 1, nonAnswer);
+    assert.strictEqual(blocked.recoveryState.preservedIntent.affirmative.length, 1, nonAnswer);
+    currentState = blocked.recoveryState;
+  }
+  // Round 3 finally resolves with "document only" and preserves exact operation order:
+  // [Inspect auth logs] -> [Document existing payment endpoint in README] -> [modify refund calculation]
+  const resolvedRound3 = wf.resumeAfterClarification(currentState, 'document only');
+  assert.strictEqual(resolvedRound3.requiresClarification, false);
+  assert.strictEqual(resolvedRound3.intentState, 'IMPLEMENTATION');
+  assert.strictEqual(resolvedRound3.risk, 'HIGH');
+  assert.strictEqual(resolvedRound3.profile, 'FULL');
+  assert.ok(resolvedRound3.selectedAgents.includes('backend-engineer'));
+  const parts = resolvedRound3.resolvedPrompt.split(';').map((s) => s.trim());
+  assert.strictEqual(parts.length, 3, `exact 3 ordered operations: ${resolvedRound3.resolvedPrompt}`);
+  assert.match(parts[0], /^Inspect auth logs$/i);
+  assert.match(parts[1], /^Document existing payment endpoint in README$/i);
+  assert.match(parts[2], /^modify refund calculation$/i);
+
+  // 6. Deduplication when user repeats a preserved operation in their clarification
+  const repeatedOp = wf.resumeAfterClarification(
+    mixed.recoveryState,
+    'Document the existing payment endpoint in README, and modify refund calculation.',
+  );
+  assert.strictEqual(repeatedOp.requiresClarification, false);
+  const refundMatches = repeatedOp.resolvedPrompt.match(/modify refund calculation/gi) || [];
+  assert.strictEqual(refundMatches.length, 1, `no duplicate preserved op: ${repeatedOp.resolvedPrompt}`);
+
+  // 7. Partial multi-ambiguity clarification resolves addressed op and keeps unaddressed op blocked
+  const twoAmbig = wf.classifyAndRoute({
+    featurePrompt: 'Update README to add a payment endpoint, configure documentation to explain OAuth policy changes, and fix null check in API handler.',
+  });
+  assert.strictEqual(twoAmbig.recoveryState.unresolvedOperations.length, 2);
+  const partial1 = wf.resumeAfterClarification(twoAmbig.recoveryState, 'Document existing payment endpoint in README only.');
+  assert.strictEqual(partial1.requiresClarification, true, 'OAuth ambiguity still unresolved');
+  assert.strictEqual(partial1.recoveryState.unresolvedOperations.length, 1);
+  assert.match(partial1.recoveryState.unresolvedOperations[0], /OAuth policy/i);
+  const partial2 = wf.resumeAfterClarification(partial1.recoveryState, 'document only');
+  assert.strictEqual(partial2.requiresClarification, false, 'both ambiguities now resolved');
+  assert.strictEqual(partial2.intentState, 'IMPLEMENTATION');
+  assert.ok(partial2.selectedAgents.includes('backend-engineer'));
+
+  // 8. CLI `workflow-check.js clarify` end-to-end (--state, --state-file, --brief, --compact, fail-closed)
+  const routeCli = spawnSync(
+    process.execPath,
+    [wfCli, 'route', '--brief', '--compact', '--', '--agent', 'backend-engineer', 'Update README to add a payment endpoint.'],
+    { encoding: 'utf8' },
+  );
+  assert.strictEqual(routeCli.status, 0, routeCli.stderr);
+  const clarifyCli = spawnSync(
+    process.execPath,
+    [wfCli, 'clarify', '--state', routeCli.stdout.trim(), '--brief', '--compact', '--', 'document only'],
+    { encoding: 'utf8' },
+  );
+  assert.strictEqual(clarifyCli.status, 0, clarifyCli.stderr);
+  const clarifyJson = JSON.parse(clarifyCli.stdout);
+  assert.strictEqual(clarifyJson.ok, true);
+  assert.strictEqual(clarifyJson.requiresClarification, undefined);
+  assert.strictEqual(clarifyJson.intentState, 'DOCUMENTATION');
+  assert.strictEqual(clarifyJson.risk, 'LOW');
+  assert.deepStrictEqual(clarifyJson.selectedAgents, []);
+
+  // --state-file round-trip with still-ambiguous "yes"
+  const tmpFile = path.join(os.tmpdir(), `sf-clarify-state-${process.pid}.json`);
+  fs.writeFileSync(tmpFile, routeCli.stdout.trim(), 'utf8');
+  try {
+    const stillCli = spawnSync(
+      process.execPath,
+      [wfCli, 'clarify', '--state-file', tmpFile, '--compact', '--', 'yes'],
+      { encoding: 'utf8' },
+    );
+    assert.strictEqual(stillCli.status, 0, stillCli.stderr);
+    const stillJson = JSON.parse(stillCli.stdout);
+    assert.strictEqual(stillJson.requiresClarification, true);
+    assert.strictEqual(stillJson.directOrchestrator, 'clarification-required');
+    assert.deepStrictEqual(stillJson.selectedAgents, []);
+  } finally {
+    fs.rmSync(tmpFile, { force: true });
+  }
+
+  // Fail-closed CLI error handling
+  const missingStateCli = spawnSync(process.execPath, [wfCli, 'clarify', '--', 'document only'], { encoding: 'utf8' });
+  assert.strictEqual(missingStateCli.status, 1);
+  assert.match(JSON.parse(missingStateCli.stdout).error, /Missing --state/);
+
+  const badJsonCli = spawnSync(process.execPath, [wfCli, 'clarify', '--state', '{bad', '--', 'document only'], { encoding: 'utf8' });
+  assert.strictEqual(badJsonCli.status, 1);
+  assert.match(JSON.parse(badJsonCli.stdout).error, /Invalid JSON/);
+});
