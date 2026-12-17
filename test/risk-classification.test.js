@@ -1340,3 +1340,92 @@ test('Indonesian morphology, HIGH/FULL financial risk, and --write-state / --cle
     fs.rmSync(tmpState, { force: true });
   }
 });
+
+test('P1/P2 State-file hardening: refuses unmanaged overwrite, symlink, unmanaged cleanup, and fails closed on I/O errors', () => {
+  const { spawnSync } = require('node:child_process');
+  const fs = require('node:fs');
+  const os = require('node:os');
+  const path = require('node:path');
+  const wfCli = path.join(__dirname, '..', 'skills', 'ship-feature', 'scripts', 'workflow-check.js');
+
+  const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'sf-state-hardening-'));
+  try {
+    // 1. route --write-state refuses to overwrite an existing unmanaged file
+    const unmanagedFile = path.join(tmpDir, 'user-notes.json');
+    const originalContent = JSON.stringify({
+      recoveryState: {
+        selectionMode: 'auto',
+        mode: 'standard',
+        profile: 'FULL',
+        riskFloor: 'HIGH',
+        unresolvedOperations: ['Update README to add a payment endpoint'],
+        orderedOperations: [{ kind: 'ambiguous', clause: 'Update README to add a payment endpoint', targetLabel: 'payment endpoint', docLabel: 'README' }],
+      },
+      userNote: 'DO_NOT_DELETE',
+    });
+    fs.writeFileSync(unmanagedFile, originalContent, 'utf8');
+
+    const overwriteBlocked = spawnSync(
+      process.execPath,
+      [wfCli, 'route', '--write-state', unmanagedFile, '--compact', '--', 'Update README to add a payment endpoint.'],
+      { encoding: 'utf8' },
+    );
+    assert.strictEqual(overwriteBlocked.status, 1);
+    const owJson = JSON.parse(overwriteBlocked.stdout);
+    assert.strictEqual(owJson.ok, false);
+    assert.strictEqual(owJson.errorCode, 'UNMANAGED_STATE_FILE');
+    assert.strictEqual(fs.readFileSync(unmanagedFile, 'utf8'), originalContent, 'unmanaged file untouched');
+
+    // 2. clarify --state-file <unmanaged> --cleanup refuses to delete unmanaged file
+    const unmanagedCleanup = spawnSync(
+      process.execPath,
+      [wfCli, 'clarify', '--state-file', unmanagedFile, '--cleanup', '--compact', '--', 'document only'],
+      { encoding: 'utf8' },
+    );
+    assert.strictEqual(unmanagedCleanup.status, 0, unmanagedCleanup.stderr);
+    const ucJson = JSON.parse(unmanagedCleanup.stdout);
+    assert.strictEqual(ucJson.ok, true);
+    assert.strictEqual(ucJson.cleanedUpStateFile, undefined);
+    assert.match(ucJson.cleanupSkipped, /unmanaged/i);
+    assert.strictEqual(fs.existsSync(unmanagedFile), true, 'unmanaged file must NOT be deleted');
+
+    // 3. Structured JSON I/O error on unwritable / non-existent parent directory (zero uncaught stack trace)
+    const missingDirState = path.join(tmpDir, 'missing-subdir', 'state.json');
+    const ioErr = spawnSync(
+      process.execPath,
+      [wfCli, 'route', '--write-state', missingDirState, '--compact', '--', 'Update README to add a payment endpoint.'],
+      { encoding: 'utf8' },
+    );
+    assert.strictEqual(ioErr.status, 1);
+    const ioJson = JSON.parse(ioErr.stdout);
+    assert.strictEqual(ioJson.ok, false);
+    assert.strictEqual(ioJson.errorCode, 'STATE_FILE_WRITE_ERROR');
+    assert.strictEqual(ioErr.stderr.trim(), '', 'no uncaught stack trace on stderr');
+
+    // 4. Symbolic link protection (when host supports creating symlinks)
+    const targetFile = path.join(tmpDir, 'real-target.txt');
+    const linkFile = path.join(tmpDir, 'state-symlink.json');
+    fs.writeFileSync(targetFile, 'KEEP_TARGET', 'utf8');
+    let symlinkCreated = false;
+    try {
+      fs.symlinkSync(targetFile, linkFile);
+      symlinkCreated = true;
+    } catch {
+      // Unprivileged Windows without Developer Mode may disallow file symlinks.
+    }
+    if (symlinkCreated) {
+      const symRes = spawnSync(
+        process.execPath,
+        [wfCli, 'route', '--write-state', linkFile, '--compact', '--', 'Update README to add a payment endpoint.'],
+        { encoding: 'utf8' },
+      );
+      assert.strictEqual(symRes.status, 1);
+      const symJson = JSON.parse(symRes.stdout);
+      assert.strictEqual(symJson.ok, false);
+      assert.strictEqual(symJson.errorCode, 'SYMLINK_STATE_FILE');
+      assert.strictEqual(fs.readFileSync(targetFile, 'utf8'), 'KEEP_TARGET');
+    }
+  } finally {
+    fs.rmSync(tmpDir, { recursive: true, force: true });
+  }
+});

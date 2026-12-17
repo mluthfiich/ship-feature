@@ -4890,17 +4890,59 @@ function compactRecoveryState(recoveryState) {
   return slim;
 }
 
-function writePrivateStateFile(filePath, recoveryState) {
-  const payload = `${JSON.stringify({ recoveryState: compactRecoveryState(recoveryState) })}\n`;
-  fs.writeFileSync(filePath, payload, { encoding: 'utf8', mode: 0o600 });
+const MANAGED_STATE_MARKER = 'ship-feature-recovery-state-v1';
+
+function readManagedStateMeta(filePath) {
   try {
-    fs.chmodSync(filePath, 0o600);
-  } catch {
-    // Best-effort POSIX permission hardening; Windows ACLs govern NTFS files.
+    const st = fs.lstatSync(filePath);
+    if (st.isSymbolicLink()) return { exists: true, symlink: true, regular: false, managed: false };
+    if (!st.isFile()) return { exists: true, symlink: false, regular: false, managed: false };
+    const parsed = JSON.parse(fs.readFileSync(filePath, 'utf8'));
+    const managed = Boolean(parsed && typeof parsed === 'object' && parsed.managedBy === MANAGED_STATE_MARKER);
+    return { exists: true, symlink: false, regular: true, managed };
+  } catch (err) {
+    if (err && err.code === 'ENOENT') return { exists: false, symlink: false, regular: false, managed: false };
+    return { exists: true, symlink: false, regular: false, managed: false, error: err.message };
   }
 }
 
-function emitRouteDecision(out, { includeBrief = false, compact = false, taskText = '(task)', stateFileWritten = null, cleanedUpStateFile = false } = {}) {
+function writePrivateStateFile(filePath, recoveryState) {
+  const meta = readManagedStateMeta(filePath);
+  if (meta.exists) {
+    if (meta.symlink) {
+      return { ok: false, errorCode: 'SYMLINK_STATE_FILE', error: `Refusing to overwrite symbolic link "${filePath}".` };
+    }
+    if (!meta.regular) {
+      return { ok: false, errorCode: 'INVALID_STATE_FILE', error: `Refusing to overwrite non-regular file "${filePath}".` };
+    }
+    if (!meta.managed) {
+      return { ok: false, errorCode: 'UNMANAGED_STATE_FILE', error: `Refusing to overwrite unmanaged file "${filePath}" not owned by ship-feature.` };
+    }
+  }
+  const payload = `${JSON.stringify({ managedBy: MANAGED_STATE_MARKER, recoveryState: compactRecoveryState(recoveryState) })}\n`;
+  try {
+    const flags = fs.constants.O_WRONLY
+      | fs.constants.O_CREAT
+      | (meta.exists ? fs.constants.O_TRUNC : fs.constants.O_EXCL)
+      | (typeof fs.constants.O_NOFOLLOW === 'number' ? fs.constants.O_NOFOLLOW : 0);
+    const fd = fs.openSync(filePath, flags, 0o600);
+    try {
+      fs.writeFileSync(fd, payload, 'utf8');
+    } finally {
+      fs.closeSync(fd);
+    }
+    try {
+      fs.chmodSync(filePath, 0o600);
+    } catch {
+      // Best-effort POSIX permission hardening; Windows ACLs govern NTFS files.
+    }
+    return { ok: true };
+  } catch (err) {
+    return { ok: false, errorCode: 'STATE_FILE_WRITE_ERROR', error: `Failed to write recovery state file "${filePath}": ${err.message}` };
+  }
+}
+
+function emitRouteDecision(out, { includeBrief = false, compact = false, taskText = '(task)', stateFileWritten = null, cleanedUpStateFile = false, cleanupSkipped = null } = {}) {
   if (out.ok && includeBrief && out.profile !== 'FULL' && Array.isArray(out.selectedAgents) && out.selectedAgents.length > 0) {
     const { buildDailyBrief } = require('./context-pack.js');
     const briefRes = buildDailyBrief({
@@ -4941,6 +4983,7 @@ function emitRouteDecision(out, { includeBrief = false, compact = false, taskTex
     if (out.preservedOperations && out.preservedOperations.length > 0) slim.preservedOperations = out.preservedOperations;
     if (stateFileWritten) slim.stateFile = stateFileWritten;
     if (cleanedUpStateFile) slim.cleanedUpStateFile = true;
+    if (cleanupSkipped) slim.cleanupSkipped = cleanupSkipped;
     if (out.recoveryState && !stateFileWritten) slim.recoveryState = compactRecoveryState(out.recoveryState);
     if (out.affectedPaths && out.affectedPaths.length > 0) slim.affectedPaths = out.affectedPaths;
     if (out.escalatedSafeguards && out.escalatedSafeguards.length > 0) slim.escalatedSafeguards = out.escalatedSafeguards;
@@ -5062,7 +5105,11 @@ function main(argv) {
     const out = { ...compactParsed, ...routed };
     let stateFileWritten = null;
     if (writeStatePath && routed.ok && routed.recoveryState) {
-      writePrivateStateFile(writeStatePath, routed.recoveryState);
+      const writeRes = writePrivateStateFile(writeStatePath, routed.recoveryState);
+      if (!writeRes.ok) {
+        console.log(JSON.stringify(writeRes, null, compact ? 0 : 2));
+        return 1;
+      }
       stateFileWritten = writeStatePath;
     }
     emitRouteDecision(out, { includeBrief, compact, taskText: parsed.featurePrompt || '(PRD-backed task)', stateFileWritten });
@@ -5123,9 +5170,13 @@ function main(argv) {
     try {
       parsedState = JSON.parse(stateJson);
     } catch (err) {
-      console.log(JSON.stringify({ ok: false, error: `Invalid JSON for recoveryState: ${err.message}` }, null, 2));
+      console.log(JSON.stringify({ ok: false, errorCode: 'INVALID_STATE_JSON', error: `Invalid JSON for recoveryState: ${err.message}` }, null, compact ? 0 : 2));
       return 1;
     }
+    const stateMeta = stateFile ? readManagedStateMeta(stateFile) : null;
+    const isManagedStateFile = Boolean(
+      stateMeta && !stateMeta.symlink && stateMeta.regular && stateMeta.managed
+    );
     // Accept either a raw recoveryState object or the full route JSON containing .recoveryState
     const recovery = (parsedState && typeof parsedState === 'object' && parsedState.recoveryState && typeof parsedState.recoveryState === 'object')
       ? parsedState.recoveryState
@@ -5134,12 +5185,28 @@ function main(argv) {
     const routed = resumeAfterClarification(recovery, clarificationText);
     let stateFileWritten = null;
     let cleanedUpStateFile = false;
+    let cleanupSkipped = null;
     if (stateFile && routed.ok) {
       if (!routed.requiresClarification && cleanupState) {
-        fs.rmSync(stateFile, { force: true });
-        cleanedUpStateFile = true;
-      } else if (routed.requiresClarification) {
-        writePrivateStateFile(stateFile, routed.recoveryState);
+        if (isManagedStateFile) {
+          try {
+            fs.rmSync(stateFile, { force: true });
+            cleanedUpStateFile = true;
+          } catch (err) {
+            console.log(JSON.stringify({ ok: false, errorCode: 'STATE_FILE_CLEANUP_ERROR', error: `Failed to remove recovery state file "${stateFile}": ${err.message}` }, null, compact ? 0 : 2));
+            return 1;
+          }
+        } else {
+          cleanupSkipped = stateMeta && stateMeta.symlink
+            ? 'Refused cleanup of symbolic link'
+            : 'Refused cleanup of unmanaged file not owned by ship-feature';
+        }
+      } else if (routed.requiresClarification && isManagedStateFile) {
+        const writeRes = writePrivateStateFile(stateFile, routed.recoveryState);
+        if (!writeRes.ok) {
+          console.log(JSON.stringify(writeRes, null, compact ? 0 : 2));
+          return 1;
+        }
         stateFileWritten = stateFile;
       }
     }
@@ -5149,6 +5216,7 @@ function main(argv) {
       taskText: routed.resolvedPrompt || clarificationText || '(clarified task)',
       stateFileWritten,
       cleanedUpStateFile,
+      cleanupSkipped,
     });
     return routed.ok ? 0 : 1;
   }
