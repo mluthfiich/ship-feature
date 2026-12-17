@@ -5,7 +5,7 @@
 **Historical phase baseline:** `b141525970a90764548beefc05498b8a316011f6`
 **Historical committed target:** `77d798972cefd6ca2ea2eb67d06cd9fecbd627d2`
 **Report date:** 2026-12-16
-> **Historical Baseline Note:** The benchmark tables and runtime runs recorded below were collected on `d3fcdbc` / `8c2dae2` / `b141525` **before** Automatic Agent Selection (`AUTO` default) and `QUICK`/`COORDINATED`/`FULL` profile hardening (`5967658`+). They serve strictly as historical baselines and are not mixed with post-`AUTO` measurements.
+> **Historical Baseline Note:** Sections 1–14 below preserve the historical baseline collected on `d3fcdbc` / `8c2dae2` / `b141525` **before** Automatic Agent Selection (`AUTO` default), `QUICK`/`COORDINATED`/`FULL` profile hardening (`5967658`+), and state-file race/lock hardening (`d517fdf`). Current-HEAD (`d517fdf`) cross-runtime standalone E2E and profile-scaling benchmark telemetry are recorded separately in **[§15 Current-HEAD (`d517fdf`) Addendum](#15-current-head-d517fdf-cross-runtime-native-e2e--profile-scaling-benchmark-addendum)** without mixing scales or runtimes.
 **Overall status:** **PARTIAL** — deterministic tests and CI pass at current committed baseline `d3fcdbc` (package `1.5.2`; CI #58 `49760798894`, 9/9 jobs; Windows Node 24: 157/157 tests, 0 skipped; local macOS Node v24.22.1: 157 tests, 151 pass, 0 fail, 6 Windows-only skipped, duration 2480.559208 ms; official validators exit 0, `claude plugin validate .` with documented warnings; agent check exit 0; dataset/adjudication integrity `VERIFIED`), with historical milestones `44bb97f`/`f5ae049` (CI #44/#45), `8c2dae2` (CI #46), `39311f2` (CI #47), `4405056` (CI #48), and `2134af6` (CI #50) also passing 9/9 jobs. The standalone pilot-first C0–C3 runtime campaigns are **`BLOCKED`** (all 24 cells `NOT RUN`; 0/12 standalone pilot cells, 0/36 target runs per runtime; real HTTP 429 quota limits on both runtimes and no standalone campaign runner); a separate Antigravity in-session pilot (12/12 cells, 1 run/cell, `gemini-4-neon-medium`; human-approval wait `NOT AVAILABLE`) is **`VERIFIED` separately**. Current-head (`d3fcdbc`) full native E2E is **`BLOCKED`** (Antigravity real `/ship-feature --mode lean` request HTTP 429 `RESOURCE_EXHAUSTED`, usage 0; light probe succeeded; Claude Code HTTP 429 weekly `usage_limit_reached`, reported reset `2026-12-17 07:00 Asia/Jakarta`). Historical native reviewer evaluation is **`PARTIALLY VERIFIED`** from twelve Antigravity CLI 1.5.31 runs on `8c2dae2`/`64df22d` (3 runs/cell); offline second-pass adjudication is **`PARTIALLY VERIFIED`** (single non-independent adjudicator; metrics/ground truth unchanged); cross-runtime reviewer evaluation is **`BLOCKED`** (0 Claude Code / 12 Antigravity runs). Historical isolated Phase 1A PM smoke on `8c2dae2` is **`PARTIALLY VERIFIED`** (one run, valid 15-section contract).
 
 ---
@@ -508,3 +508,53 @@ Detailed in [`docs/reviewer-evaluation.md`](../../docs/reviewer-evaluation.md).
 | Historical baseline test log | `/private/tmp/sf-base-118-test.log` |
 | Blind anonymization map | `/private/tmp/sf-blind-map.json` |
 | Historical quota-blocked C1 attempts | `/private/tmp/sf-agy-B-opt-bugfix-p1.json`, `/private/tmp/sf-agy-B-opt-brownfield-p1.json` |
+
+---
+
+## 15. Current-HEAD (`d517fdf`) Cross-Runtime Native E2E & Profile-Scaling Benchmark Addendum
+
+**Tested commit:** `d517fdf1836d20f398514f3edc2e2e105526d0c5` (`package.json` `1.5.2`)
+**Date:** `2026-12-17` (macOS host, Node `v24.22.1`)
+**CI & deterministic checks on `d517fdf`:**
+- GitHub Actions 9-job CI matrix ([run `50041733489`](https://github.com/mluthfiich/ship-feature/actions/runs/50041733489)): **9/9 `success`** (`ubuntu-latest`, `windows-latest`, `macos-latest` × Node `18`/`22`/`24`).
+- Local `npm test` (macOS Node `v24.22.1`): **191 tests (`184` pass, `0` fail, `7` Windows-only skipped; Windows CI runs `191/191`)**.
+- `node scripts/build-agents.js --check`: `PASS` (`agent files are up to date`).
+- `agy plugin validate --strict .` (`1.5.32`): `PASS` (`0` warnings, `1` skill, `9` agents).
+- `claude plugin validate .` (`2.1.331`): `PASS WITH WARNINGS` (`1` skill, `9` agents; `1` benign warning on cross-tool `marketplace.json` `plugins[0].logo`).
+- Clean temp installation (`scripts/install.js --claude --force` & `--antigravity --force`): **10/10 `PASS`** (`29–32 ms` per install).
+
+### 15.1 Claude Code CLI `2.1.331` (`claude-sonnet-5-5`) — Profile Scaling & Native E2E (`5/5 PASS`)
+
+Token values are taken directly from `modelUsage["claude-sonnet-5-5"]` in `claude -p --output-format json` (`non-cached = input + output + cacheCreation`).
+
+| Scenario | Workflow Profile | Status | Agents Invoked | Latency | Input | Output | Cache Creation | Cache Read | Non-Cached Total | Cost (USD) | Verification |
+|---|---|---|---:|---:|---:|---:|---:|---:|---:|---:|---|
+| `Q1` Explain JWT check | `QUICK` (`READ_ONLY`) | `PASS` | `0` | `14.50 s` | `8` | `1,151` | `42,973` | `163,862` | `44,132` | `$0.1998` | `0` files modified |
+| `Q2` Null-check bugfix | `QUICK` (`LOW`) | `PASS` | `1` (`backend-engineer`) | `50.56 s` | `30` | `6,122` | `61,533` | `435,435` | `67,685` | `$0.3302` | `npm test` `2/2` pass; minimal diff (`2` files) |
+| `C1` Pagination w/ `, with tests...` | `AMBIGUOUS` gate | `PASS` | `0` | `14.64 s` | `8` | `1,247` | `43,747` | `164,808` | `45,002` | `$0.2040` | Halted cleanly before edits (`0` files modified) |
+| `C2` Pagination BE+FE+tests | `COORDINATED` (`MEDIUM`) | `PASS` | `2` (`backend-engineer`, `frontend-engineer`) | `84.85 s` | `42` | `11,025` | `68,971` | `674,516` | `80,038` | `$0.4284` | `npm test` `13/13` pass; disjoint file ownership |
+| `F1-T1` JWT `exp` (Approval Gate) | `FULL` (`HIGH`, `lean`) | `PASS` | `1` (`pm-architect`) | `132.44 s` | `48` | `19,682` | `80,883` | `1,317,849` | `100,613` | `$0.6368` | `rev-52541351d6fb` `AWAITING_APPROVAL`; `0` `src/`/`test/` edits |
+| `F1-T2` Resume `"approved"` (Phases 2–5) | `FULL` (`HIGH`, `lean`) | `PASS` | `4` (`backend`, `spec`, `quality`, `qa`) | `243.36 s` | `164` | `59,717` | `190,616` | `4,356,531` | `250,497` | `$1.6720` | `qa-isolate.js` + `npm test` `11/11` pass -> `REPORT_DONE` |
+| **`F1` Total (`T1 + T2`)** | **`FULL`** | **`PASS`** | **`5`** | **`375.79 s`** | **`212`** | **`79,399`** | **`271,499`** | **`5,674,380`** | **`351,110`** | **`$2.3088`** | Complete 5-phase lifecycle + human approval gate |
+
+Measured profile-scaling deltas on Claude Code (`d517fdf`, single run per scenario):
+- **`QUICK` Bugfix (`Q2`) vs `FULL` (`F1`):** **−80.7%** non-cached tokens (`67,685` vs `351,110`), **−86.5%** latency (`50.56 s` vs `375.79 s`), `1` vs `5` agents.
+- **`COORDINATED` (`C2`) vs `FULL` (`F1`):** **−77.2%** non-cached tokens (`80,038` vs `351,110`), **−77.4%** latency (`84.85 s` vs `375.79 s`), `2` vs `5` agents.
+
+### 15.2 Antigravity CLI `1.5.32` (`gemini-4-carbon-medium`) — Native E2E & Resume Recovery
+
+Token values are taken directly from `usage` in `agy -p --output-format json` (orchestrator-turn totals; subagent token breakdown is `NOT AVAILABLE` via standalone CLI JSON; schemas are not pooled with Claude Code).
+
+| Scenario | Workflow Profile | Status | Agents Invoked | Latency | Input | Output | Cache Read | Total | Verification |
+|---|---|---|---:|---:|---:|---:|---:|---:|---|
+| `Q1` Explain JWT check | `QUICK` (`READ_ONLY`) | `PASS` | `0` | `27.41 s` | `21,751` | `2,065` | `16,443` | `23,816` | `0` files modified |
+| `Q2` Null-check bugfix | `QUICK` (`LOW`) | `PASS` | `1` (`backend-engineer` `e87f4ae5`) | `175.90 s` | `42,552` | `5,547` | `174,854` | `48,099` | `npm test` `2/2` pass; minimal diff (`2` files) |
+| `C1` Pagination w/ `, with tests...` | `AMBIGUOUS` gate | `PASS` | `0` | `44.42 s` | `22,474` | `3,580` | `16,477` | `26,054` | Halted cleanly before edits (`0` files modified) |
+| `C2` Pagination BE+FE+tests | `COORDINATED` (`MEDIUM`) | `PARTIALLY VERIFIED` | `2` (`backend`, `frontend`) | `420.13 s` | `NOT AVAILABLE` | `NOT AVAILABLE` | `NOT AVAILABLE` | `NOT AVAILABLE` | `3` files implemented, `npm test` `9/9` pass, `0` formal contract; hit `420 s` runner timeout before JSON emit |
+| `F1-T1` JWT `exp` (Approval Gate) | `FULL` (`HIGH`, `lean`) | `PASS` | `1` (`pm-architect` `d3155165`) | `296.61 s` | `61,881` | `11,307` | `434,601` | `73,188` | `rev-02069c1bc6b1` `AWAITING_APPROVAL`; `0` `src/`/`test/` edits |
+| `F1-T2` Resume `"approved"` (Phases 2–3) | `FULL` (`HIGH`, `lean`) | `PARTIALLY VERIFIED` | `3` (`backend` + parallel `spec` & `quality`) | `420.14 s` | `NOT AVAILABLE` | `NOT AVAILABLE` | `NOT AVAILABLE` | `NOT AVAILABLE` | `5/5` tests pass; parallel reviewers overlapped `13:25:22Z–13:26:15Z`; hit `420 s` timeout at `PHASE_4` |
+| `F1-T3` Checkpoint Resume (Phase 4–5) | `FULL` (`HIGH`, `lean`) | `PASS` | `1` (`qa-engineer` `ffd94476`, `0` reruns) | `266.35 s` | `58,347` | `13,054` | `461,735` | `71,401` | Resumed from `PHASE_4`; `qa-isolate.js` `5/5` + `76` black-box assertions + `fingerprintMatch: true` -> `REPORT_DONE` |
+
+**Key operational notes:**
+1. All runs are `N = 1` single-fixture measurements on `d517fdf` (no multi-run confidence interval); repeated state-file benchmarks (`N = 10` CLI / `N = 3`/arm agent) remain documented in [`docs/operations-guide.md`](../../docs/operations-guide.md) §8.
+2. Antigravity `F1-T2` -> `F1-T3` directly demonstrated crash/timeout **checkpoint resume** on `d517fdf`: `workflow-check.js check . --compact` identified `PHASE_4 / RUN_PHASE_4_QA`, and the fresh `/ship-feature` continuation executed `qa-engineer` and finalized `REPORT_DONE` with **zero duplicate reruns** of PM, Backend, or Reviewers.

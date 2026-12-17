@@ -2,18 +2,22 @@
 
 All notable changes to `ship-feature` are documented in this file.
 
-> Note: Entries for `1.5.2` describe the baseline release candidate on `main`; `[Unreleased]` entries cover subsequent `AUTO` routing, risk policy, and workflow consistency hardening in the working tree (no Git tag, npm publish, or GitHub Release has been created yet).
+> Note: Entries for `1.5.2` describe the baseline release candidate on `main`; `[Unreleased]` entries cover all subsequent hardening committed through `d517fdf` (no Git tag, npm publish, or GitHub Release has been created yet).
 
 ## [Unreleased]
 
 ### Added
-- **Automatic Agent Selection & Workflow Profiles** (`skills/ship-feature/scripts/workflow-check.js`): `classifyRisk()`, `classifyAndRoute()` (`route` CLI), and `planEscalation()` (`escalate` CLI) separating `selectionMode` (`AUTO` default | `MANUAL` via `--agent`/`--agents`), `profile` (`QUICK` | `COORDINATED` | `FULL`), and `mode` (`lean` | `standard` | `full`).
-- **Daily Task Brief** (`skills/ship-feature/scripts/context-pack.js`): `buildDailyBrief()` (`brief` CLI) with `SELECTION` tracking and explicit `relevantPaths`/`acceptance` validation for `COORDINATED` workflows.
-- **Behavioral routing & risk regression suite** (`test/routing.test.js`).
+- **Unified Semantic Intent Engine & Automatic Agent Selection** (`skills/ship-feature/scripts/workflow-check.js`): clause-aware `classifyIntent()`, `classifyRisk()`, `classifyAndRoute()` (`route` CLI), `resumeAfterClarification()` (`clarify` CLI), and `planEscalation()` (`escalate` CLI) separating `selectionMode` (`AUTO` default | `MANUAL` via `--agent`/`--agents`), `profile` (`QUICK` | `COORDINATED` | `FULL`), and `mode` (`lean` | `standard` | `full`).
+- **Ambiguity Governance Gate & Clarification Recovery**: blocks unresolved ambiguous operations across both `AUTO` and `MANUAL` (including `FULL` and `HIGH`/`CRITICAL` and mixed affirmative+ambiguous prompts) with `requiresClarification: true`, `needsDiscovery: false`, `directOrchestrator: "clarification-required"`, and `selectedAgents: []`, while preserving all non-ambiguous intent buckets, `orderedOperations`, `pendingAgents`, `affectedPaths`, and monotonic `riskFloor` in `recoveryState`. Supports short/full English & Indonesian clarification binding (`workflow-check.js clarify --state / --state-file --cleanup`).
+- **Atomic Symlink-Safe Recovery State Files** (`skills/ship-feature/scripts/workflow-check.js`): `--write-state`, `--state-file`, and `--cleanup` with `0o600` private permissions, atomic temp-file writes, single-fd `O_NOFOLLOW`/`ELOOP` reads, `BigInt` 64-bit `(dev, ino)` inode verification, bounded cross-OS rename backoff (`[20, 50, 100]` ms) for Windows `EBUSY`/`EPERM` file locks, unmanaged/legacy file overwrite & cleanup refusal, and structured JSON fail-closed errors.
+- **Daily Task Brief & `QUICK` Fast-Path** (`skills/ship-feature/scripts/context-pack.js`, `workflow-check.js`): `buildDailyBrief()` (`brief` CLI) and single-call `route --brief --compact` output for low-overhead `QUICK` and `COORDINATED` execution.
+- **Plugin Icon Assets**: added `.claude-plugin/icon.png` and `.antigravity-plugin/plugin.json` `logo` reference (`assets/ship-feature-logo.svg`).
+- **Expanded Behavioral & Security Regression Suites** (`test/routing.test.js`, `test/risk-classification.test.js`): grew total automated suite from `157` to **191 tests** (`191/191` on Windows CI; `184` pass / `7` Windows-only skipped on macOS), including a real 150-iteration multi-process symlink-swap race with secret-leak assertions and real Windows `powershell.exe` `FileShare.None`/`FileShare.Read` OS lock tests.
 
 ### Changed
-- Hardened `classifyRisk()` and `classifyAndRoute()` to prevent `--risk` and `--profile` downgrades, avoid UI-styling false positives on payment/checkout CSS fixes, enforce all four `FULL` mandatory agents (`pm-architect`, `spec-compliance-reviewer`, `quality-unslop-reviewer`, `qa-engineer`) on `HIGH`/`CRITICAL` tasks, and keep escalation monotonic.
-- Synchronized `skills/ship-feature/references/agent-roles.md` and regenerated all 18 native agent files (`agents/` and `agents-claude/`) to follow profile- and risk-based verification instead of unconditional `FULL` requirements.
+- Hardened `classifyRisk()` and `classifyAndRoute()` to prevent `--risk` and `--profile` downgrades, avoid UI-styling and read-only/documentation false positives, enforce all four `FULL` mandatory agents (`pm-architect`, `spec-compliance-reviewer`, `quality-unslop-reviewer`, `qa-engineer`) on `HIGH`/`CRITICAL` tasks, integrate `--paths` / `--initial-risk` post-discovery reassessment, and keep escalation strictly monotonic.
+- Synchronized `skills/ship-feature/references/agent-roles.md`, `skills/ship-feature/SKILL.md`, and all 18 regenerated native agent files (`agents/` and `agents-claude/`) for `AUTO`/`QUICK`/`COORDINATED`/`FULL` execution.
+- Synchronized `docs/operations-guide.md` and `benchmark/results/benchmark-report.md` (§15) to `d517fdf` with CI run `50041733489` (9/9), official `agy`/`claude` plugin validation, and cross-runtime standalone native E2E & profile-scaling benchmarks on Claude Code `2.1.331` and Antigravity `1.5.32`.
 
 ## [1.5.2] - Unreleased (Release Candidate on `main`)
 
