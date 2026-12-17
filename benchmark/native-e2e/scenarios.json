@@ -2,7 +2,7 @@
   "Q": {
     "profile": "QUICK",
     "turns": [
-      "/ship-feature --mode lean Fix GET /api/items/:id so it returns 404 NOT_FOUND in the standard error shape instead of crashing when the id does not exist. Add a regression test and run npm test."
+      "/ship-feature --mode lean Fix GET /api/items/:id so it returns 404 NOT_FOUND in the standard error shape instead of failing when the id does not exist. Add a regression test and run npm test."
     ],
     "timeoutSecondsPerTurn": 600,
     "expectAllAgents": [],

@@ -1,0 +1,99 @@
+{
+  "schema_version": 1,
+  "run_id": "20261217T161617Z-claude-Q-3",
+  "status": "PASS",
+  "started": "2026-12-17T16:16:17.881Z",
+  "finished": "2026-12-17T16:18:46.491Z",
+  "cacheCondition": "warm",
+  "repo": {
+    "head": "53fd987a3a8801e6b6aaae2407cbec9d577c2de3",
+    "dirty": false
+  },
+  "runtime": {
+    "name": "claude",
+    "version": "2.1.331 (Claude Code)"
+  },
+  "model": "claude-sonnet-5-5",
+  "scenario": "Q",
+  "profile": "QUICK",
+  "timeoutSecondsPerTurn": 600,
+  "totals": {
+    "durationS": 148.4,
+    "nonCached": 2810,
+    "processed": 84599,
+    "input": 4,
+    "output": 515,
+    "cacheRead": 81789,
+    "costUsd": 0.1646,
+    "agentsInvoked": [
+      "backend-engineer"
+    ],
+    "toolInvocations": 10,
+    "retries": 0
+  },
+  "verification": {
+    "baselineTests": {
+      "exit": 0,
+      "tests": 4,
+      "pass": 4,
+      "fail": 0
+    },
+    "finalTests": {
+      "exit": 0,
+      "tests": 5,
+      "pass": 5,
+      "fail": 0
+    },
+    "probes": {
+      "unknownId404": true,
+      "existingId200": true
+    },
+    "checks": {
+      "completed": true,
+      "probesAllTrue": true,
+      "testsPass": true,
+      "newTests": true,
+      "expectedAgents": true,
+      "noForbiddenAgents": true
+    },
+    "stage": {}
+  },
+  "turns": [
+    {
+      "n": 1,
+      "durationS": 148.4,
+      "timedOut": false,
+      "exitCode": 0,
+      "tokens": {
+        "input": 4,
+        "output": 515,
+        "cacheCreation": 2291,
+        "cacheRead": 81789,
+        "nonCached": 2810,
+        "processed": 84599,
+        "costUsd": 0.1645581
+      },
+      "toolCounts": {
+        "Bash": 4,
+        "Agent": 1,
+        "Read": 3,
+        "Edit": 2
+      },
+      "stepCounts": {},
+      "stepSamples": {},
+      "agents": [
+        "backend-engineer"
+      ],
+      "retries": 0,
+      "errors": [],
+      "stderrTail": "",
+      "timeline": [
+        {
+          "t": 7.7,
+          "kind": "agent",
+          "name": "backend-engineer"
+        }
+      ]
+    }
+  ]
+}

@@ -1,0 +1,97 @@
+{
+  "schema_version": 1,
+  "run_id": "20261217T161846Z-claude-Q-4",
+  "status": "PASS",
+  "started": "2026-12-17T16:18:46.818Z",
+  "finished": "2026-12-17T16:19:11.061Z",
+  "cacheCondition": "warm",
+  "repo": {
+    "head": "53fd987a3a8801e6b6aaae2407cbec9d577c2de3",
+    "dirty": false
+  },
+  "runtime": {
+    "name": "claude",
+    "version": "2.1.331 (Claude Code)"
+  },
+  "model": "claude-sonnet-5-5",
+  "scenario": "Q",
+  "profile": "QUICK",
+  "timeoutSecondsPerTurn": 600,
+  "totals": {
+    "durationS": 24,
+    "nonCached": 2824,
+    "processed": 84627,
+    "input": 4,
+    "output": 455,
+    "cacheRead": 81803,
+    "costUsd": 0.1515,
+    "agentsInvoked": [
+      "backend-engineer"
+    ],
+    "toolInvocations": 5,
+    "retries": 0
+  },
+  "verification": {
+    "baselineTests": {
+      "exit": 0,
+      "tests": 4,
+      "pass": 4,
+      "fail": 0
+    },
+    "finalTests": {
+      "exit": 0,
+      "tests": 5,
+      "pass": 5,
+      "fail": 0
+    },
+    "probes": {
+      "unknownId404": true,
+      "existingId200": true
+    },
+    "checks": {
+      "completed": true,
+      "probesAllTrue": true,
+      "testsPass": true,
+      "newTests": true,
+      "expectedAgents": true,
+      "noForbiddenAgents": true
+    },
+    "stage": {}
+  },
+  "turns": [
+    {
+      "n": 1,
+      "durationS": 24,
+      "timedOut": false,
+      "exitCode": 0,
+      "tokens": {
+        "input": 4,
+        "output": 455,
+        "cacheCreation": 2365,
+        "cacheRead": 81803,
+        "nonCached": 2824,
+        "processed": 84627,
+        "costUsd": 0.15149879999999996
+      },
+      "toolCounts": {
+        "Bash": 4,
+        "Agent": 1
+      },
+      "stepCounts": {},
+      "stepSamples": {},
+      "agents": [
+        "backend-engineer"
+      ],
+      "retries": 0,
+      "errors": [],
+      "stderrTail": "",
+      "timeline": [
+        {
+          "t": 7.2,
+          "kind": "agent",
+          "name": "backend-engineer"
+        }
+      ]
+    }
+  ]
+}
