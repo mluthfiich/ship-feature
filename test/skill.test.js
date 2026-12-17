@@ -371,3 +371,8 @@ test('SKILL.md says where the helper scripts live and forbids routing by hand wh
   assert.match(src, /Script location:[^\n]*directory holding this SKILL\.md[^\n]*never to the user's project/);
   assert.match(src, /never route, classify risk, or skip the approval gate by hand/);
 });
+
+test('SKILL.md requires the written contract before the approval gate is presented', () => {
+  const gate = text(skillDir, 'SKILL.md').split('## Human Approval Gate (1F)')[1];
+  assert.match(gate, /^\s*Reach this gate only after 1A–1E are complete and `docs\/task-contract\.md` exists on disk/);
+});

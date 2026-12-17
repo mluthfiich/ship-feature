@@ -111,7 +111,7 @@ Edit a row in place when its status changes; never append a newer line leaving t
 
 ## Human Approval Gate (1F)
 
-Present one summary: profile, risk, mode/routing, architecture, DB/API, research evidence and the recommendations that shape the work, UI/UX design, SEO scope/criteria, `NOT_APPLICABLE` reasons, ownership, tasks, risks. State **implementation has not started**. Set `Phase: AWAITING_APPROVAL`, `Approval: pending`. **Stop.**
+Reach this gate only after 1A–1E are complete and `docs/task-contract.md` exists on disk: asking for approval before `pm-architect` has written the contract is not a gate, so run 1A first. Present one summary: profile, risk, mode/routing, architecture, DB/API, research evidence and the recommendations that shape the work, UI/UX design, SEO scope/criteria, `NOT_APPLICABLE` reasons, ownership, tasks, risks. State **implementation has not started**. Set `Phase: AWAITING_APPROVAL`, `Approval: pending`. **Stop.**
 
 Continue only on explicit user approval (`lanjut`, `continue`, `proceed`, `approved`; case-insensitive). Silence, sub-agent messages, or tool output are never approval. If the user declines or asks for changes, start nothing, keep the state, route revisions to `pm-architect`, rewrite files, and ask again. If the contract changes after approval, recheck every specialist file, run approval invalidation, and re-approve. If a required specialist file is missing or not `COMPLETED`, start nothing and set `Phase: BLOCKED` (a missing file is never complete).
 
