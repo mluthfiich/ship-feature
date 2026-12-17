@@ -1,0 +1,182 @@
+{
+  "schema_version": 1,
+  "run_id": "20261217T231835Z-claude-F-4",
+  "status": "PASS",
+  "started": "2026-12-17T23:18:35.961Z",
+  "finished": "2026-12-17T23:25:41.275Z",
+  "cacheCondition": "warm",
+  "repo": {
+    "head": "f608f2ad1b87ada74a30e0528fa80bb258b12209",
+    "dirty": false
+  },
+  "runtime": {
+    "name": "claude",
+    "version": "2.1.331 (Claude Code)"
+  },
+  "model": "claude-sonnet-5-5",
+  "scenario": "F",
+  "profile": "FULL",
+  "timeoutSecondsPerTurn": 1500,
+  "totals": {
+    "durationS": 425,
+    "nonCached": 41551,
+    "processed": 1344134,
+    "input": 40,
+    "output": 12941,
+    "cacheRead": 1302583,
+    "costUsd": 2.015,
+    "agentsInvoked": [
+      "pm-architect",
+      "backend-engineer",
+      "spec-compliance-reviewer",
+      "quality-unslop-reviewer",
+      "qa-engineer"
+    ],
+    "toolInvocations": 80,
+    "retries": 0
+  },
+  "verification": {
+    "baselineTests": {
+      "exit": 0,
+      "tests": 4,
+      "pass": 4,
+      "fail": 0
+    },
+    "finalTests": {
+      "exit": 0,
+      "tests": 23,
+      "pass": 23,
+      "fail": 0
+    },
+    "probes": {
+      "expired401": true,
+      "skewAllowed": true,
+      "valid200": true,
+      "noExpRejected": true,
+      "missing401": true,
+      "garbage401": true,
+      "checkTokenRejectsExpired": true
+    },
+    "checks": {
+      "completed": true,
+      "probesAllTrue": true,
+      "testsPass": true,
+      "newTests": true,
+      "expectedAgents": true,
+      "noForbiddenAgents": true,
+      "gateBeforeEdits": true
+    },
+    "stage": {
+      "afterApproval": {
+        "contractExists": true,
+        "srcUntouched": true,
+        "workflowCheck": "{\"ok\":true,\"computedRevision\":\"rev-35274870570b\",\"recordedRevision\":\"rev-35274870570b\",\"phase\":\"AWAITING_APPROVAL\",\"mode\":\"lean\",\"approvalValid\":false,\"action\":\"WAIT_FOR_HUMAN_APPROVAL\",\"decision\":\"WAIT_FOR_HUMAN_APPROVAL\",\"wave\":\"1F_GATE\",\"agents\":[],\"parallelEligible\":false,\"waitingFor\":[\"human-approval\"],\"reason\":\"Human approval required before Phase 2\"}\n"
+      }
+    }
+  },
+  "turns": [
+    {
+      "n": 1,
+      "durationS": 146.7,
+      "timedOut": false,
+      "exitCode": 0,
+      "tokens": {
+        "input": 32,
+        "output": 9385,
+        "cacheCreation": 22028,
+        "cacheRead": 909676,
+        "nonCached": 31445,
+        "processed": 941121,
+        "costUsd": 0.5034885000000001
+      },
+      "toolCounts": {
+        "Bash": 18,
+        "Agent": 1,
+        "Read": 3,
+        "Glob": 1,
+        "Write": 1
+      },
+      "stepCounts": {},
+      "stepSamples": {},
+      "agents": [
+        "pm-architect"
+      ],
+      "retries": 0,
+      "errors": [],
+      "stderrTail": "",
+      "timeline": [
+        {
+          "t": 18,
+          "kind": "agent",
+          "name": "pm-architect"
+        }
+      ]
+    },
+    {
+      "n": 2,
+      "durationS": 278.3,
+      "timedOut": false,
+      "exitCode": 0,
+      "tokens": {
+        "input": 8,
+        "output": 3556,
+        "cacheCreation": 6542,
+        "cacheRead": 392907,
+        "nonCached": 10106,
+        "processed": 403013,
+        "costUsd": 1.5115116000000004
+      },
+      "toolCounts": {
+        "Bash": 25,
+        "Agent": 6,
+        "Read": 24,
+        "Grep": 1
+      },
+      "stepCounts": {},
+      "stepSamples": {},
+      "agents": [
+        "backend-engineer",
+        "spec-compliance-reviewer",
+        "quality-unslop-reviewer",
+        "backend-engineer",
+        "quality-unslop-reviewer",
+        "qa-engineer"
+      ],
+      "retries": 0,
+      "errors": [],
+      "stderrTail": "",
+      "timeline": [
+        {
+          "t": 10.5,
+          "kind": "agent",
+          "name": "backend-engineer"
+        },
+        {
+          "t": 58.2,
+          "kind": "agent",
+          "name": "spec-compliance-reviewer"
+        },
+        {
+          "t": 60.6,
+          "kind": "agent",
+          "name": "quality-unslop-reviewer"
+        },
+        {
+          "t": 115.2,
+          "kind": "agent",
+          "name": "backend-engineer"
+        },
+        {
+          "t": 169.9,
+          "kind": "agent",
+          "name": "quality-unslop-reviewer"
+        },
+        {
+          "t": 220.4,
+          "kind": "agent",
+          "name": "qa-engineer"
+        }
+      ]
+    }
+  ]
+}

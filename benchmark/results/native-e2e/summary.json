@@ -73,37 +73,37 @@
   },
   {
     "group": "claude | claude-sonnet-5-5 | F (FULL)",
-    "runs": 7,
-    "pass": 5,
+    "runs": 12,
+    "pass": 10,
     "blocked": 1,
     "timeout": 0,
     "latencyS": {
-      "median": 220.05,
-      "mean": 224.20000000000002,
+      "median": 246.9,
+      "mean": 253.5818181818182,
       "p95": null
     },
     "nonCached": {
-      "median": 15873,
-      "mean": 17079.333333333332
+      "median": 16425,
+      "mean": 19499.636363636364
     },
     "processed": {
-      "median": 251229.5,
-      "mean": 249358
+      "median": 256663,
+      "mean": 395049
     },
     "cacheConditions": {
-      "warm": 7
+      "warm": 12
     },
     "cacheRead": {
-      "median": 231013.5
+      "median": 237290
     },
     "costUsd": {
-      "median": 1.1648
+      "median": 1.2119
     },
     "agents": {
       "median": 5
     },
     "tools": {
-      "median": 48
+      "median": 54
     },
     "retries": 0
   },

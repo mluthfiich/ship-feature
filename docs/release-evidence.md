@@ -122,11 +122,21 @@ Setup: Claude Code 2.1.331, `claude-sonnet-5-5`, project settings only, disposab
 |---|---:|---:|---|---:|---:|---:|---|---:|---:|
 | QUICK (Q) | 5 | 5 | 23.3 s (19.9–26.0) | 84,281 | 2,678 | $0.156 | 1 (backend) | 9 | 0 |
 | COORDINATED (C) | 5 | 5 | 45.8 s (38.3–62.9) | 97,126 | 4,504 | $0.283 | 2 (backend, frontend) | 14 | 0 |
-| FULL (F, 2 turns) | 6 | 5 | 220.1 s (199.3–256.9) | 251,230 | 15,873 | $1.165 | 5 (pm-architect, backend, spec-compliance, quality-unslop, qa) | 48 | 0 |
+| FULL (F, 2 turns), pre-fix `740ad53` | 6 | 5 | 220.1 s (199.3–256.9) | 251,230 | 15,873 | $1.165 | 5 (pm-architect, backend, spec-compliance, quality-unslop, qa) | 48 | 0 |
 
-FULL: seven records, one `BLOCKED` (Claude five-hour quota; excluded, then recovered), so six valid runs, five `PASS` and one `FAIL`. All 19 valid Claude runs had zero retries and ran the router.
+FULL at `740ad53`: seven records, one `BLOCKED` (Claude five-hour quota; excluded, then recovered), so six valid runs, five `PASS` and one `FAIL`. All 24 valid Claude runs (19 + 5 post-fix FULL) had zero retries and ran the router.
 
-**Finding (`FAIL` in F, nondeterministic):** in one FULL run the orchestrator stopped at the approval gate *before* `pm-architect` wrote the contract, asking approval before any spec existed. `SKILL.md` Phase 1 orders contract (1A–1F) before the gate. In 5 of 6 valid runs the order was correct. No `SKILL.md` change was made: a change cannot be validated with the remaining sample, and an untested prompt edit would be a guess. It stays an open defect with a 1-in-6 observed rate (N=6, no confidence claim).
+**Finding (`FAIL` in F, nondeterministic) and its fix:** in one FULL run (1 of 6) the orchestrator stopped at the approval gate *before* `pm-architect` wrote `docs/task-contract.md` (turn 1 lasted 15 s with no agent; the independent check `gateBeforeEdits` was false because no contract existed at the gate). `SKILL.md` Phase 1 orders the contract (1A–1E) before the gate but did not say that the gate requires the file on disk. Commit `f608f2a` adds that one sentence to the Human Approval Gate section (test: `test/skill.test.js`). Re-run on `f608f2a`: **5/5 `PASS`**, `gateBeforeEdits` true in all five, all five agents in every run, 0 retries.
+
+| FULL at `f608f2a` (N=5) | median | range | mean |
+|---|---:|---|---:|
+| latency | 266.9 s | 227.3–425.0 | 288.8 |
+| non-cached tokens | 17,116 | 16,194–41,551 | 22,404 |
+| `processed` tokens | 400,783 | 247,052–1,344,134 | 569,878 |
+| cost | $1.305 | $1.143–2.015 | $1.420 |
+| tool calls | 59 | 52–80 | 64.6 |
+
+Caveats: 5/5 after a 1-in-6 failure rate does not prove the defect is gone (with a true failure rate of 1/6 the chance of five clean runs is about 40%); it shows the gate now held in 5 consecutive runs. Run 4 is an outlier (425 s, 1.34M `processed` tokens, $2.02, 80 tool calls) that was not investigated. Compared with the 6 valid pre-fix runs (median 220 s, $1.165), the median latency and cost are higher; the sample is too small to say whether the extra sentence or ordinary variance causes it. The `dirty` flag in these records is `false`.
 
 **Antigravity COORDINATED (agy 1.6.0, `gemini-4-carbon-medium`, `740ad53`): `PASS`, N=1.** Completed in 522.2 s with no timeout (the earlier 420 s harness limit was arbitrary and too short), subagents `backend-engineer` and `frontend-engineer` invoked natively, 36 tool steps, probes all true, 15/15 tests, build passes; tokens: input 138,512, output 31,518, thinking 21,563, cache read 641,016, non-cached 53,081 (cost not reported by the CLI). The `dirty` flag in this record is `true` only because the runner parser fix below was not yet committed when it ran; the product files were at `740ad53`. An earlier identical run (526.5 s, same functional results) was recorded `FAIL` because the runner read subagent names from the wrong event field (`agent_name`; the real field is `subagent_info.subagents[].type_name`); it is kept unedited in `benchmark/results/native-e2e/superseded-agy-parser-defect/` and excluded from summaries. One valid sample is not a statistic, and no further Antigravity run is possible before the Gemini quota resets on 2026-12-23.
 
@@ -163,10 +173,10 @@ Details live in `docs/operations-guide.md` §8 and `benchmark/results/benchmark-
 | Required CI jobs pass at the tested SHA | `PASS` (7/7 at `ff60d46`, macOS after one capacity re-run; 7/7 at `740ad53`) |
 | Security regression passes | `PASS` (CI incl. Windows at `740ad53`, and macOS) |
 | No known critical/high issue open | `PASS` (none found in this audit) |
-| Native E2E for required profiles at HEAD | `PASS` on Claude Code (Q 5/5, C 5/5, F 5/6 valid); Antigravity: COORDINATED `PASS` N=1, QUICK and FULL `NOT RUN` at HEAD |
-| Human approval and recovery tested natively | `PASS` on Claude Code FULL (turn 2 "approved", 5/6; the failure is a gate-order finding, §5); `HISTORICAL PASS` on Antigravity (`d517fdf`) |
+| Native E2E for required profiles at HEAD | `PASS` on Claude Code (Q 5/5, C 5/5, F 5/6 at `740ad53` and 5/5 at `f608f2a`); Antigravity: COORDINATED `PASS` N=1, QUICK and FULL `NOT RUN` at HEAD |
+| Human approval and recovery tested natively | `PASS` on Claude Code FULL (turn 2 "approved"; 5/6 before the gate fix, 5/5 at `f608f2a`, §5); `HISTORICAL PASS` on Antigravity (`d517fdf`) |
 | Documentation matches HEAD | `PASS` |
 | Benchmark reproducible with enough samples | `PASS` on Claude Code (N≥5 each profile, scripted, independent probes); `PARTIALLY VERIFIED` overall: Antigravity N=1, reviewer benchmark not re-run, no no-skill baseline |
 | macOS Node 18 tested | `PASS` locally (macOS arm64, Node v18.20.8, 203/196/0/7); not part of CI |
 
-**Verdict: `RELEASE CANDIDATE`, not `PRODUCTION READY`.** CI (7/7), security regression and Claude Code native E2E at N≥5 are `PASS`. Still open: Antigravity at N≥5 (blocked by quota until 2026-12-23), the reviewer benchmark re-run, and the FULL-profile gate-order defect (1 of 6).
+**Verdict: `RELEASE CANDIDATE`, not `PRODUCTION READY`.** CI (7/7), security regression and Claude Code native E2E at N≥5 are `PASS`. Still open: Antigravity at N≥5 (blocked by quota until 2026-12-23), the reviewer benchmark re-run, and a larger FULL sample (the gate fix has 5 clean runs, not a proof).

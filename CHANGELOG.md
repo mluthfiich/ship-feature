@@ -16,6 +16,7 @@ All notable changes to `ship-feature` are documented in this file.
 
 ### Changed
 - **CI** (`.github/workflows/ci.yml`): matrix reduced from 9 to 7 jobs (macOS runs Node 22 only; macOS arm64 runner capacity left all three macOS jobs unscheduled for 15 min on `385be2a`), `concurrency` with `cancel-in-progress` for pull requests only, 10-minute job timeout, and a log line with SHA/OS/Node. macOS Node 18/24 are not covered by CI.
+- **FULL approval gate** (`skills/ship-feature/SKILL.md`): the gate is reached only after the contract `docs/task-contract.md` exists on disk (one native FULL run in six had asked for approval before `pm-architect` wrote it). Re-run: 5/5 `PASS`.
 - **CI concurrency**: the group is per commit SHA for pushes (`ci-<sha>`) and per ref for pull requests, so a newer push no longer cancels the pending run of the previous `main` commit (run `50100038268` was cancelled that way).
 - **Native benchmark** (`benchmark/native-e2e/`): first real campaign recorded: Claude Code `claude-sonnet-5-5` QUICK 5/5, COORDINATED 5/5, FULL 5 of 6 valid runs (one gate-order failure, one quota-blocked run excluded); Antigravity COORDINATED 1/1 (N=1). Runner now parses Antigravity `subagent_info` and tool steps (the first Antigravity record was archived: parser defect, not a product failure). Evidence in `docs/release-evidence.md` §5.
 - **Race test** (`test/risk-classification.test.js`): the multi-process symlink-swap test no longer accepts `INVALID_STATE_JSON` (atomic rename never produces a torn read) and asserts that the race rejected at least one read.
