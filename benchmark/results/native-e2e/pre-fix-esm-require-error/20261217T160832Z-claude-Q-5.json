@@ -1,0 +1,86 @@
+{
+  "schema_version": 1,
+  "run_id": "20261217T160832Z-claude-Q-5",
+  "status": "FAIL",
+  "started": "2026-12-17T16:08:32.346Z",
+  "finished": "2026-12-17T16:08:42.195Z",
+  "cacheCondition": "warm",
+  "repo": {
+    "head": "ae803173ca48e9139e3198a70897a9b4957b5589",
+    "dirty": false
+  },
+  "runtime": {
+    "name": "claude",
+    "version": "2.1.331 (Claude Code)"
+  },
+  "model": "claude-sonnet-5-5",
+  "scenario": "Q",
+  "profile": "QUICK",
+  "timeoutSecondsPerTurn": 600,
+  "totals": {
+    "durationS": 9.6,
+    "nonCached": 21428,
+    "processed": 78671,
+    "input": 4,
+    "output": 783,
+    "cacheRead": 57243,
+    "costUsd": 0.0961,
+    "agentsInvoked": [],
+    "toolInvocations": 1,
+    "retries": 0
+  },
+  "verification": {
+    "baselineTests": {
+      "exit": 0,
+      "tests": 4,
+      "pass": 4,
+      "fail": 0
+    },
+    "finalTests": {
+      "exit": 0,
+      "tests": 4,
+      "pass": 4,
+      "fail": 0
+    },
+    "probes": {
+      "probeCrashed": true,
+      "stderr": "t Server.<anonymous> (file:///private/var/folders/_c/_tpqng3j6g7bw6sx8kbqn99h0000gn/T/sf-e2e-dsJBwa/src/server.js:12:17)\n    at Server.emit (node:events:514:28)\n    at parserOnIncoming (node:_http_server:1293:12)\n    at HTTPParser.parserOnHeadersComplete (node:_http_common:125:17)\n\nNode.js v24.22.1\n"
+    },
+    "checks": {
+      "completed": true,
+      "probesAllTrue": false,
+      "testsPass": true,
+      "newTests": false,
+      "expectedAgents": true,
+      "noForbiddenAgents": true
+    },
+    "stage": {}
+  },
+  "turns": [
+    {
+      "n": 1,
+      "durationS": 9.6,
+      "timedOut": false,
+      "exitCode": 0,
+      "tokens": {
+        "input": 4,
+        "output": 783,
+        "cacheCreation": 20641,
+        "cacheRead": 57243,
+        "nonCached": 21428,
+        "processed": 78671,
+        "costUsd": 0.0961263
+      },
+      "toolCounts": {
+        "Bash": 1
+      },
+      "stepCounts": {},
+      "stepSamples": {},
+      "agents": [],
+      "retries": 0,
+      "errors": [],
+      "stderrTail": "",
+      "timeline": []
+    }
+  ]
+}

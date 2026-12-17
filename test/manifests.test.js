@@ -145,7 +145,7 @@ test('npm pack includes the installer, skill, and both agent folders', () => {
   ]) {
     assert.ok(files.includes(f), f);
   }
-  const allowed = /^(agents|agents-claude)\/[\w-]+\.md$|^skills\/ship-feature\/(SKILL\.md|(references\/[\w-]+\.md|scripts\/[\w-]+\.js))$|^(scripts\/install\.js|package\.json|README\.md|LICENSE)$/;
+  const allowed = /^(agents|agents-claude)\/[\w-]+\.md$|^skills\/ship-feature\/(SKILL\.md|(references\/[\w-]+\.md|scripts\/([\w-]+\.js|package\.json)))$|^(scripts\/install\.js|package\.json|README\.md|LICENSE)$/;
   const unexpected = files.filter((f) => !allowed.test(f));
   assert.deepStrictEqual(unexpected, [], 'the package ships only the installer, the skill, the agents, and the standard files');
 });

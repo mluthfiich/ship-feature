@@ -20,6 +20,7 @@ const skillFiles = [
   'scripts/context-pack.js',
   'scripts/qa-isolate.js',
   'scripts/workflow-check.js',
+  'scripts/package.json',
 ];
 const agentFiles = AGENTS.map((a) => `${a.name}.md`);
 
@@ -262,4 +263,14 @@ test('refuses to write through a symlinked platform directory escaping the proje
   assert.strictEqual(res.status, 1);
   assert.match(res.stderr, /symlinked directory/i);
   assert.deepStrictEqual(fs.readdirSync(outside), [], 'nothing was written outside the project');
+});
+
+test('installed scripts still run as CommonJS inside a project that sets "type": "module"', () => {
+  const s = sandbox();
+  fs.writeFileSync(path.join(s.cwd, 'package.json'), '{ "type": "module" }\n');
+  assert.strictEqual(s.run('--claude').status, 0);
+  const installed = path.join(s.cwd, '.claude', 'skills', 'ship-feature', 'scripts', 'workflow-check.js');
+  const res = spawnSync(process.execPath, [installed, 'route', '--compact', '--', 'Fix the typo in the README'], { cwd: s.cwd, encoding: 'utf8' });
+  assert.strictEqual(res.status, 0, res.stderr);
+  assert.strictEqual(JSON.parse(res.stdout).ok, true);
 });

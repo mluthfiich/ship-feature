@@ -42,7 +42,7 @@ Notes:
 | `npm test` (macOS, Node v24.22.1) | 202 tests: 195 pass, 0 fail, 7 Windows-only skipped (191 at the CI-verified `74c0382` + 11 new tests from §6) |
 | `node scripts/build-agents.js --check` | exit 0, `agent files are up to date` |
 | `node benchmark/reviewer-ground-truth/check-dataset.js` | exit 0, `status: VERIFIED`, 12 recorded runs |
-| `npm pack --dry-run` | `ship-feature-1.5.2.tgz`, 33 files, 147.5 kB |
+| `npm pack --dry-run` | `ship-feature-1.5.2.tgz`, 34 files |
 | `claude plugin validate .` (2.1.331) | `PASS WITH WARNINGS` (unknown `logo` field in marketplace.json ignored at load) |
 | `agy plugin validate --strict .` (1.5.32) | `PASS` |
 | `actionlint .github/workflows/ci.yml` | exit 0 |
@@ -55,13 +55,13 @@ Notes:
 |---|---|---|
 | Symlink as state file (read and overwrite) | `readStateFileSafely` (`lstat`, `O_NOFOLLOW`, post-open `lstat` where `O_NOFOLLOW` is absent), `validateWritableStateTarget` | `PASS` |
 | Swap between check and open | `fstat` on the opened fd compared by `(dev, ino)` as BigInt; mismatch → `STATE_FILE_RACE_ERROR` | `PASS` |
-| Real concurrent swap by a separate process | `Real concurrent multi-process symlink-swap race…` (150 iterations; racer uses atomic rename) | `PASS`, 0 leaks |
+| Real concurrent swap by a separate process | `Real concurrent multi-process symlink-swap race…` (≥150 reads, until the racer has interleaved, max 5 s; racer uses atomic rename) | `PASS`, 0 leaks |
 | Secret exposure | `DO_NOT_LEAK_SECRET_TOKEN` asserted absent from `parsed` and `raw` | `PASS` |
 | Torn / invalid JSON accepted as state | `INVALID_STATE_JSON` is never `ok`; an unmanaged file is refused for overwrite | `PASS` |
 | Temp-file leak | tmp removed on every failure path; tests assert no `*.tmp` remains | `PASS` |
 | Windows lock (EPERM/EBUSY) | `atomicRenameCrossOs` retries 20/50/100 ms, then throws the original error; real `FileShare` locks from a separate `powershell.exe` | `PASS` on Windows CI at `74c0382` |
 
-Measured under a real separate-process race on macOS (scratch script, 3 × 20,000 reads): `OK_managed` ≈ 3%, `SYMLINK_STATE_FILE` ≈ 23%, `STATE_FILE_READ_ERROR` ≈ 74%, `STATE_FILE_RACE_ERROR` < 0.2%, `INVALID_STATE_JSON` **0**, secret leaks **0**. Because atomic rename never yields a torn read, the race test no longer accepts `INVALID_STATE_JSON` and now asserts that the race rejected at least one read. This stricter test has run on macOS only; its first Windows run is the next CI run after it is pushed.
+Measured under a real separate-process race on macOS (scratch script, 3 × 20,000 reads): `OK_managed` ≈ 3%, `SYMLINK_STATE_FILE` ≈ 23%, `STATE_FILE_READ_ERROR` ≈ 74%, `STATE_FILE_RACE_ERROR` < 0.2%, `INVALID_STATE_JSON` **0**, secret leaks **0**. Because atomic rename never yields a torn read, the race test no longer accepts `INVALID_STATE_JSON` and now asserts that the race rejected at least one read. CI run `50095687541` (`ae80317`) showed the first version of that assertion was timing-dependent: on Windows Node 22 all 150 reads finished in 104 ms before the racer process interleaved, so no read was rejected and the test failed (the security assertions did not fail: no leak, only managed payloads accepted). The loop now reads at least 150 times and continues (max 5 s) until the racer has produced a rejection.
 
 Residual risk: a swap between the final `validateWritableStateTarget` and `rename` cannot be closed in user space, but `rename(2)`/`MoveFileEx` replace the directory entry and never write through a symlink, so no secret is read or overwritten. When a filesystem reports `ino = 0`, the read side falls back to the post-open `lstat` symlink check only.
 
@@ -88,7 +88,9 @@ Fifteen runs (Q ×5 `PASS`, C ×5 `PASS`, F ×5 `FAIL`) were made first. Their t
 1. No run exercised the deterministic router, so the Q and C `PASS` results prove the outcome, not the routing.
 2. The FULL scenario (a JWT validation change) was hand-routed to QUICK/MEDIUM with one agent, **no contract and no approval gate**: the workflow failed open when its router was unavailable. `FAIL` 5/5 with correct code (all probes true) but no gate.
 
-Fixes: `SKILL.md` now states where the scripts live and forbids routing, risk classification or skipping the gate by hand when `route` cannot run (guarded by a test). Records are kept, unedited, in `benchmark/results/native-e2e/pre-fix-route-script-missing/` and are not part of any summary.
+3. After the first fix the router was found but crashed: the skill's scripts are CommonJS and Node takes the module type from the nearest `package.json`, which in a project with `"type": "module"` is the project's own, so `require is not defined`. **Installed skills could not run their helper scripts in any ES-module project.** Of five runs, three correctly stopped (the new fail-closed rule) and two worked around it by copying the skill elsewhere (`benchmark/results/native-e2e/pre-fix-esm-require-error/`).
+
+Fixes: `SKILL.md` now states where the scripts live and forbids routing, risk classification or skipping the gate by hand when `route` cannot run (guarded by a test). A one-line `skills/ship-feature/scripts/package.json` (`{ "type": "commonjs" }`) pins the scripts to CommonJS (test installs into an ES-module project and runs the installed router; it fails without the file). Records are kept, unedited, in `benchmark/results/native-e2e/pre-fix-route-script-missing/` and `pre-fix-esm-require-error/` and are not part of any summary.
 
 Router findings (no contract change made):
 - The clause splitter cut commas inside `{ … }` and produced an action-less fragment (`message } }`) that triggered the ambiguity gate. Fixed (one regex character class) with a regression test that fails on the old splitter.
@@ -108,12 +110,13 @@ Details live in `docs/operations-guide.md` §8 and `benchmark/results/benchmark-
 | File | Change |
 |---|---|
 | `.github/workflows/ci.yml` | `cancel-in-progress` only for pull requests; one log line with SHA, OS, Node |
-| `test/risk-classification.test.js` | race test no longer accepts `INVALID_STATE_JSON`; tautological count assertion replaced by "at least one read rejected" |
+| `test/risk-classification.test.js` | race test no longer accepts `INVALID_STATE_JSON`; tautological count assertion replaced by "at least one read rejected", reading until the racer has interleaved (max 5 s) |
 | `benchmark/native-e2e/` (`run.js`, `scenarios.json`, `fixture/`, `reference/`) | reproducible native runner (cache-independent `processed` tokens, derived cache condition) for QUICK / COORDINATED / FULL: disposable git fixture, clean install, stream-json trace (agents, tools, retries, per-turn tokens), per-turn timeout, pass/fail from independent HTTP probes and `npm test`, `summarize` for median/mean/p95 |
 | `test/native-e2e-probes.test.js` | 9 tests: each probe rejects the untouched fixture and accepts a known-correct reference solution, and each scenario prompt routes to its profile without a clarification stop |
 | `skills/ship-feature/SKILL.md` | states that `scripts/…` paths are relative to the skill directory and forbids hand routing when `route` cannot run (test in `test/skill.test.js`) |
+| `skills/ship-feature/scripts/package.json` (new) | pins the installed scripts to CommonJS inside ES-module projects (test in `test/install.test.js`) |
 | `skills/ship-feature/scripts/workflow-check.js` | clause splitter no longer splits commas inside `{ }` (one regex character class; test in `test/routing.test.js`) |
-| `benchmark/results/native-e2e/pre-fix-route-script-missing/` | 15 superseded runs kept with an explanation |
+| `benchmark/results/native-e2e/pre-fix-*/` | 20 superseded runs (15 + 5) kept with explanations |
 | `docs/release-evidence.md` and stale claims in `README.md`, `CHANGELOG.md`, `docs/*`, `benchmark/*` | one current-status document; "9 jobs / macOS 15 Intel / current `d3fcdbc`" claims relabelled historical |
 
 ## 7. Known limitations

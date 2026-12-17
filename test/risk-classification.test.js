@@ -1686,7 +1686,9 @@ test('Real concurrent multi-process symlink-swap race never exposes secret targe
 
     let rejections = 0;
     try {
-      for (let i = 0; i < 150; i += 1) {
+      // At least 150 reads, and keep reading (max 5 s) until the racer has actually interleaved: a fixed count finished before a slow-starting Windows racer ran.
+      const deadline = Date.now() + 5000;
+      for (let i = 0; i < 150 || (rejections === 0 && Date.now() < deadline); i += 1) {
         const res = wf.readStateFileSafely(statePath);
         if (res.ok) {
           assert.strictEqual(res.managed, true, 'only legitimate managed payload may pass readStateFileSafely');
