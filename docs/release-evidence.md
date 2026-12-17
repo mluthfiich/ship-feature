@@ -8,14 +8,27 @@ Status vocabulary: `PASS` (run, passed, on the stated commit) · `HISTORICAL PAS
 
 | Field | Value |
 |---|---|
-| Commit | `74c03820051e19190660a06cee42b4dcc52ded5c` (`main`, package `1.5.2`) |
-| CI run | [`50080167446`](https://github.com/mluthfiich/ship-feature/actions/runs/50080167446) — `success`, 7/7 jobs, started `2026-12-17T14:48:38Z`, last job finished `2026-12-17T14:58:59Z` |
-| Local verification | `2026-12-17T15:04:23Z`, macOS, Node v24.22.1, working tree = `74c0382` + the uncommitted changes listed in §6 |
+| Last CI-verified commit | `740ad53cb10792a0962710b36d2be8995e0f76cb` (`main`, package `1.5.2`) — run [`50101496423`](https://github.com/mluthfiich/ship-feature/actions/runs/50101496423), `success`, 7/7 jobs (created `2026-12-17T16:29:22Z`, last job finished `16:38:06Z`) |
+| Earlier CI baseline | `74c0382` — run [`50080167446`](https://github.com/mluthfiich/ship-feature/actions/runs/50080167446), 7/7, per-job table in §2 |
+| This change | the commit that adds the campaign records, the runner parser fix and the CI concurrency fix (§6); its own CI result is stated in the commit's check run, not here |
+| Local verification | macOS, Node v24, working tree = `740ad53` + §6 |
 | Version | `package.json`, `.claude-plugin/*`, `.antigravity-plugin/plugin.json` all `1.5.2` (`test/manifests.test.js`) |
 
-## 2. CI at `74c0382` — `PASS`
+## 2. CI — `PASS` at `74c0382` and at `740ad53`
 
-Matrix (`.github/workflows/ci.yml`): Ubuntu and Windows × Node 18/22/24, macOS × Node 22 = **7 jobs**. Each job runs `npm test` and `node scripts/build-agents.js --check`.
+CI history on `main` (all failures are explained, none hidden):
+
+| Commit | Run | Result | Why |
+|---|---|---|---|
+| `74c0382` | 50080167446 | `success` 7/7 | — |
+| `ae80317` | 50095687541 | `failure` | my new race-test count assertion was timing-dependent on Windows Node 22 (§4); fixed |
+| `53fd987` | 50097487497 | `failure` (6/7 green) | macOS job was cancelled by the concurrency group when a newer push queued |
+| `38f1084` | 50100038268 | `cancelled` | whole run cancelled 2 s after the next push (`740ad53`) created its run: the old group `ci-<ref>` cancels *pending* runs even with `cancel-in-progress: false` |
+| `740ad53` | 50101496423 | `success` 7/7 | — |
+
+The group is now `ci-<sha>` for pushes (and `ci-<ref>` for pull requests, which still supersede), so every `main` SHA keeps its own complete result. The per-SHA group is `PASS` by `actionlint` only; it is exercised the first time two pushes land back to back.
+
+Matrix at `74c0382` (`.github/workflows/ci.yml`): Ubuntu and Windows × Node 18/22/24, macOS × Node 22 = **7 jobs**. Each job runs `npm test` and `node scripts/build-agents.js --check`.
 
 | OS | Node | Tests | Pass | Fail | Skipped | Duration |
 |---|---|---:|---:|---:|---:|---:|
@@ -35,11 +48,11 @@ Notes:
 - Each job logs `sha=… os=… node=…` so a log line ties the result to the tested commit.
 - **Not in CI:** macOS with Node 18 and Node 24. macOS Node 24 passes locally (§3). macOS Node 18 is `NOT RUN`. To check manually: switch Node with your version manager (e.g. `nvm use 18`) and run `npm test && node scripts/build-agents.js --check`. Do not claim macOS Node 18 support without that run.
 
-## 3. Local verification at `74c0382` + §6 changes — `PASS`
+## 3. Local verification at `740ad53` + §6 changes — `PASS`
 
 | Check | Result |
 |---|---|
-| `npm test` (macOS, Node v24.22.1) | 202 tests: 195 pass, 0 fail, 7 Windows-only skipped (191 at the CI-verified `74c0382` + 11 new tests from §6) |
+| `npm test` (macOS, Node v24.22.1) | 203 tests: 196 pass, 0 fail, 7 Windows-only skipped (191 at `74c0382`; the rest were added in §6). The macOS and Ubuntu CI counts at `740ad53` were not extracted from the logs |
 | `node scripts/build-agents.js --check` | exit 0, `agent files are up to date` |
 | `node benchmark/reviewer-ground-truth/check-dataset.js` | exit 0, `status: VERIFIED`, 12 recorded runs |
 | `npm pack --dry-run` | `ship-feature-1.5.2.tgz`, 34 files |
@@ -47,7 +60,7 @@ Notes:
 | `agy plugin validate --strict .` (1.5.32) | `PASS` |
 | `actionlint .github/workflows/ci.yml` | exit 0 |
 
-## 4. Security regression — `PASS` on CI at `74c0382` and on macOS; the stricter race test has not yet run on Windows
+## 4. Security regression — `PASS` on CI at `740ad53` (Windows included) and on macOS
 
 `readStateFileSafely`, `validateWritableStateTarget`, `atomicRenameCrossOs`, `writePrivateStateFile` (`skills/ship-feature/scripts/workflow-check.js`) were re-read against the hardening requirements. No code change was needed.
 
@@ -67,7 +80,7 @@ Residual risk: a swap between the final `validateWritableStateTarget` and `renam
 
 ## 5. Native E2E, benchmark, reviewer evaluation
 
-**At `74c0382`, native E2E, the benchmark re-run and the reviewer re-run are `NOT RUN`.** Reason: quota. `agy usage` on 2026-12-17 shortly before 15:04Z: Gemini weekly 11% (resets `2026-12-23`), Gemini five-hour 1% (resets `15:59Z`); Claude/GPT weekly 81%, five-hour 62%. Every historical Antigravity measurement used a Gemini model, so a run on another model is not comparable and would be reported separately.
+**Native campaign at `740ad53` (2026-12-17):** Claude Code QUICK / COORDINATED / FULL with at least 5 valid runs each, and one Antigravity COORDINATED run (§5 "Post-fix native campaign"). Reviewer benchmark: `NOT RUN` again (it needs Gemini quota, which is now exhausted). Quota after the campaign (`agy usage`): Gemini weekly 0% (resets `2026-12-23`); Claude/GPT weekly 81%.
 
 Historical results (do not read as HEAD results):
 
@@ -79,7 +92,7 @@ Historical results (do not read as HEAD results):
 | same | FULL with checkpoint resume | `HISTORICAL PASS` overall; turn 2 `PARTIALLY VERIFIED` | turn 2 hit the 420 s timeout; resume from `PHASE_4` ran 0 duplicate agents |
 | Antigravity 1.5.31, Gemini 4 Neon (High), `8c2dae2`/`64df22d` | 12 isolated reviewer runs | `PARTIALLY VERIFIED` | precision 88.9% (72/81), recall 100% (72/72), exact severity 84.7%, within-one 100%, 0 false alarms; single adjudicator |
 
-**Runner status:** `benchmark/native-e2e/run.js` is built and its oracle is tested (§6).
+**Runner status:** `benchmark/native-e2e/run.js` ran the campaign below; its oracle (independent HTTP probes + `npm test`) is tested (§6).
 
 ### Defects found by the first native runs (Claude Code 2.1.331, `claude-sonnet-5-5`)
 
@@ -101,26 +114,40 @@ Router findings (no contract change made):
 - The gate stops on any comma-separated or standalone requirement clause without an action verb (e.g. "It must return 404 …", "with 30 seconds of clock skew allowed"). That is the documented design, so the benchmark prompts were written as imperative clauses and a test pins each prompt to its expected profile. Whether such clauses should attach to the preceding action is a contract decision left to the maintainer.
 - Risk is vocabulary-driven: "JWT"/"authentication" gives `FULL/HIGH` with an approval gate, but "token check in src/auth.js" gives `QUICK/LOW`. The SKILL's post-discovery `--paths` reassessment is what is meant to cover this.
 
-### Post-fix native campaign
+### Post-fix native campaign — Claude Code `PASS` (N≥5 per profile); Antigravity `PARTIALLY VERIFIED` (N=1)
 
-`NOT RUN` at the time of this commit. The campaign (Q, C, F × 5 on Claude Code) is run against this commit's SHA and recorded in a follow-up commit that only adds `benchmark/results/native-e2e/*.json` and updates this section.
+Setup: Claude Code 2.1.331, `claude-sonnet-5-5`, project settings only, disposable fixture, router actually executed in every run, pass/fail from independent HTTP probes plus `npm test`/`npm run build`. Q ran at `38f1084`, C and F at `740ad53` (the commits between differ only in benchmark fixture/prompt text and CI). Every run was warm-cache. Records: `benchmark/results/native-e2e/*.json` (raw traces stay local in the OS temp dir). Statistics from `node benchmark/native-e2e/run.js summarize benchmark/results/native-e2e` (p95 is not reported below N=20).
+
+| Profile | Valid runs | Pass | Latency median (range) | `processed` tokens median | non-cached median | Cost median | Agents | Tools | Retries |
+|---|---:|---:|---|---:|---:|---:|---|---:|---:|
+| QUICK (Q) | 5 | 5 | 23.3 s (19.9–26.0) | 84,281 | 2,678 | $0.156 | 1 (backend) | 9 | 0 |
+| COORDINATED (C) | 5 | 5 | 45.8 s (38.3–62.9) | 97,126 | 4,504 | $0.283 | 2 (backend, frontend) | 14 | 0 |
+| FULL (F, 2 turns) | 6 | 5 | 220.1 s (199.3–256.9) | 251,230 | 15,873 | $1.165 | 5 (pm-architect, backend, spec-compliance, quality-unslop, qa) | 48 | 0 |
+
+FULL: seven records, one `BLOCKED` (Claude five-hour quota; excluded, then recovered), so six valid runs, five `PASS` and one `FAIL`. All 19 valid Claude runs had zero retries and ran the router.
+
+**Finding (`FAIL` in F, nondeterministic):** in one FULL run the orchestrator stopped at the approval gate *before* `pm-architect` wrote the contract, asking approval before any spec existed. `SKILL.md` Phase 1 orders contract (1A–1F) before the gate. In 5 of 6 valid runs the order was correct. No `SKILL.md` change was made: a change cannot be validated with the remaining sample, and an untested prompt edit would be a guess. It stays an open defect with a 1-in-6 observed rate (N=6, no confidence claim).
+
+**Antigravity COORDINATED (agy 1.6.0, `gemini-4-carbon-medium`, `740ad53`): `PASS`, N=1.** Completed in 522.2 s with no timeout (the earlier 420 s harness limit was arbitrary and too short), subagents `backend-engineer` and `frontend-engineer` invoked natively, 36 tool steps, probes all true, 15/15 tests, build passes; tokens: input 138,512, output 31,518, thinking 21,563, cache read 641,016, non-cached 53,081 (cost not reported by the CLI). The `dirty` flag in this record is `true` only because the runner parser fix below was not yet committed when it ran; the product files were at `740ad53`. An earlier identical run (526.5 s, same functional results) was recorded `FAIL` because the runner read subagent names from the wrong event field (`agent_name`; the real field is `subagent_info.subagents[].type_name`); it is kept unedited in `benchmark/results/native-e2e/superseded-agy-parser-defect/` and excluded from summaries. One valid sample is not a statistic, and no further Antigravity run is possible before the Gemini quota resets on 2026-12-23.
+
+What these numbers do **not** show: they are not comparable with the historical Claude Code figures above (different fixture, prompt, settings; those include ~30k tokens of fixed overhead, below). There is no baseline "without ship-feature" run, so no token-saving claim is made.
 
 **Baseline overhead (measured 2026-12-17):** an empty-task `claude -p` costs 30,363 cache-creation tokens with only project settings and 31,908 with the user's plugins and hooks loaded, so the historical Claude Code "non-cached" figures contain roughly 30k tokens of fixed Claude Code overhead per turn; per-profile comparisons should subtract it (or compare runs, as above, only against each other). The runner loads project settings only, so personal hooks cannot change a run.
 
-Details live in `docs/operations-guide.md` §8 and `benchmark/results/benchmark-report.md` §15. Token savings are single-sample (N=1 per scenario) and are not a statistical result. Open work once quota allows: COORDINATED on Antigravity with a timeout derived from measured stage durations (the 420 s harness limit was arbitrary), then at least 5 runs per profile per runtime with cold and warm cache recorded separately.
+Details live in `docs/operations-guide.md` §8 and `benchmark/results/benchmark-report.md` §15. Open work: at least 5 Antigravity runs per profile after the Gemini quota resets, cold-cache runs recorded separately, a no-skill baseline, and the reviewer re-run.
 
-## 6. Uncommitted changes since `74c0382`
+## 6. Changes since `74c0382` (released in the commits up to `740ad53`, plus this change)
 
 | File | Change |
 |---|---|
-| `.github/workflows/ci.yml` | `cancel-in-progress` only for pull requests; one log line with SHA, OS, Node |
+| `.github/workflows/ci.yml` | `cancel-in-progress` only for pull requests; one log line with SHA, OS, Node; per-SHA concurrency group for pushes (this change) |
 | `test/risk-classification.test.js` | race test no longer accepts `INVALID_STATE_JSON`; tautological count assertion replaced by "at least one read rejected", reading until the racer has interleaved (max 5 s) |
-| `benchmark/native-e2e/` (`run.js`, `scenarios.json`, `fixture/`, `reference/`) | reproducible native runner (cache-independent `processed` tokens, derived cache condition) for QUICK / COORDINATED / FULL: disposable git fixture, clean install, stream-json trace (agents, tools, retries, per-turn tokens), per-turn timeout, pass/fail from independent HTTP probes and `npm test`, `summarize` for median/mean/p95 |
+| `benchmark/native-e2e/` (`run.js` — this change also reads Antigravity subagent names/tools from the real event fields — `scenarios.json`, `fixture/`, `reference/`) | reproducible native runner (cache-independent `processed` tokens, derived cache condition) for QUICK / COORDINATED / FULL: disposable git fixture, clean install, stream-json trace (agents, tools, retries, per-turn tokens), per-turn timeout, pass/fail from independent HTTP probes and `npm test`, `summarize` for median/mean/p95 |
 | `test/native-e2e-probes.test.js` | 9 tests: each probe rejects the untouched fixture and accepts a known-correct reference solution, and each scenario prompt routes to its profile without a clarification stop |
 | `skills/ship-feature/SKILL.md` | states that `scripts/…` paths are relative to the skill directory and forbids hand routing when `route` cannot run (test in `test/skill.test.js`) |
 | `skills/ship-feature/scripts/package.json` (new) | pins the installed scripts to CommonJS inside ES-module projects (test in `test/install.test.js`) |
 | `skills/ship-feature/scripts/workflow-check.js` | clause splitter no longer splits commas inside `{ }` (one regex character class; test in `test/routing.test.js`) |
-| `benchmark/results/native-e2e/pre-fix-*/`, `superseded-*/` | 30 superseded runs (15 + 5 + 5 + 5) kept with explanations |
+| `benchmark/results/native-e2e/` | 19 current run records (Q×5, C×5, F×7, Antigravity C×1) and 31 superseded runs (15 + 5 + 5 + 5 + 1) kept with explanations |
 | `docs/release-evidence.md` and stale claims in `README.md`, `CHANGELOG.md`, `docs/*`, `benchmark/*` | one current-status document; "9 jobs / macOS 15 Intel / current `d3fcdbc`" claims relabelled historical |
 
 ## 7. Known limitations
@@ -133,13 +160,13 @@ Details live in `docs/operations-guide.md` §8 and `benchmark/results/benchmark-
 
 | Gate | Status |
 |---|---|
-| Required CI jobs pass at the tested SHA | `PASS` (7/7 at `74c0382`); re-run needed for §6 changes |
-| Security regression passes | `PASS` (CI and macOS); Windows run of the stricter race test pending |
+| Required CI jobs pass at the tested SHA | `PASS` (7/7 at `740ad53`); this change's own run is its commit check |
+| Security regression passes | `PASS` (CI incl. Windows at `740ad53`, and macOS) |
 | No known critical/high issue open | `PASS` (none found in this audit) |
-| Native E2E for required profiles at HEAD | `NOT RUN` (quota); COORDINATED on Antigravity `PARTIALLY VERIFIED` |
-| Human approval and recovery tested natively | `HISTORICAL PASS` (`d517fdf`); `NOT RUN` at HEAD |
-| Documentation matches HEAD | `PASS` once §6 is committed |
-| Benchmark reproducible with enough samples | `PARTIALLY VERIFIED`: QUICK N=5 on Claude Code; COORDINATED and FULL `NOT RUN`; Antigravity `NOT RUN` |
+| Native E2E for required profiles at HEAD | `PASS` on Claude Code (Q 5/5, C 5/5, F 5/6 valid); Antigravity: COORDINATED `PASS` N=1, QUICK and FULL `NOT RUN` at HEAD |
+| Human approval and recovery tested natively | `PASS` on Claude Code FULL (turn 2 "approved", 5/6; the failure is a gate-order finding, §5); `HISTORICAL PASS` on Antigravity (`d517fdf`) |
+| Documentation matches HEAD | `PASS` |
+| Benchmark reproducible with enough samples | `PASS` on Claude Code (N≥5 each profile, scripted, independent probes); `PARTIALLY VERIFIED` overall: Antigravity N=1, reviewer benchmark not re-run, no no-skill baseline |
 | macOS Node 18 tested | `NOT RUN` |
 
-**Verdict: `RELEASE CANDIDATE` on engineering evidence (CI, security, validators), not `PRODUCTION READY`: the native E2E, benchmark and macOS Node 18 gates are open.**
+**Verdict: `RELEASE CANDIDATE`, not `PRODUCTION READY`.** CI (7/7), security regression and Claude Code native E2E at N≥5 are `PASS`. Still open: Antigravity at N≥5 (blocked by quota until 2026-12-23), macOS Node 18, the reviewer benchmark re-run, and the FULL-profile gate-order defect (1 of 6).

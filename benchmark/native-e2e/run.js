@@ -67,7 +67,8 @@ function runTurn({ runtime, model, prompt, dir, timeoutS, resume, log }) {
       if (e.event === 'step_update' && e.step_update?.state === 'DONE') {
         const s = e.step_update; st.steps[s.step_type] = (st.steps[s.step_type] || 0) + 1;
         st.sample[s.step_type] = st.sample[s.step_type] || JSON.stringify(s).slice(0, 400); // kept so unknown step shapes stay inspectable
-        if (/subagent/i.test(s.step_type)) { st.agents.push(s.agent_name || s.name || s.subagent_name || s.description || '?'); note('agent', st.agents.at(-1)); }
+        if (s.step_type === 'tool' && s.tool_name) st.tools[s.tool_name] = (st.tools[s.tool_name] || 0) + 1;
+        if (s.step_type === 'subagent') for (const a of s.subagent_info?.subagents || [{}]) { st.agents.push(a.type_name || '?'); note('agent', st.agents.at(-1)); }
       }
       if (e.event === 'error') st.errors.push(JSON.stringify(e).slice(0, 300));
       if (e.event === 'result') { st.result = e.result; st.session = e.result?.conversation_id || st.session; }

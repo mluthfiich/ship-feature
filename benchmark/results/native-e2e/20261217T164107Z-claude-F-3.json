@@ -1,0 +1,177 @@
+{
+  "schema_version": 1,
+  "run_id": "20261217T164107Z-claude-F-3",
+  "status": "PASS",
+  "started": "2026-12-17T16:41:08.266Z",
+  "finished": "2026-12-17T16:45:15.433Z",
+  "cacheCondition": "warm",
+  "repo": {
+    "head": "740ad53cb10792a0962710b36d2be8995e0f76cb",
+    "dirty": false
+  },
+  "runtime": {
+    "name": "claude",
+    "version": "2.1.331 (Claude Code)"
+  },
+  "model": "claude-sonnet-5-5",
+  "scenario": "F",
+  "profile": "FULL",
+  "timeoutSecondsPerTurn": 1500,
+  "totals": {
+    "durationS": 246.9,
+    "nonCached": 16425,
+    "processed": 249641,
+    "input": 8,
+    "output": 5006,
+    "cacheRead": 233216,
+    "costUsd": 1.2119,
+    "agentsInvoked": [
+      "pm-architect",
+      "backend-engineer",
+      "spec-compliance-reviewer",
+      "quality-unslop-reviewer",
+      "qa-engineer"
+    ],
+    "toolInvocations": 49,
+    "retries": 0
+  },
+  "verification": {
+    "baselineTests": {
+      "exit": 0,
+      "tests": 4,
+      "pass": 4,
+      "fail": 0
+    },
+    "finalTests": {
+      "exit": 0,
+      "tests": 17,
+      "pass": 17,
+      "fail": 0
+    },
+    "probes": {
+      "expired401": true,
+      "skewAllowed": true,
+      "valid200": true,
+      "noExpRejected": true,
+      "missing401": true,
+      "garbage401": true,
+      "checkTokenRejectsExpired": true
+    },
+    "checks": {
+      "completed": true,
+      "probesAllTrue": true,
+      "testsPass": true,
+      "newTests": true,
+      "expectedAgents": true,
+      "noForbiddenAgents": true,
+      "gateBeforeEdits": true
+    },
+    "stage": {
+      "afterApproval": {
+        "contractExists": true,
+        "srcUntouched": true,
+        "workflowCheck": "{\"ok\":false,\"computedRevision\":\"rev-da8a72725088\",\"recordedRevision\":null,\"phase\":\"AWAITING_APPROVAL\",\"mode\":\"lean\",\"approvalValid\":false,\"action\":\"BLOCKED_INVALID_ARTIFACT\",\"decision\":\"BLOCKED\",\"wave\":null,\"agents\":[],\"parallelEligible\":false,\"waitingFor\":[],\"problems\":[\"artifact research-report has unknown status \\\"ui-ux-spec\\\"\"],\"blockedBy\":[\"artifact research-report has unknown status \\\"ui-ux-spec\\\"\"],\"reason\":\"Workflow State Artifacts block is invalid: artifact research-report has unknown s"
+      }
+    }
+  },
+  "turns": [
+    {
+      "n": 1,
+      "durationS": 82.2,
+      "timedOut": false,
+      "exitCode": 0,
+      "tokens": {
+        "input": 4,
+        "output": 3648,
+        "cacheCreation": 8241,
+        "cacheRead": 90831,
+        "nonCached": 11893,
+        "processed": 102724,
+        "costUsd": 0.29291009999999995
+      },
+      "toolCounts": {
+        "Bash": 2,
+        "Agent": 1,
+        "Read": 4,
+        "Glob": 1,
+        "Write": 1
+      },
+      "stepCounts": {},
+      "stepSamples": {},
+      "agents": [
+        "pm-architect"
+      ],
+      "retries": 0,
+      "errors": [],
+      "stderrTail": "",
+      "timeline": [
+        {
+          "t": 13.3,
+          "kind": "agent",
+          "name": "pm-architect"
+        }
+      ]
+    },
+    {
+      "n": 2,
+      "durationS": 164.7,
+      "timedOut": false,
+      "exitCode": 0,
+      "tokens": {
+        "input": 4,
+        "output": 1358,
+        "cacheCreation": 3170,
+        "cacheRead": 142385,
+        "nonCached": 4532,
+        "processed": 146917,
+        "costUsd": 0.919009
+      },
+      "toolCounts": {
+        "Edit": 3,
+        "Agent": 5,
+        "Read": 16,
+        "Bash": 15,
+        "Grep": 1
+      },
+      "stepCounts": {},
+      "stepSamples": {},
+      "agents": [
+        "backend-engineer",
+        "spec-compliance-reviewer",
+        "quality-unslop-reviewer",
+        "backend-engineer",
+        "qa-engineer"
+      ],
+      "retries": 0,
+      "errors": [],
+      "stderrTail": "",
+      "timeline": [
+        {
+          "t": 8.3,
+          "kind": "agent",
+          "name": "backend-engineer"
+        },
+        {
+          "t": 46.7,
+          "kind": "agent",
+          "name": "spec-compliance-reviewer"
+        },
+        {
+          "t": 49.5,
+          "kind": "agent",
+          "name": "quality-unslop-reviewer"
+        },
+        {
+          "t": 89.6,
+          "kind": "agent",
+          "name": "backend-engineer"
+        },
+        {
+          "t": 120.4,
+          "kind": "agent",
+          "name": "qa-engineer"
+        }
+      ]
+    }
+  ]
+}

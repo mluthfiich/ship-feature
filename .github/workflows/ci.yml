@@ -11,7 +11,7 @@ permissions:
 # Newer PR pushes supersede older PR runs. Runs on main are never cancelled:
 # each main SHA keeps its own complete result as release evidence.
 concurrency:
-  group: ci-${{ github.ref }}
+  group: ci-${{ github.event_name == 'pull_request' && github.ref || github.sha }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:

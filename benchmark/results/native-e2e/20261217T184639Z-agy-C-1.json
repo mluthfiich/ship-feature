@@ -1,0 +1,120 @@
+{
+  "schema_version": 1,
+  "run_id": "20261217T184639Z-agy-C-1",
+  "status": "PASS",
+  "started": "2026-12-17T18:46:40.157Z",
+  "finished": "2026-12-17T18:55:22.736Z",
+  "cacheCondition": "warm",
+  "repo": {
+    "head": "740ad53cb10792a0962710b36d2be8995e0f76cb",
+    "dirty": true
+  },
+  "runtime": {
+    "name": "agy",
+    "version": "1.6.0"
+  },
+  "model": "gemini-4-carbon-medium",
+  "scenario": "C",
+  "profile": "COORDINATED",
+  "timeoutSecondsPerTurn": 1200,
+  "totals": {
+    "durationS": 522.2,
+    "nonCached": 53081,
+    "processed": 191593,
+    "input": 138512,
+    "output": 31518,
+    "cacheRead": 641016,
+    "costUsd": null,
+    "agentsInvoked": [
+      "backend-engineer",
+      "frontend-engineer"
+    ],
+    "toolInvocations": 36,
+    "retries": 0
+  },
+  "verification": {
+    "baselineTests": {
+      "exit": 0,
+      "tests": 4,
+      "pass": 4,
+      "fail": 0
+    },
+    "finalTests": {
+      "exit": 0,
+      "tests": 15,
+      "pass": 15,
+      "fail": 0
+    },
+    "probes": {
+      "page2Items": true,
+      "defaultPage10": true,
+      "invalid400": true,
+      "uiPaged": true
+    },
+    "checks": {
+      "completed": true,
+      "probesAllTrue": true,
+      "testsPass": true,
+      "newTests": true,
+      "expectedAgents": true,
+      "noForbiddenAgents": true,
+      "buildPasses": true
+    },
+    "stage": {}
+  },
+  "turns": [
+    {
+      "n": 1,
+      "durationS": 522.2,
+      "timedOut": false,
+      "exitCode": 0,
+      "tokens": {
+        "input": 138512,
+        "output": 31518,
+        "thinking": 21563,
+        "cacheRead": 641016,
+        "nonCached": 53081,
+        "processed": 191593,
+        "costUsd": null
+      },
+      "toolCounts": {
+        "run_command": 17,
+        "read_file": 15,
+        "update_steps": 4
+      },
+      "stepCounts": {
+        "user_input": 1,
+        "agent_response": 18,
+        "tool": 36,
+        "subagent": 2,
+        "system_message": 2
+      },
+      "stepSamples": {
+        "user_input": "{\"conversation_id\":\"7344c4b0-22cf-4bd7-bd16-61019e93540a\",\"step_index\":0,\"state\":\"DONE\",\"step_type\":\"user_input\"}",
+        "agent_response": "{\"conversation_id\":\"7344c4b0-22cf-4bd7-bd16-61019e93540a\",\"step_index\":1,\"state\":\"DONE\",\"step_type\":\"agent_response\",\"duration_seconds\":11.02255,\"usage\":{\"input_tokens\":19106,\"output_tokens\":607,\"thinking_tokens\":388,\"cache_read_tokens\":0,\"total_tokens\":19713}}",
+        "tool": "{\"conversation_id\":\"7344c4b0-22cf-4bd7-bd16-61019e93540a\",\"step_index\":2,\"state\":\"DONE\",\"step_type\":\"tool\",\"tool_name\":\"run_command\",\"duration_seconds\":0.927174,\"tool_info\":{\"name\":\"run_command\",\"parameters\":{\"CommandLine\":\"node .agents/skills/ship-feature/scripts/workflow-check.js route --brief --compact -- \\\"Add pagination to GET /api/items with page and pageSize query params that default to 1 a",
+        "subagent": "{\"conversation_id\":\"7344c4b0-22cf-4bd7-bd16-61019e93540a\",\"step_index\":36,\"state\":\"DONE\",\"step_type\":\"subagent\",\"tool_name\":\"invoke_subagent\",\"duration_seconds\":11.253789,\"subagent_info\":{\"subagents\":[{\"type_name\":\"backend-engineer\",\"role\":\"Backend Pagination Engineer\",\"initial_prompt\":\"TASK: Implement backend pagination for GET /api/items and wire /items route pagination\\nCATEGORY: FEATURE\\nPROFI",
+        "system_message": "{\"conversation_id\":\"7344c4b0-22cf-4bd7-bd16-61019e93540a\",\"step_index\":39,\"state\":\"DONE\",\"step_type\":\"system_message\",\"duration_seconds\":0.000296}"
+      },
+      "agents": [
+        "backend-engineer",
+        "frontend-engineer"
+      ],
+      "retries": 0,
+      "errors": [],
+      "stderrTail": "",
+      "timeline": [
+        {
+          "t": 269.5,
+          "kind": "agent",
+          "name": "backend-engineer"
+        },
+        {
+          "t": 269.5,
+          "kind": "agent",
+          "name": "frontend-engineer"
+        }
+      ]
+    }
+  ]
+}

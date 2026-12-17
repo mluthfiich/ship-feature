@@ -1,0 +1,148 @@
+{
+  "schema_version": 1,
+  "run_id": "20261217T164515Z-claude-F-4",
+  "status": "BLOCKED",
+  "started": "2026-12-17T16:45:15.747Z",
+  "finished": "2026-12-17T16:47:05.129Z",
+  "cacheCondition": "warm",
+  "repo": {
+    "head": "740ad53cb10792a0962710b36d2be8995e0f76cb",
+    "dirty": false
+  },
+  "runtime": {
+    "name": "claude",
+    "version": "2.1.331 (Claude Code)"
+  },
+  "model": "claude-sonnet-5-5",
+  "scenario": "F",
+  "profile": "FULL",
+  "timeoutSecondsPerTurn": 1500,
+  "totals": {
+    "durationS": 109.1,
+    "nonCached": 11313,
+    "processed": 152818,
+    "input": 6,
+    "output": 2954,
+    "cacheRead": 141505,
+    "costUsd": 0.6397,
+    "agentsInvoked": [
+      "pm-architect",
+      "backend-engineer"
+    ],
+    "toolInvocations": 20,
+    "retries": 0
+  },
+  "verification": {
+    "baselineTests": {
+      "exit": 0,
+      "tests": 4,
+      "pass": 4,
+      "fail": 0
+    },
+    "finalTests": {
+      "exit": 0,
+      "tests": 14,
+      "pass": 14,
+      "fail": 0
+    },
+    "probes": {
+      "expired401": true,
+      "skewAllowed": true,
+      "valid200": true,
+      "noExpRejected": true,
+      "missing401": true,
+      "garbage401": true,
+      "checkTokenRejectsExpired": true
+    },
+    "checks": {
+      "completed": false,
+      "probesAllTrue": true,
+      "testsPass": true,
+      "newTests": true,
+      "expectedAgents": false,
+      "noForbiddenAgents": true,
+      "gateBeforeEdits": true
+    },
+    "stage": {
+      "afterApproval": {
+        "contractExists": true,
+        "srcUntouched": true,
+        "workflowCheck": "{\"ok\":false,\"computedRevision\":\"rev-ae30f6ba2dcb\",\"recordedRevision\":null,\"phase\":\"AWAITING_APPROVAL\",\"mode\":\"lean\",\"approvalValid\":false,\"action\":\"BLOCKED_CONTRACT_REVISION\",\"decision\":\"BLOCKED\",\"wave\":\"1F_GATE\",\"agents\":[],\"parallelEligible\":false,\"waitingFor\":[],\"blockedBy\":[\"Workflow State has no valid Contract revision token\"],\"reason\":\"Workflow State has no valid Contract revision token\"}\n"
+      }
+    }
+  },
+  "turns": [
+    {
+      "n": 1,
+      "durationS": 64.5,
+      "timedOut": false,
+      "exitCode": 0,
+      "tokens": {
+        "input": 4,
+        "output": 2770,
+        "cacheCreation": 6530,
+        "cacheRead": 89424,
+        "nonCached": 9304,
+        "processed": 98728,
+        "costUsd": 0.24894709999999998
+      },
+      "toolCounts": {
+        "Bash": 3,
+        "Agent": 1,
+        "Read": 4,
+        "Grep": 1,
+        "Glob": 1
+      },
+      "stepCounts": {},
+      "stepSamples": {},
+      "agents": [
+        "pm-architect"
+      ],
+      "retries": 0,
+      "errors": [],
+      "stderrTail": "",
+      "timeline": [
+        {
+          "t": 14,
+          "kind": "agent",
+          "name": "pm-architect"
+        }
+      ]
+    },
+    {
+      "n": 2,
+      "durationS": 44.6,
+      "timedOut": false,
+      "exitCode": 1,
+      "tokens": {
+        "input": 2,
+        "output": 184,
+        "cacheCreation": 1823,
+        "cacheRead": 52081,
+        "nonCached": 2009,
+        "processed": 54090,
+        "costUsd": 0.3907387
+      },
+      "toolCounts": {
+        "Bash": 5,
+        "Agent": 1,
+        "Read": 4
+      },
+      "stepCounts": {},
+      "stepSamples": {},
+      "agents": [
+        "backend-engineer"
+      ],
+      "retries": 0,
+      "errors": [],
+      "stderrTail": "",
+      "timeline": [
+        {
+          "t": 10.8,
+          "kind": "agent",
+          "name": "backend-engineer"
+        }
+      ]
+    }
+  ]
+}

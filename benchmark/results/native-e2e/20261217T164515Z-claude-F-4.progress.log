@@ -1,0 +1,6 @@
+2026-12-17T16:45:15.747Z turn 1 start
+2026-12-17T16:45:29.732Z [+14s] agent pm-architect
+2026-12-17T16:46:20.232Z turn 1 end exit=0 timedOut=false 64.5s
+2026-12-17T16:46:20.291Z turn 2 start
+2026-12-17T16:46:31.053Z [+10.8s] agent backend-engineer
+2026-12-17T16:47:04.882Z turn 2 end exit=1 timedOut=false 44.6s

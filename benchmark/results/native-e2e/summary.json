@@ -1,0 +1,146 @@
+[
+  {
+    "group": "claude | claude-sonnet-5-5 | Q (QUICK)",
+    "runs": 5,
+    "pass": 5,
+    "blocked": 0,
+    "timeout": 0,
+    "latencyS": {
+      "median": 23.3,
+      "mean": 22.86,
+      "p95": null
+    },
+    "nonCached": {
+      "median": 2678,
+      "mean": 2684.6
+    },
+    "processed": {
+      "median": 84281,
+      "mean": 84371.6
+    },
+    "cacheConditions": {
+      "warm": 5
+    },
+    "cacheRead": {
+      "median": 81603
+    },
+    "costUsd": {
+      "median": 0.1558
+    },
+    "agents": {
+      "median": 1
+    },
+    "tools": {
+      "median": 9
+    },
+    "retries": 0
+  },
+  {
+    "group": "claude | claude-sonnet-5-5 | C (COORDINATED)",
+    "runs": 5,
+    "pass": 5,
+    "blocked": 0,
+    "timeout": 0,
+    "latencyS": {
+      "median": 45.8,
+      "mean": 47.339999999999996,
+      "p95": null
+    },
+    "nonCached": {
+      "median": 4504,
+      "mean": 4433
+    },
+    "processed": {
+      "median": 97126,
+      "mean": 96413.2
+    },
+    "cacheConditions": {
+      "warm": 5
+    },
+    "cacheRead": {
+      "median": 92032
+    },
+    "costUsd": {
+      "median": 0.2826
+    },
+    "agents": {
+      "median": 2
+    },
+    "tools": {
+      "median": 14
+    },
+    "retries": 0
+  },
+  {
+    "group": "claude | claude-sonnet-5-5 | F (FULL)",
+    "runs": 7,
+    "pass": 5,
+    "blocked": 1,
+    "timeout": 0,
+    "latencyS": {
+      "median": 220.05,
+      "mean": 224.20000000000002,
+      "p95": null
+    },
+    "nonCached": {
+      "median": 15873,
+      "mean": 17079.333333333332
+    },
+    "processed": {
+      "median": 251229.5,
+      "mean": 249358
+    },
+    "cacheConditions": {
+      "warm": 7
+    },
+    "cacheRead": {
+      "median": 231013.5
+    },
+    "costUsd": {
+      "median": 1.1648
+    },
+    "agents": {
+      "median": 5
+    },
+    "tools": {
+      "median": 48
+    },
+    "retries": 0
+  },
+  {
+    "group": "agy | gemini-4-carbon-medium | C (COORDINATED)",
+    "runs": 1,
+    "pass": 1,
+    "blocked": 0,
+    "timeout": 0,
+    "latencyS": {
+      "median": 522.2,
+      "mean": 522.2,
+      "p95": null
+    },
+    "nonCached": {
+      "median": 53081,
+      "mean": 53081
+    },
+    "processed": {
+      "median": 191593,
+      "mean": 191593
+    },
+    "cacheConditions": {
+      "warm": 1
+    },
+    "cacheRead": {
+      "median": 641016
+    },
+    "costUsd": {
+      "median": null
+    },
+    "agents": {
+      "median": 2
+    },
+    "tools": {
+      "median": 36
+    },
+    "retries": 0
+  }
+]

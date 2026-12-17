@@ -1,0 +1,115 @@
+{
+  "schema_version": 1,
+  "run_id": "20261217T183540Z-agy-C-1",
+  "status": "FAIL",
+  "started": "2026-12-17T18:35:40.581Z",
+  "finished": "2026-12-17T18:44:27.390Z",
+  "cacheCondition": "warm",
+  "repo": {
+    "head": "740ad53cb10792a0962710b36d2be8995e0f76cb",
+    "dirty": false
+  },
+  "runtime": {
+    "name": "agy",
+    "version": "1.6.0"
+  },
+  "model": "gemini-4-carbon-medium",
+  "scenario": "C",
+  "profile": "COORDINATED",
+  "timeoutSecondsPerTurn": 1200,
+  "totals": {
+    "durationS": 526.5,
+    "nonCached": 40071,
+    "processed": 116848,
+    "input": 76777,
+    "output": 24395,
+    "cacheRead": 605147,
+    "costUsd": null,
+    "agentsInvoked": [
+      "?"
+    ],
+    "toolInvocations": 0,
+    "retries": 0
+  },
+  "verification": {
+    "baselineTests": {
+      "exit": 0,
+      "tests": 4,
+      "pass": 4,
+      "fail": 0
+    },
+    "finalTests": {
+      "exit": 0,
+      "tests": 17,
+      "pass": 17,
+      "fail": 0
+    },
+    "probes": {
+      "page2Items": true,
+      "defaultPage10": true,
+      "invalid400": true,
+      "uiPaged": true
+    },
+    "checks": {
+      "completed": true,
+      "probesAllTrue": true,
+      "testsPass": true,
+      "newTests": true,
+      "expectedAgents": false,
+      "noForbiddenAgents": true,
+      "buildPasses": true
+    },
+    "stage": {}
+  },
+  "turns": [
+    {
+      "n": 1,
+      "durationS": 526.5,
+      "timedOut": false,
+      "exitCode": 0,
+      "tokens": {
+        "input": 76777,
+        "output": 24395,
+        "thinking": 15676,
+        "cacheRead": 605147,
+        "nonCached": 40071,
+        "processed": 116848,
+        "costUsd": null
+      },
+      "toolCounts": {},
+      "stepCounts": {
+        "user_input": 1,
+        "agent_response": 16,
+        "tool": 37,
+        "subagent": 2,
+        "system_message": 2
+      },
+      "stepSamples": {
+        "user_input": "{\"conversation_id\":\"8f5994e2-8654-4d46-89ac-43665c1e4159\",\"step_index\":0,\"state\":\"DONE\",\"step_type\":\"user_input\"}",
+        "agent_response": "{\"conversation_id\":\"8f5994e2-8654-4d46-89ac-43665c1e4159\",\"step_index\":1,\"state\":\"DONE\",\"step_type\":\"agent_response\",\"duration_seconds\":9.082074,\"usage\":{\"input_tokens\":19110,\"output_tokens\":743,\"thinking_tokens\":482,\"cache_read_tokens\":0,\"total_tokens\":19853}}",
+        "tool": "{\"conversation_id\":\"8f5994e2-8654-4d46-89ac-43665c1e4159\",\"step_index\":2,\"state\":\"DONE\",\"step_type\":\"tool\",\"tool_name\":\"run_command\",\"duration_seconds\":1.556319,\"tool_info\":{\"name\":\"run_command\",\"parameters\":{\"CommandLine\":\"node .agents/skills/ship-feature/scripts/workflow-check.js route --brief --compact -- \\\"Add pagination to GET /api/items with page and pageSize query params that default to 1 a",
+        "subagent": "{\"conversation_id\":\"8f5994e2-8654-4d46-89ac-43665c1e4159\",\"step_index\":31,\"state\":\"DONE\",\"step_type\":\"subagent\",\"tool_name\":\"invoke_subagent\",\"duration_seconds\":0.973331,\"subagent_info\":{\"subagents\":[{\"type_name\":\"frontend-engineer\",\"role\":\"Frontend Pagination Engineer\",\"initial_prompt\":\"DAILY TASK BRIEF\\nTASK: Update renderItemsView in src/ui/items-view.js to render only the current page items an",
+        "system_message": "{\"conversation_id\":\"8f5994e2-8654-4d46-89ac-43665c1e4159\",\"step_index\":33,\"state\":\"DONE\",\"step_type\":\"system_message\",\"duration_seconds\":0.000253}"
+      },
+      "agents": [
+        "?",
+        "?"
+      ],
+      "retries": 0,
+      "errors": [],
+      "stderrTail": "",
+      "timeline": [
+        {
+          "t": 167,
+          "kind": "agent",
+          "name": "?"
+        },
+        {
+          "t": 285.8,
+          "kind": "agent",
+          "name": "?"
+        }
+      ]
+    }
+  ]
+}

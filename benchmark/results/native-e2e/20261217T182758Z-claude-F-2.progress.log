@@ -1,0 +1,10 @@
+2026-12-17T18:27:58.822Z turn 1 start
+2026-12-17T18:28:13.030Z [+14.2s] agent pm-architect
+2026-12-17T18:29:13.373Z turn 1 end exit=0 timedOut=false 74.6s
+2026-12-17T18:29:13.433Z turn 2 start
+2026-12-17T18:29:18.427Z [+5s] agent backend-engineer
+2026-12-17T18:29:55.624Z [+42.2s] agent spec-compliance-reviewer
+2026-12-17T18:29:58.088Z [+44.7s] agent quality-unslop-reviewer
+2026-12-17T18:31:00.570Z [+107.1s] agent qa-engineer
+2026-12-17T18:31:02.947Z [+109.5s] agent quality-unslop-reviewer
+2026-12-17T18:31:39.553Z turn 2 end exit=0 timedOut=false 146.1s
