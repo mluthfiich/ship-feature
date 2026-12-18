@@ -10,7 +10,8 @@ Status vocabulary: `PASS` (run, passed, on the stated commit) · `HISTORICAL PAS
 |---|---|
 | Last CI-verified commit | **`678d056`** (`main`, package `1.5.2`) — CI #94 run [`50183649481`](https://github.com/mluthfiich/ship-feature/actions/runs/50183649481): **7/7 `success`** (`ubuntu`/`windows` × Node `18`/`22`/`24`, `macos` × Node `22`) |
 | Earlier CI milestones | `f608f2a` (CI #93 `50179587424`, 7/7) · `913cdc3` (CI #92 `50179267056`, 7/7) · `f07dd57` (CI #91 `50170373477`, 7/7) · `ff60d46` (CI #90 `50132188194`, 7/7 after macOS capacity rerun) · `740ad53` (CI #89 `50101496423`, 7/7) · `74c0382` (CI #88 `50080167446`, 7/7) |
-| Local verification (working tree) | Windows 11, Node `v22.23.2`, working tree = `678d056` + §6 hardening/CI/evidence updates (**206/206** tests passed, 0 failed, 0 skipped) |
+| Current `main` HEAD | **`883b9a0`**: CI #95 run [`50201240288`](https://github.com/mluthfiich/ship-feature/actions/runs/50201240288) is **not green**: 6/7 jobs `success`, **`Node 22 on windows-latest` `cancelled`**. Its `npm test` step ran 9 min 45 s (2026-12-18 01:27:35Z to 01:37:20Z) and was cancelled by the job's `timeout-minutes: 10`; the same step takes about 25 s on the other Windows jobs. That is a hang, not runner capacity, and its cause is **unknown** (see §2). The last green commit is still `678d056` |
+| Local verification (working tree) | Windows 11, Node `v22.23.2`, `883b9a0` + the approval-gate change in §6: **228/228** tests passed, 0 failed, 0 skipped, in six consecutive `npm test` runs (67 to 71 s each, no hang) |
 | Version | `package.json`, `.claude-plugin/*`, `.antigravity-plugin/plugin.json` all `1.5.2` (`test/manifests.test.js`) |
 
 ## 2. CI — `PASS` at `678d056` (CI #94, 7/7)
@@ -28,7 +29,10 @@ CI history on `main` (all failures are explained, none hidden):
 | `f07dd57` | 50170373477 | `success` 7/7 | — |
 | `913cdc3` | 50179267056 | `success` 7/7 | — |
 | `f608f2a` | 50179587424 | `success` 7/7 | — |
-| `678d056` | 50183649481 | `success` 7/7 | latest committed `main` HEAD (`2026-12-17T23:31:44Z`) |
+| `678d056` | 50183649481 | `success` 7/7 | last green `main` commit (`2026-12-17T23:31:44Z`) |
+| `883b9a0` | 50201240288 | `cancelled` (6/7 `success`) | `Node 22 on windows-latest`: `npm test` hit the 10-minute job timeout (hang). Not a runner-capacity cancel: the step had been running for 9 min 45 s. It was **not** re-run |
+
+**Open CI item (`883b9a0`).** Six local Windows Node 22.23.2 runs of the same `npm test` did not hang (228/228 each), so the hang is not reproduced and not explained. The job log was not readable from this host (no authenticated GitHub access), so the test that stalled is unknown. A re-run of that one job on the same SHA needs repository access; a push creates a new run on the new SHA instead. Until a 7/7 run exists for the commit that carries the tests, CI is **not** claimed green for HEAD, and an intermittent Windows hang stays an open risk. Candidates, not findings: the `powershell.exe` `FileShare` locker tests and the racer-process handshake in `test/risk-classification.test.js`, which run only on Windows.
 
 The group is now `ci-<sha>` for pushes (and `ci-<ref>` for pull requests, which still supersede), so every `main` SHA keeps its own complete result. The per-SHA group is `PASS` by `actionlint` only; it is exercised the first time two pushes land back to back.
 
@@ -140,6 +144,8 @@ FULL at `740ad53`: seven records, one `BLOCKED` (Claude five-hour quota; exclude
 
 Caveats: 5/5 after a 1-in-6 failure rate does not prove the defect is gone (with a true failure rate of 1/6 the chance of five clean runs is about 40%); it shows the gate now held in 5 consecutive runs. Run 4 is an outlier (425 s, 1.34M `processed` tokens, $2.02, 80 tool calls) that was not investigated. Compared with the 6 valid pre-fix runs (median 220 s, $1.165), the median latency and cost are higher; the sample is too small to say whether the extra sentence or ordinary variance causes it. The `dirty` flag in these records is `false`.
 
+**Approval-gate integrity (found 2026-12-18).** Until this change the FULL runs judged the approval gate with `gateBeforeEdits`, which was only "`docs/task-contract.md` exists and `src/`/`test/` are untouched", and the runner then sent `approved` without looking at the validator. A contract that the validator rejects, a validator that crashed, broken JSON, or a revision mismatch would still have counted as a held gate. So the **5/5 FULL runs at `f608f2a` prove that a contract existed before edits, not that the gate was valid.** Their per-run files hold no validator result. The runner now (`validateApprovalGate` in `benchmark/native-e2e/run.js`) parses the validator JSON and requires exit code `0`, `ok === true`, `action === WAIT_FOR_HUMAN_APPROVAL`, `phase === AWAITING_APPROVAL`, and a computed revision equal to the recorded one and to the one in the contract file, with `src/` and `test/` untouched (a failed `git status` counts as not untouched). If any of that fails the run stops **before** the `approved` turn and cannot be `PASS`. Each run record keeps the whole result under `verification.stage.approvalGate`. `test/approval-gate.test.js` (22 tests) covers the valid case, a missing contract, an invalid contract through the real validator, non-zero exit, empty and broken JSON, `ok:false`, wrong action, wrong phase, revision mismatch (computed, recorded, file), modified `src/`, a new file under `test/`, a non-repository, and the stop-before-`approved` branch with a positive control; ten deliberate weakenings of the gate were each caught (10/10). **Status: the gate code and its tests are `PASS` locally; FULL native runs under the strict gate are `NOT RUN`**, so the FULL result is `PARTIALLY VERIFIED` until at least five new FULL runs record a valid `approvalGate`.
+
 **Antigravity COORDINATED (agy 1.6.0, `gemini-4-carbon-medium`, `740ad53`): `PASS`, N=1.** Completed in 522.2 s with no timeout (the earlier 420 s harness limit was arbitrary and too short), subagents `backend-engineer` and `frontend-engineer` invoked natively, 36 tool steps, probes all true, 15/15 tests, build passes; tokens: input 138,512, output 31,518, thinking 21,563, cache read 641,016, non-cached 53,081 (cost not reported by the CLI). The `dirty` flag in this record is `true` only because the runner parser fix below was not yet committed when it ran; the product files were at `740ad53`. An earlier identical run (526.5 s, same functional results) was recorded `FAIL` because the runner read subagent names from the wrong event field (`agent_name`; the real field is `subagent_info.subagents[].type_name`); it is kept unedited in `benchmark/results/native-e2e/superseded-agy-parser-defect/` and excluded from summaries. One valid sample is not a statistic, and no further Antigravity run is possible before the Gemini quota resets on 2026-12-23.
 
 What these numbers do **not** show: they are not comparable with the historical Claude Code figures above (different fixture, prompt, settings; those include ~30k tokens of fixed overhead, below). There is no baseline "without ship-feature" run, so no token-saving claim is made.
@@ -160,6 +166,9 @@ Details live in `docs/operations-guide.md` §8 and `benchmark/results/benchmark-
 | `skills/ship-feature/scripts/package.json` (new) | pins the installed scripts to CommonJS inside ES-module projects (test in `test/install.test.js`) |
 | `skills/ship-feature/scripts/workflow-check.js` | clause splitter no longer splits commas inside `{ }` (one regex character class; test in `test/routing.test.js`) |
 | `benchmark/results/native-e2e/` | 19 current run records (Q×5, C×5, F×7, Antigravity C×1) and 31 superseded runs (15 + 5 + 5 + 5 + 1) kept with explanations |
+| `benchmark/native-e2e/run.js` (approval gate) | `validateApprovalGate`: validator JSON, exit code, `ok`, `action`, `phase`, and revision are all checked; a failed gate stops the run before `approved`; the whole result is stored per run; `runOnce` takes injectable `setup`/`runTurn`/`rawDir` for tests |
+| `test/approval-gate.test.js` (new) | 22 tests, see §5 "Approval-gate integrity" |
+| `test/qa-isolation.test.js`, `test/modes-e2e.test.js` | the two `--compact` CLI tests and the QA step of the modes test now pass `--log-dir` into a folder the test removes; before, every full run left several `ship-feature-qa-logs-*` folders in the temp directory (167 had piled up on one host). After the change a full run leaves none (168 before, 168 after) |
 | `docs/release-evidence.md` and stale claims in `README.md`, `CHANGELOG.md`, `docs/*`, `benchmark/*` | one current-status document; "9 jobs / macOS 15 Intel / current `d3fcdbc`" claims relabelled historical |
 
 ## 7. Known limitations
@@ -172,13 +181,14 @@ Details live in `docs/operations-guide.md` §8 and `benchmark/results/benchmark-
 
 | Gate | Status |
 |---|---|
-| Required CI jobs pass at the tested SHA | `PASS` (7/7 at `678d056` CI #94; 7/7 at `f608f2a`, `913cdc3`, `f07dd57`, `ff60d46`, `740ad53`) |
+| Required CI jobs pass at the tested SHA | **`FAIL` at HEAD `883b9a0`** (CI #95: 6/7, `Node 22 on windows-latest` `npm test` hung to the 10-minute timeout, cause unknown, not re-run). `PASS` at `678d056` (CI #94, 7/7) and at `f608f2a`, `913cdc3`, `f07dd57`, `ff60d46`, `740ad53` |
 | Security regression passes | `PASS` (CI #94 at `678d056` + expanded 206-test deterministic/stress/FileShare suite verified locally on Windows; CI re-run pending commit) |
 | No known critical/high issue open | `PASS` (none found in this audit) |
 | Native E2E for required profiles at HEAD | `PASS` on Claude Code (Q 5/5, C 5/5, F 5/6 at `740ad53` and 5/5 at `f608f2a`); Antigravity: COORDINATED `PASS` N=1, QUICK and FULL `NOT RUN` at HEAD |
-| Human approval and recovery tested natively | `PASS` on Claude Code FULL (turn 2 "approved"; 5/6 before the gate fix, 5/5 at `f608f2a`, §5); `HISTORICAL PASS` on Antigravity (`d517fdf`) |
+| Human approval and recovery tested natively | `PARTIALLY VERIFIED` on Claude Code FULL: 5/5 at `f608f2a` only proved that a contract existed before edits (§5 "Approval-gate integrity"); `NOT RUN` under the validator-checked gate; `HISTORICAL PASS` on Antigravity (`d517fdf`) |
+| Approval-gate check and its negative tests | `PASS` locally (22 tests, 10/10 mutations caught); CI for it `NOT RUN` |
 | Documentation matches HEAD | `PASS` |
 | Benchmark reproducible with enough samples | `PASS` on Claude Code (N≥5 each profile, scripted, independent probes); `PARTIALLY VERIFIED` overall: Antigravity N=1, reviewer benchmark not re-run, no no-skill baseline |
 | macOS Node 18 tested | `PASS` locally (macOS arm64, Node v18.20.8, 203/196/0/7); not part of CI |
 
-**Verdict: `RELEASE CANDIDATE`, not `PRODUCTION READY`.** CI (7/7), security regression and Claude Code native E2E at N≥5 are `PASS`. Still open: Antigravity at N≥5 (blocked by quota until 2026-12-23), the reviewer benchmark re-run, and a larger FULL sample (the gate fix has 5 clean runs, not a proof).
+**Verdict: `RELEASE CANDIDATE`, not `PRODUCTION READY`.** Security regression and the 228-test suite pass locally, and CI was 7/7 at `678d056`. Open, in order: (1) CI at HEAD is not green because of the unexplained Windows Node 22 hang; (2) at least five FULL native runs under the validator-checked approval gate, with the per-run validator result kept; (3) Antigravity at N≥5 (blocked by quota until 2026-12-23, and by the account check) with cold-cache runs and a no-skill baseline; (4) the reviewer benchmark re-run.

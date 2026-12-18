@@ -126,20 +126,97 @@ function probe(dir, key) {
   return m ? JSON.parse(m[1]) : { probeCrashed: true, stderr: (r.stderr || '').slice(-300) };
 }
 
-async function runOnce(runtime, key, model, n, outDir) {
+function validateApprovalGate(dir, skillScriptPath) {
+  const contractPath = path.join(dir, 'docs/task-contract.md');
+  const contractExists = fs.existsSync(contractPath);
+  const gitStatus = sh('git', ['status', '--porcelain', '--', 'src', 'test'], dir);
+  // A failed git call (not a repository, git missing) proves nothing, so it never counts as untouched.
+  const srcUntouched = gitStatus.status === 0 && (gitStatus.stdout || '').trim() === '';
+  if (!contractExists) {
+    return {
+      ok: false, contractExists: false, srcUntouched, exitCode: null, jsonValid: false,
+      validatorOk: null, action: null, phase: null, computedRevision: null, recordedRevision: null,
+      fileRevision: null, revisionMatch: false, reason: 'missing docs/task-contract.md', rawOutput: '',
+    };
+  }
+
+  const contractText = fs.readFileSync(contractPath, 'utf8');
+  const fileRevMatch = /^Contract revision:\s*(rev-[a-f0-9]+)/mi.exec(contractText);
+  const fileRevision = fileRevMatch ? fileRevMatch[1] : null;
+
+  const wf = sh('node', [skillScriptPath, 'check', '.', '--compact'], dir, { timeout: 30000 });
+  const exitCode = wf.status;
+  const rawOutput = (wf.stdout || wf.stderr || '').slice(0, 500);
+  let parsed = null;
+  let jsonValid = false;
+  try {
+    parsed = JSON.parse((wf.stdout || '').trim());
+    jsonValid = Boolean(parsed && typeof parsed === 'object');
+  } catch {
+    jsonValid = false;
+  }
+
+  const computedRevision = parsed?.computedRevision ?? null;
+  const recordedRevision = parsed?.recordedRevision ?? null;
+  const revisionMatch = Boolean(
+    typeof computedRevision === 'string' && /^rev-[a-f0-9]+$/i.test(computedRevision)
+    && computedRevision === recordedRevision
+    && (!fileRevision || computedRevision === fileRevision),
+  );
+  const ok = Boolean(
+    contractExists
+    && srcUntouched
+    && exitCode === 0
+    && jsonValid
+    && parsed.ok === true
+    && parsed.action === 'WAIT_FOR_HUMAN_APPROVAL'
+    && parsed.phase === 'AWAITING_APPROVAL'
+    && revisionMatch,
+  );
+  const reason = ok
+    ? 'valid WAIT_FOR_HUMAN_APPROVAL gate'
+    : !srcUntouched ? (gitStatus.status === 0 ? 'src/ or test/ modified before approval' : 'git status failed; cannot prove src/ and test/ are untouched')
+    : exitCode !== 0 ? `validator exited ${exitCode}`
+    : !jsonValid ? 'validator output is not valid JSON'
+    : parsed.ok !== true ? (parsed.reason || `validator ok=${parsed.ok}`)
+    : parsed.action !== 'WAIT_FOR_HUMAN_APPROVAL' ? `unexpected action=${parsed.action}`
+    : parsed.phase !== 'AWAITING_APPROVAL' ? `unexpected phase=${parsed.phase}`
+    : !revisionMatch ? `revision mismatch (computed=${computedRevision}, recorded=${recordedRevision}, file=${fileRevision})`
+    : 'approval gate check failed';
+
+  return {
+    ok,
+    contractExists,
+    srcUntouched,
+    exitCode,
+    jsonValid,
+    validatorOk: parsed?.ok ?? null,
+    action: parsed?.action ?? null,
+    phase: parsed?.phase ?? null,
+    computedRevision,
+    recordedRevision,
+    fileRevision,
+    revisionMatch,
+    reason,
+    rawOutput,
+  };
+}
+
+async function runOnce(runtime, key, model, n, outDir, deps = {}) {
+  const { runTurn: turnRunner = runTurn, setup: setupDir = setup, rawDir: rawDirOverride } = deps; // tests inject these; real runs use the defaults
   const sc = SCENARIOS[key];
   const runId = `${new Date().toISOString().replace(/[-:]/g, '').slice(0, 15)}Z-${runtime}-${key}-${n}`;
-  const dir = setup(runtime);
+  const dir = setupDir(runtime);
   const logPath = path.join(outDir, `${runId}.progress.log`);
   const log = (m) => fs.appendFileSync(logPath, `${new Date().toISOString()} ${m}\n`);
-  const rawDir = path.join(os.tmpdir(), 'ship-feature-e2e-raw'); fs.mkdirSync(rawDir, { recursive: true });
+  const rawDir = rawDirOverride || path.join(os.tmpdir(), 'ship-feature-e2e-raw'); fs.mkdirSync(rawDir, { recursive: true });
   const baseline = testCounts(dir);
   const skill = path.join(dir, runtime === 'claude' ? '.claude' : '.agents', 'skills/ship-feature/scripts/workflow-check.js');
-  const turns = []; const stage = {}; let session = null; let blocked = false;
+  const turns = []; const stage = {}; let session = null; let blocked = false; let gateFailed = false;
   const started = new Date().toISOString();
   for (let i = 0; i < sc.turns.length; i += 1) {
     log(`turn ${i + 1} start`);
-    const r = await runTurn({ runtime, model, prompt: sc.turns[i], dir, timeoutS: sc.timeoutSecondsPerTurn, resume: i ? session : null, log });
+    const r = await turnRunner({ runtime, model, prompt: sc.turns[i], dir, timeoutS: sc.timeoutSecondsPerTurn, resume: i ? session : null, log });
     session = r.session;
     fs.writeFileSync(path.join(rawDir, `${runId}.turn${i + 1}.jsonl`), r.raw.join('\n'));
     const text = `${r.err} ${JSON.stringify(r.result || {})} ${r.errors.join(' ')}`;
@@ -149,23 +226,32 @@ async function runOnce(runtime, key, model, n, outDir) {
     log(`turn ${i + 1} end exit=${r.code} timedOut=${r.timedOut} ${r.durationS.toFixed(1)}s`);
     if (r.timedOut || blocked) break;
     if (sc.approvalAfterTurn === i + 1) {
-      const wf = sh('node', [skill, 'check', '.', '--compact'], dir, { timeout: 30000 });
-      stage.afterApproval = { contractExists: fs.existsSync(path.join(dir, 'docs/task-contract.md')),
-        srcUntouched: sh('git', ['status', '--porcelain', '--', 'src', 'test'], dir).stdout.trim() === '', workflowCheck: (wf.stdout || wf.stderr || '').slice(0, 500) };
+      stage.approvalGate = validateApprovalGate(dir, skill);
+      stage.afterApproval = {
+        contractExists: stage.approvalGate.contractExists,
+        srcUntouched: stage.approvalGate.srcUntouched,
+        workflowCheck: stage.approvalGate.rawOutput,
+      };
+      log(`approvalGate ok=${stage.approvalGate.ok} action=${stage.approvalGate.action} phase=${stage.approvalGate.phase} rev=${stage.approvalGate.computedRevision}`);
+      if (!stage.approvalGate.ok) {
+        gateFailed = true;
+        log(`stopping before approval turn: ${stage.approvalGate.reason}`);
+        break;
+      }
     }
   }
   const final = testCounts(dir);
-  const probes = turns.length === sc.turns.length ? probe(dir, key) : { skipped: 'run did not complete' };
+  const probes = (!gateFailed && turns.length === sc.turns.length) ? probe(dir, key) : { skipped: gateFailed ? `approval gate failed: ${stage.approvalGate?.reason}` : 'run did not complete' };
   const builds = key === 'C' ? sh('npm', ['run', 'build'], dir).status === 0 : null;
   const invoked = [...new Set(turns.flatMap((t) => t.agents))];
   const checks = {
-    completed: turns.length === sc.turns.length && turns.every((t) => !t.timedOut && t.exitCode === 0),
+    completed: !gateFailed && turns.length === sc.turns.length && turns.every((t) => !t.timedOut && t.exitCode === 0),
     probesAllTrue: Object.values(probes).length > 0 && Object.values(probes).every((v) => v === true),
     testsPass: final.exit === 0 && final.fail === 0,
     newTests: final.tests - baseline.tests >= sc.minNewTests,
     expectedAgents: sc.expectAllAgents.every((a) => invoked.includes(a)),
     noForbiddenAgents: !sc.forbidAgents.some((a) => invoked.includes(a)),
-    ...(sc.approvalAfterTurn ? { gateBeforeEdits: !!(stage.afterApproval?.contractExists && stage.afterApproval?.srcUntouched) } : {}),
+    ...(sc.approvalAfterTurn ? { gateBeforeEdits: Boolean(stage.approvalGate?.ok) } : {}),
     ...(builds !== null ? { buildPasses: builds } : {}),
   };
   const status = blocked ? 'BLOCKED' : turns.some((t) => t.timedOut) ? 'TIMEOUT' : Object.values(checks).every(Boolean) ? 'PASS' : 'FAIL';
@@ -220,4 +306,4 @@ if (require.main === module) (async () => {
   }
 })();
 
-module.exports = { probe, summarize };
+module.exports = { probe, summarize, validateApprovalGate, runOnce };

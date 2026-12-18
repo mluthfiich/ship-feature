@@ -332,7 +332,7 @@ test('credential files and directories are excluded from the disposable copy', (
 });
 
 test('qa-isolate.js run fails closed on unknown flags, missing flag values, invalid timeout, and missing workspace', () => {
-  const { ws } = makeWorkspace();
+  const { ws, logDir } = makeWorkspace();
   const qaCli = path.join(__dirname, '..', 'skills', 'ship-feature', 'scripts', 'qa-isolate.js');
 
   const unknownFlag = spawnSync(process.execPath, [qaCli, 'run', '--workspace', ws, '--', process.execPath, '-e', 'process.exit(0)'], { encoding: 'utf8' });
@@ -361,14 +361,14 @@ test('qa-isolate.js run fails closed on unknown flags, missing flag values, inva
   assert.match(omittedWs.stderr, /Missing required <workspaceDir>/);
 
   // --compact outputs concise summary on PASS and full diagnostics on FAIL.
-  const compactPass = spawnSync(process.execPath, [qaCli, 'run', ws, '--compact', '--', process.execPath, '-e', 'console.log("ok")'], { encoding: 'utf8' });
+  const compactPass = spawnSync(process.execPath, [qaCli, 'run', ws, '--compact', '--log-dir', logDir, '--', process.execPath, '-e', 'console.log("ok")'], { encoding: 'utf8' });
   assert.strictEqual(compactPass.status, 0);
   const cpJson = JSON.parse(compactPass.stdout);
   assert.strictEqual(cpJson.status, 'PASS');
   assert.strictEqual(cpJson.fingerprintMatch, true);
   assert.strictEqual(cpJson.stdout, undefined, 'routine stdout elided in --compact PASS');
 
-  const compactFail = spawnSync(process.execPath, [qaCli, 'run', ws, '--compact', '--', process.execPath, '-e', 'console.error("BOOM_DIAG"); process.exit(2)'], { encoding: 'utf8' });
+  const compactFail = spawnSync(process.execPath, [qaCli, 'run', ws, '--compact', '--log-dir', logDir, '--', process.execPath, '-e', 'console.error("BOOM_DIAG"); process.exit(2)'], { encoding: 'utf8' });
   assert.strictEqual(compactFail.status, 1);
   const cfJson = JSON.parse(compactFail.stdout);
   assert.strictEqual(cfJson.status, 'FAIL');

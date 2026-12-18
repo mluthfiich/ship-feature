@@ -145,7 +145,7 @@ test('Scenario A (Lean Mode): backend validation bug skips inapplicable speciali
   const beforeRes = runNode(QA_SCRIPT, ['fingerprint', dir], dir);
   assert.strictEqual(beforeRes.status, 0);
   fs.writeFileSync(fpBefore, beforeRes.stdout, 'utf8');
-  const qaRun = runNode(QA_SCRIPT, ['run', dir, '--', process.execPath, '-e', 'const a = require("./src/app.js"); if (!a.ok()) process.exit(1);'], dir);
+  const qaRun = runNode(QA_SCRIPT, ['run', dir, '--log-dir', path.join(fpDir, 'qa-logs'), '--', process.execPath, '-e', 'const a = require("./src/app.js"); if (!a.ok()) process.exit(1);'], dir);
   assert.strictEqual(qaRun.status, 0, qaRun.stderr || qaRun.stdout);
   const afterRes = runNode(QA_SCRIPT, ['fingerprint', dir], dir);
   assert.strictEqual(afterRes.status, 0);
