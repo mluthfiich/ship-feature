@@ -115,6 +115,11 @@ test('CI runs the tests on pushes to main and on pull requests across OSes and N
   const ci = read('.github', 'workflows', 'ci.yml');
   assert.match(ci, /push:\s*\n\s*branches: \[main\]/);
   assert.match(ci, /pull_request:/);
+  assert.match(ci, /cancel-in-progress:\s*\$\{\{\s*github\.event_name\s*==\s*'pull_request'\s*\}\}/);
+  assert.match(ci, /timeout-minutes:\s*10/);
+  assert.match(ci, /\$\{\{\s*github\.sha\s*\}\}/, 'traceability log must use expression syntax so Windows PowerShell prints SHA');
+  assert.match(ci, /\$\{\{\s*runner\.os\s*\}\}/, 'traceability log must use expression syntax so Windows PowerShell prints OS');
+  assert.doesNotMatch(ci, /\$GITHUB_SHA|\$RUNNER_OS/, 'avoid bash-only env syntax that expands empty in Windows PowerShell');
   assert.match(ci, /run: npm test/);
   assert.match(ci, /build-agents\.js --check/);
   for (const os of ['ubuntu-latest', 'windows-latest', 'macos-latest']) assert.ok(ci.includes(os), os);
@@ -124,6 +129,17 @@ test('CI runs the tests on pushes to main and on pull requests across OSes and N
     assert.ok(Number(m[2]) >= 7, `${m[1]}@v${m[2]} runs on the deprecated Node 20 runtime; use v7 or newer`);
   }
   assert.ok(!/uses: (?!actions\/)/.test(ci), 'only first-party actions');
+
+  // Lightweight CI matrix <-> documentation drift check: keep 7-job count synchronized with actual matrix.
+  const osList = (ci.match(/os:\s*\[([^\]]+)\]/) || [, ''])[1].split(',').filter((s) => s.trim());
+  const nodeList = (ci.match(/node:\s*\[([^\]]+)\]/) || [, ''])[1].split(',').filter((s) => s.trim());
+  const includeEntries = (ci.match(/-\s*os:\s*[\w-]+/g) || []).length;
+  const actualJobs = (osList.length * nodeList.length) + includeEntries;
+  assert.strictEqual(actualJobs, 7, 'CI matrix job count');
+  for (const docRel of ['docs/release-evidence.md', 'README.md']) {
+    const docText = read(...docRel.split('/'));
+    assert.match(docText, /\b7[\s-]jobs?\b|\*\*7 jobs\*\*|7\/7/i, `${docRel} must reflect actual ${actualJobs}-job CI matrix`);
+  }
 });
 
 test('npm pack includes the installer, skill, and both agent folders', () => {

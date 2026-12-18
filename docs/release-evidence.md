@@ -8,13 +8,12 @@ Status vocabulary: `PASS` (run, passed, on the stated commit) · `HISTORICAL PAS
 
 | Field | Value |
 |---|---|
-| Last CI-verified commit | `ff60d46` (`main`, package `1.5.2`) — run [`50132188194`](https://github.com/mluthfiich/ship-feature/actions/runs/50132188194): 6 jobs `success` on the first attempt; the macOS job was cancelled by GitHub ("not acquired by Runner … capacity constraints", queued 15 min) and `success` on `gh run rerun --failed` (19 s). Earlier: `740ad53`, run [`50101496423`](https://github.com/mluthfiich/ship-feature/actions/runs/50101496423), 7/7 |
-| Earlier CI baseline | `74c0382` — run [`50080167446`](https://github.com/mluthfiich/ship-feature/actions/runs/50080167446), 7/7, per-job table in §2 |
-| Campaign commit | `ff60d46` = campaign records, runner parser fix, CI concurrency fix (§6) |
-| Local verification | macOS, Node v24, working tree = `740ad53` + §6 |
+| Last CI-verified commit | **`678d056`** (`main`, package `1.5.2`) — CI #94 run [`50183649481`](https://github.com/mluthfiich/ship-feature/actions/runs/50183649481): **7/7 `success`** (`ubuntu`/`windows` × Node `18`/`22`/`24`, `macos` × Node `22`) |
+| Earlier CI milestones | `f608f2a` (CI #93 `50179587424`, 7/7) · `913cdc3` (CI #92 `50179267056`, 7/7) · `f07dd57` (CI #91 `50170373477`, 7/7) · `ff60d46` (CI #90 `50132188194`, 7/7 after macOS capacity rerun) · `740ad53` (CI #89 `50101496423`, 7/7) · `74c0382` (CI #88 `50080167446`, 7/7) |
+| Local verification (working tree) | Windows 11, Node `v22.23.2`, working tree = `678d056` + §6 hardening/CI/evidence updates (**206/206** tests passed, 0 failed, 0 skipped) |
 | Version | `package.json`, `.claude-plugin/*`, `.antigravity-plugin/plugin.json` all `1.5.2` (`test/manifests.test.js`) |
 
-## 2. CI — `PASS` at `74c0382` and at `740ad53`
+## 2. CI — `PASS` at `678d056` (CI #94, 7/7)
 
 CI history on `main` (all failures are explained, none hidden):
 
@@ -25,6 +24,11 @@ CI history on `main` (all failures are explained, none hidden):
 | `53fd987` | 50097487497 | `failure` (6/7 green) | macOS job was cancelled by the concurrency group when a newer push queued |
 | `38f1084` | 50100038268 | `cancelled` | whole run cancelled 2 s after the next push (`740ad53`) created its run: the old group `ci-<ref>` cancels *pending* runs even with `cancel-in-progress: false` |
 | `740ad53` | 50101496423 | `success` 7/7 | — |
+| `ff60d46` | 50132188194 | `success` 7/7 | macOS cancelled once by GitHub runner capacity, succeeded on `gh run rerun --failed` |
+| `f07dd57` | 50170373477 | `success` 7/7 | — |
+| `913cdc3` | 50179267056 | `success` 7/7 | — |
+| `f608f2a` | 50179587424 | `success` 7/7 | — |
+| `678d056` | 50183649481 | `success` 7/7 | latest committed `main` HEAD (`2026-12-17T23:31:44Z`) |
 
 The group is now `ci-<sha>` for pushes (and `ci-<ref>` for pull requests, which still supersede), so every `main` SHA keeps its own complete result. The per-SHA group is `PASS` by `actionlint` only; it is exercised the first time two pushes land back to back.
 
@@ -48,31 +52,28 @@ Notes:
 - Each job logs `sha=… os=… node=…` so a log line ties the result to the tested commit.
 - **Not in CI:** macOS with Node 18 and Node 24. macOS Node 24 passes locally (§3). macOS Node 18 is `PASS` locally, not in CI: on macOS arm64 (Darwin) with Node v18.20.8 (the `node@18` npm binary in a scratch directory) at `f07dd57`, `node --test` gave 203 tests, 196 pass, 0 fail, 7 Windows-only skipped, and `node scripts/build-agents.js --check` exited 0 (`agent files are up to date`).
 
-## 3. Local verification at `740ad53` + §6 changes — `PASS`
+## 3. Local verification at `678d056` + working-tree hardening — `PASS`
 
 | Check | Result |
 |---|---|
-| `npm test` (macOS, Node v24.22.1) | 203 tests: 196 pass, 0 fail, 7 Windows-only skipped (191 at `74c0382`; the rest were added in §6). The macOS and Ubuntu CI counts at `740ad53` were not extracted from the logs |
+| `node --test --test-concurrency=2` (Windows Node `v22.23.2`, `678d056` baseline) | 204 tests: 204 pass, 0 fail, 0 skipped (55.6 s) |
+| `node --test --test-concurrency=2` (Windows Node `v22.23.2`, working tree) | **206 tests: 206 pass, 0 fail, 0 skipped** (replaces single stress test with 30-case deterministic boundary race, failure-category suite, and `RACER_ACTIVE`-synchronized stress test, plus `FileShare.Read\|Delete` + clean locker termination) |
 | `node scripts/build-agents.js --check` | exit 0, `agent files are up to date` |
 | `node benchmark/reviewer-ground-truth/check-dataset.js` | exit 0, `status: VERIFIED`, 12 recorded runs |
-| `npm pack --dry-run` | `ship-feature-1.5.2.tgz`, 34 files |
-| `claude plugin validate .` (2.1.331) | `PASS WITH WARNINGS` (unknown `logo` field in marketplace.json ignored at load) |
-| `agy plugin validate --strict .` (1.5.32) | `PASS` |
-| `actionlint .github/workflows/ci.yml` | exit 0 |
+| `npm pack --dry-run` (via `test/manifests.test.js`) | `PASS`, `ship-feature-1.5.2.tgz` |
+| `claude plugin validate .` / `agy plugin validate --strict .` / `actionlint` | `NOT RUN` on this Windows host (binaries absent); historical `PASS WITH WARNINGS` / `PASS` / exit 0 on macOS `740ad53` (`claude` 2.1.331, `agy` 1.5.32) |
 
-## 4. Security regression — `PASS` on CI at `740ad53` (Windows included) and on macOS
+## 4. Security regression — `PASS` at `678d056` + working-tree deterministic/stress suite (Windows verified locally; pending CI re-run for working-tree tests)
 
-`readStateFileSafely`, `validateWritableStateTarget`, `atomicRenameCrossOs`, `writePrivateStateFile` (`skills/ship-feature/scripts/workflow-check.js`) were re-read against the hardening requirements. No code change was needed.
+`readStateFileSafely`, `validateWritableStateTarget`, `atomicRenameCrossOs`, `writePrivateStateFile` (`skills/ship-feature/scripts/workflow-check.js`) were audited against all race and Windows locking scenarios. No production code defect was found.
 
 | Threat | Covered by | Result |
 |---|---|---|
 | Symlink as state file (read and overwrite) | `readStateFileSafely` (`lstat`, `O_NOFOLLOW`, post-open `lstat` where `O_NOFOLLOW` is absent), `validateWritableStateTarget` | `PASS` |
-| Swap between check and open | `fstat` on the opened fd compared by `(dev, ino)` as BigInt; mismatch → `STATE_FILE_RACE_ERROR` | `PASS` |
-| Real concurrent swap by a separate process | `Real concurrent multi-process symlink-swap race…` (≥150 reads, until the racer has interleaved, max 5 s; racer uses atomic rename) | `PASS`, 0 leaks |
-| Secret exposure | `DO_NOT_LEAK_SECRET_TOKEN` asserted absent from `parsed` and `raw` | `PASS` |
-| Torn / invalid JSON accepted as state | `INVALID_STATE_JSON` is never `ok`; an unmanaged file is refused for overwrite | `PASS` |
-| Temp-file leak | tmp removed on every failure path; tests assert no `*.tmp` remains | `PASS` |
-| Windows lock (EPERM/EBUSY) | `atomicRenameCrossOs` retries 20/50/100 ms, then throws the original error; real `FileShare` locks from a separate `powershell.exe` | `PASS` on Windows CI at `74c0382` |
+| Boundary-exact swap between check and open/fstat/read | `Deterministic race…` (`30` cases: `native` & `no-O_NOFOLLOW` × `afterLstat`/`beforeOpen`/`afterOpen`/`beforeFstat`/`beforeRead` × `symlink`/`replace`/`delete`; `24` applied, `6` OS-blocked post-open, `0` leaks, 100% fd balance) | `PASS` |
+| Failure categories (corrupt/empty/plain JSON, dir, dangling/secret symlink, `EACCES`) | `State-file failure categories fail closed…` | `PASS` |
+| Real concurrent swap by a separate process | `Multi-process stress…` (`RACER_ACTIVE` handshake -> `300` reads, `30` writes, `RACER_DONE` graceful exit `0`; `0` secret leaks, `0` secret in temp files, `0` `*.tmp` left) | `PASS`, 0 leaks |
+| Windows lock (`EBUSY`/`EPERM`, `FileShare.None`/`Read`/`Read\|Delete`, transient) | `atomicRenameCrossOs` retries 20/50/100 ms; real `FileShare.None`, `FileShare.Read`, `FileShare.Read\|Delete`, and `25 ms` transient lock via `powershell.exe` (all exit `0`, never killed) | `PASS` locally on Windows Node `v22.23.2` |
 
 Measured under a real separate-process race on macOS (scratch script, 3 × 20,000 reads): `OK_managed` ≈ 3%, `SYMLINK_STATE_FILE` ≈ 23%, `STATE_FILE_READ_ERROR` ≈ 74%, `STATE_FILE_RACE_ERROR` < 0.2%, `INVALID_STATE_JSON` **0**, secret leaks **0**. Because atomic rename never yields a torn read, the race test no longer accepts `INVALID_STATE_JSON` and now asserts that the race rejected at least one read. CI run `50095687541` (`ae80317`) showed the first version of that assertion was timing-dependent: on Windows Node 22 all 150 reads finished in 104 ms before the racer process interleaved, so no read was rejected and the test failed (the security assertions did not fail: no leak, only managed payloads accepted). The loop now reads at least 150 times and continues (max 5 s) until the racer has produced a rejection.
 
@@ -90,7 +91,8 @@ Historical results (do not read as HEAD results):
 | Antigravity 1.5.32, `gemini-4-carbon-medium`, `d517fdf` | QUICK read-only, QUICK bugfix, ambiguity gate | `HISTORICAL PASS`, N=1 each | — |
 | same | COORDINATED | `PARTIALLY VERIFIED` | harness 420 s timeout before the JSON report; 3 files implemented, 9/9 tests pass, tokens not available |
 | same | FULL with checkpoint resume | `HISTORICAL PASS` overall; turn 2 `PARTIALLY VERIFIED` | turn 2 hit the 420 s timeout; resume from `PHASE_4` ran 0 duplicate agents |
-| Antigravity 1.5.31, Gemini 4 Neon (High), `8c2dae2`/`64df22d` | 12 isolated reviewer runs | `PARTIALLY VERIFIED` | precision 88.9% (72/81), recall 100% (72/72), exact severity 84.7%, within-one 100%, 0 false alarms; single adjudicator |
+| Antigravity 1.5.31, Gemini 4 Neon (High), `8c2dae2`/`64df22d` | 12 isolated reviewer runs (`evaluation-status.json`) | `PARTIALLY VERIFIED` | precision 81.8% (72/88), recall 100% (72/72), exact severity 68.1% (49/72), within-one 98.6% (71/72), 0 NF false alarms; single adjudicator |
+| Antigravity in-session, Gemini 4 Hydrogen (High), `4ccc6ea` | 12 isolated reviewer re-runs (re-verified from transcripts `dfc66ec3`..`5d4f03dc`) | `PARTIALLY VERIFIED` | precision 88.9% (72/81; 90.0% per raw block denominator 72/80), recall 100% (72/72), exact severity 84.7% (61/72), within-one 100% (72/72), 0 NF false alarms; single adjudicator |
 
 **Runner status:** `benchmark/native-e2e/run.js` ran the campaign below; its oracle (independent HTTP probes + `npm test`) is tested (§6).
 
@@ -170,8 +172,8 @@ Details live in `docs/operations-guide.md` §8 and `benchmark/results/benchmark-
 
 | Gate | Status |
 |---|---|
-| Required CI jobs pass at the tested SHA | `PASS` (7/7 at `ff60d46`, macOS after one capacity re-run; 7/7 at `740ad53`) |
-| Security regression passes | `PASS` (CI incl. Windows at `740ad53`, and macOS) |
+| Required CI jobs pass at the tested SHA | `PASS` (7/7 at `678d056` CI #94; 7/7 at `f608f2a`, `913cdc3`, `f07dd57`, `ff60d46`, `740ad53`) |
+| Security regression passes | `PASS` (CI #94 at `678d056` + expanded 206-test deterministic/stress/FileShare suite verified locally on Windows; CI re-run pending commit) |
 | No known critical/high issue open | `PASS` (none found in this audit) |
 | Native E2E for required profiles at HEAD | `PASS` on Claude Code (Q 5/5, C 5/5, F 5/6 at `740ad53` and 5/5 at `f608f2a`); Antigravity: COORDINATED `PASS` N=1, QUICK and FULL `NOT RUN` at HEAD |
 | Human approval and recovery tested natively | `PASS` on Claude Code FULL (turn 2 "approved"; 5/6 before the gate fix, 5/5 at `f608f2a`, §5); `HISTORICAL PASS` on Antigravity (`d517fdf`) |

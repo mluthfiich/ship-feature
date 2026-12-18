@@ -1604,157 +1604,480 @@ test('Atomic recovery state write, mid-write failure preservation, TOCTOU protec
   }
 });
 
-test('Real concurrent multi-process symlink-swap race never exposes secret target or leaks temp files', async (t) => {
-  const { spawn } = require('node:child_process');
-  const fs = require('node:fs');
-  const os = require('node:os');
-  const path = require('node:path');
+// ---------------------------------------------------------------------------
+// State-file race coverage. Three layers, none of which relies on a mocked outcome alone:
+//   1. deterministic: the real filesystem is mutated exactly at each read boundary (injected fsImpl)
+//   2. failure categories: invalid content, wrong type, dangling/secret symlink, permission error
+//   3. stress: a separate process swaps symlink/file while this process reads and writes, after a handshake
+// ---------------------------------------------------------------------------
+const raceFs = require('node:fs');
+const raceOs = require('node:os');
+const racePath = require('node:path');
+const { spawn: raceSpawn } = require('node:child_process');
 
-  const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'sf-real-sym-race-'));
+const RACE_SECRET = 'DO_NOT_LEAK_SECRET_TOKEN';
+const RACE_STATE = { mode: 'standard', profile: 'FULL', riskFloor: 'HIGH', selectionMode: 'auto' };
+const RACE_READ_CODES = ['SYMLINK_STATE_FILE', 'STATE_FILE_RACE_ERROR', 'STATE_FILE_READ_ERROR'];
+
+function makeRaceFixture(prefix) {
+  const dir = raceFs.mkdtempSync(racePath.join(raceOs.tmpdir(), prefix));
+  const file = (name) => racePath.join(dir, name);
+  const payload = `${JSON.stringify({ managedBy: 'ship-feature-recovery-state-v1', recoveryState: RACE_STATE })}\n`;
+  const secretPayload = `${JSON.stringify({ managedBy: 'attacker-secret', secretToken: RACE_SECRET })}\n`;
+  const fx = {
+    dir,
+    payload,
+    secretPayload,
+    statePath: file('recovery.json'),
+    stagingPath: file('staging.json'),
+    replacementPath: file('replacement.json'),
+    swapPath: file('racer-swap.json'),
+    secretPath: file('secret.json'),
+    reset() {
+      raceFs.rmSync(fx.statePath, { force: true });
+      raceFs.rmSync(fx.replacementPath, { force: true });
+      raceFs.writeFileSync(fx.statePath, payload);
+      // Created while the original still exists, so it can never share the original's inode.
+      raceFs.writeFileSync(fx.replacementPath, payload);
+      raceFs.writeFileSync(fx.stagingPath, payload);
+      raceFs.writeFileSync(fx.secretPath, secretPayload);
+    },
+    cleanup() {
+      raceFs.rmSync(dir, { recursive: true, force: true });
+    },
+  };
+  fx.reset();
+  return fx;
+}
+
+function requireSymlinks(t, fx) {
+  const probe = racePath.join(fx.dir, 'probe-link.json');
   try {
-    const statePath = path.join(tmpDir, 'recovery.json');
-    const stagingPath = path.join(tmpDir, 'staging.json');
-    const probeLink = path.join(tmpDir, 'probe-link.json');
-    const secretPath = path.join(tmpDir, 'secret.json');
+    raceFs.symlinkSync(fx.secretPath, probe, 'file');
+    raceFs.unlinkSync(probe);
+    return true;
+  } catch (err) {
+    if (!err || !['EPERM', 'ENOTSUP', 'EACCES'].includes(err.code)) throw err;
+    // On CI a runner without symlink support is a broken precondition; skipping would hide the security test.
+    assert.ok(!process.env.CI, `symlink creation is unavailable on this CI runner (${err.code}); the symlink-race tests cannot run`);
+    t.skip(`host lacks symlink privilege (${err.code})`);
+    return false;
+  }
+}
 
-    const safePayload = JSON.stringify({
-      managedBy: 'ship-feature-recovery-state-v1',
-      recoveryState: { mode: 'standard', profile: 'FULL', riskFloor: 'HIGH', selectionMode: 'auto' },
-    }) + '\n';
-    const secretPayload = JSON.stringify({
-      managedBy: 'attacker-secret',
-      secretToken: 'DO_NOT_LEAK_SECRET_TOKEN',
-    }) + '\n';
-
-    fs.writeFileSync(statePath, safePayload, 'utf8');
-    fs.writeFileSync(stagingPath, safePayload, 'utf8');
-    fs.writeFileSync(secretPath, secretPayload, 'utf8');
-
-    try {
-      fs.symlinkSync(secretPath, probeLink, 'file');
-      assert.strictEqual(fs.lstatSync(probeLink).isSymbolicLink(), true);
-      fs.unlinkSync(probeLink);
-    } catch (err) {
-      if (err && (err.code === 'EPERM' || err.code === 'ENOTSUP')) {
-        t.skip(`Host lacks symlink privilege (${err.code})`);
+const RACE_MUTATIONS = {
+  symlink(fx) {
+    raceFs.rmSync(fx.statePath, { force: true });
+    raceFs.symlinkSync(fx.secretPath, fx.statePath, 'file');
+  },
+  replace(fx, boundary) {
+    const early = boundary === 'afterLstat' || boundary === 'beforeOpen';
+    for (let i = 0; i < (early ? 4 : 1); i += 1) {
+      try {
+        raceFs.renameSync(fx.replacementPath, fx.statePath);
         return;
+      } catch (err) {
+        if (early && i < 3 && err && (err.code === 'EPERM' || err.code === 'EBUSY')) {
+          Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 10);
+          continue;
+        }
+        throw err;
       }
-      throw err;
     }
+  },
+  delete(fx) {
+    raceFs.rmSync(fx.statePath, { force: true });
+  },
+};
 
-    // Spawn a separate process continuously racing statePath between a real file copy and a file symlink to secretPath.
-    const swapPath = path.join(tmpDir, 'racer-swap.json');
-    const racerCode = `
-      const fs = require('node:fs');
-      const [statePath, stagingPath, swapPath, secretPath] = process.argv.slice(1);
-      let stop = false;
-      process.stdin.once('data', () => { stop = true; });
-      process.stdin.on('end', () => { stop = true; });
-      process.stdin.resume();
-      console.log('RACER_READY');
-      let iter = 0;
-      const timer = setInterval(() => {
-        if (stop) { clearInterval(timer); process.exit(0); }
-        for (let i = 0; i < 8 && !stop; i += 1) {
-          iter += 1;
-          try { fs.rmSync(statePath, { force: true }); } catch {}
-          try {
-            if (iter % 2 === 0) {
-              fs.symlinkSync(secretPath, statePath, 'file');
-            } else {
-              fs.copyFileSync(stagingPath, swapPath);
-              fs.renameSync(swapPath, statePath);
-            }
-          } catch {}
-        }
-      }, 0);
-    `;
-    const racer = spawn(process.execPath, ['-e', racerCode, statePath, stagingPath, swapPath, secretPath], {
-      stdio: ['pipe', 'pipe', 'pipe'],
-    });
-
-    await new Promise((resolve, reject) => {
-      const timeout = setTimeout(() => reject(new Error('Racer startup timeout')), 5000);
-      racer.stdout.on('data', (chunk) => {
-        if (String(chunk).includes('RACER_READY')) {
-          clearTimeout(timeout);
-          resolve();
-        }
-      });
-      racer.on('error', reject);
-    });
-
-    let rejections = 0;
+// Wraps the real fs; the chosen mutation runs once, exactly at `boundary`, inside readStateFileSafely.
+function makeRacingFs(fx, { boundary, mutation, noNoFollow }) {
+  const counters = { attempted: 0, applied: 0, blockedBy: null, opened: 0, closed: 0 };
+  let lstatCalls = 0;
+  const fire = (at) => {
+    if (at !== boundary || counters.attempted > 0) return;
+    counters.attempted += 1;
     try {
-      // At least 150 reads, and keep reading (max 5 s) until the racer has actually interleaved: a fixed count finished before a slow-starting Windows racer ran.
-      const deadline = Date.now() + 5000;
-      for (let i = 0; i < 150 || (rejections === 0 && Date.now() < deadline); i += 1) {
-        const res = wf.readStateFileSafely(statePath);
-        if (res.ok) {
-          assert.strictEqual(res.managed, true, 'only legitimate managed payload may pass readStateFileSafely');
-          assert.strictEqual(res.parsed.secretToken, undefined, 'secret target content must NEVER leak through symlink race');
-        } else {
-          rejections += 1;
-          assert.ok(
-            // INVALID_STATE_JSON is deliberately absent: the racer replaces the file by atomic rename, so a partial/torn read is a regression.
-            ['SYMLINK_STATE_FILE', 'STATE_FILE_RACE_ERROR', 'STATE_FILE_READ_ERROR'].includes(res.errorCode),
-            `unexpected errorCode during concurrent race: ${res.errorCode}`,
-          );
-          if (res.raw) {
-            assert.strictEqual(res.raw.includes('DO_NOT_LEAK_SECRET_TOKEN'), false, 'raw secret must never be returned');
+      RACE_MUTATIONS[mutation](fx, boundary);
+      counters.applied += 1;
+    } catch (err) {
+      counters.blockedBy = (err && err.code) || 'ERROR';
+    }
+  };
+  const racing = {
+    ...raceFs,
+    // Windows has no O_NOFOLLOW; removing it here makes POSIX hosts exercise the same fallback path.
+    constants: noNoFollow ? { ...raceFs.constants, O_NOFOLLOW: undefined } : raceFs.constants,
+    lstatSync(p, ...a) {
+      const r = raceFs.lstatSync(p, ...a);
+      if (p === fx.statePath) {
+        lstatCalls += 1;
+        if (lstatCalls === 1) fire('afterLstat');
+      }
+      return r;
+    },
+    openSync(p, ...a) {
+      if (p === fx.statePath) fire('beforeOpen');
+      const fd = raceFs.openSync(p, ...a);
+      counters.opened += 1;
+      if (p === fx.statePath) fire('afterOpen');
+      return fd;
+    },
+    fstatSync(fd, ...a) {
+      fire('beforeFstat');
+      return raceFs.fstatSync(fd, ...a);
+    },
+    readFileSync(f, ...a) {
+      if (typeof f === 'number') fire('beforeRead');
+      return raceFs.readFileSync(f, ...a);
+    },
+    closeSync(fd) {
+      counters.closed += 1;
+      return raceFs.closeSync(fd);
+    },
+  };
+  return { racing, counters };
+}
+
+// Before the fd exists the swap must be rejected. After it exists the fd is pinned to the original file:
+// reading it is safe, and the no-O_NOFOLLOW fallback must still detect the swap by its post-open lstat.
+function expectedRaceOutcome(boundary, mutation, noNoFollow) {
+  if (boundary === 'afterLstat' || boundary === 'beforeOpen') {
+    if (mutation === 'symlink') return { reject: ['SYMLINK_STATE_FILE', 'STATE_FILE_RACE_ERROR'] };
+    if (mutation === 'replace') return { reject: ['STATE_FILE_RACE_ERROR'] };
+    return { reject: ['STATE_FILE_RACE_ERROR', 'STATE_FILE_READ_ERROR'] };
+  }
+  if (boundary === 'beforeRead' || !noNoFollow) return { safe: true };
+  if (mutation === 'symlink') return { reject: ['SYMLINK_STATE_FILE'] };
+  if (mutation === 'replace') return { reject: ['STATE_FILE_RACE_ERROR'] };
+  return { reject: ['STATE_FILE_READ_ERROR', 'STATE_FILE_RACE_ERROR'] };
+}
+
+test('Deterministic race: swapping the state file at every read boundary stays fail-closed, leaks no secret, and closes every fd', (t) => {
+  const fx = makeRaceFixture('sf-race-det-');
+  try {
+    if (!requireSymlinks(t, fx)) return;
+    const boundaries = ['afterLstat', 'beforeOpen', 'afterOpen', 'beforeFstat', 'beforeRead'];
+    const early = new Set(['afterLstat', 'beforeOpen']);
+    const tally = { cases: 0, applied: 0, blockedByOs: 0, rejected: 0, safeOriginalRead: 0 };
+    for (const noNoFollow of [false, true]) {
+      for (const boundary of boundaries) {
+        for (const mutation of Object.keys(RACE_MUTATIONS)) {
+          fx.reset();
+          const label = `${noNoFollow ? 'no-O_NOFOLLOW' : 'native'} / ${boundary} / ${mutation}`;
+          const { racing, counters } = makeRacingFs(fx, { boundary, mutation, noNoFollow });
+          const res = wf.readStateFileSafely(fx.statePath, racing);
+          tally.cases += 1;
+          assert.strictEqual(counters.attempted, 1, `${label}: the boundary was reached exactly once`);
+          assert.strictEqual(counters.opened, counters.closed, `${label}: every opened fd is closed`);
+          assert.ok(!JSON.stringify(res).includes(RACE_SECRET), `${label}: secret must never be returned`);
+          if (!counters.applied) {
+            // Windows reserves the name of a file that is open; that blocks the swap and is only plausible once the fd is open.
+            assert.ok(!early.has(boundary), `${label}: no handle is open yet, so the swap must apply (${counters.blockedBy})`);
+            tally.blockedByOs += 1;
+            continue;
+          }
+          tally.applied += 1;
+          const want = expectedRaceOutcome(boundary, mutation, noNoFollow);
+          if (want.reject) {
+            assert.strictEqual(res.ok, false, `${label}: must be rejected, got ok`);
+            assert.ok(want.reject.includes(res.errorCode), `${label}: errorCode ${res.errorCode} not in ${want.reject}`);
+            tally.rejected += 1;
+          } else if (res.ok) {
+            assert.deepStrictEqual(res.parsed, JSON.parse(fx.payload), `${label}: an accepted read is the original managed payload`);
+            tally.safeOriginalRead += 1;
+          } else {
+            assert.ok(RACE_READ_CODES.includes(res.errorCode), `${label}: unexpected errorCode ${res.errorCode}`);
+            tally.rejected += 1;
           }
         }
-        const targetCheck = wf.validateWritableStateTarget(statePath);
-        if (!targetCheck.ok) {
-          assert.ok(
-            ['SYMLINK_STATE_FILE', 'UNMANAGED_STATE_FILE', 'INVALID_STATE_FILE', 'STATE_FILE_RACE_ERROR', 'STATE_FILE_READ_ERROR'].includes(targetCheck.errorCode),
-            `unexpected write-target rejection code: ${targetCheck.errorCode}`,
-          );
-        }
       }
-      assert.ok(rejections > 0, 'racer must actually interleave: at least one read must be rejected fail-closed');
-    } finally {
-      racer.stdin.end('stop\n');
-      await new Promise((resolve) => racer.once('close', resolve));
     }
-    assert.deepStrictEqual(fs.readdirSync(tmpDir).filter((f) => f.endsWith('.tmp')), []);
-
-    // Also test a dangling symlink directly (target missing) must fail closed as SYMLINK_STATE_FILE.
-    fs.rmSync(statePath, { force: true });
-    fs.symlinkSync(path.join(tmpDir, 'does-not-exist.json'), statePath, 'file');
-    const danglingRead = wf.readStateFileSafely(statePath);
-    assert.strictEqual(danglingRead.ok, false);
-    assert.strictEqual(danglingRead.errorCode, 'SYMLINK_STATE_FILE');
-    const danglingWrite = wf.validateWritableStateTarget(statePath);
-    assert.strictEqual(danglingWrite.ok, false);
-    assert.strictEqual(danglingWrite.errorCode, 'SYMLINK_STATE_FILE');
+    assert.strictEqual(tally.cases, 30);
+    assert.ok(tally.applied >= 18, `at most 12 post-open swaps may be blocked by the OS, got ${JSON.stringify(tally)}`);
+    t.diagnostic(`boundary race cases: ${JSON.stringify(tally)}`);
   } finally {
-    fs.rmSync(tmpDir, { recursive: true, force: true });
+    fx.cleanup();
   }
 });
 
-test('Windows separate-process FileShare locks exercise real EBUSY/EPERM fail-closed and bounded transient recovery', { skip: process.platform !== 'win32' }, async () => {
-  const { spawn } = require('node:child_process');
-  const fs = require('node:fs');
-  const os = require('node:os');
-  const path = require('node:path');
-
-  const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'sf-win-os-lock-'));
+test('State-file failure categories fail closed: invalid content, wrong type, dangling or secret symlink, permission error', (t) => {
+  const fx = makeRaceFixture('sf-race-cat-');
   try {
-    const statePath = path.join(tmpDir, 'recovery.json');
+    const counted = () => {
+      const c = { opened: 0, closed: 0 };
+      const fsImpl = {
+        ...raceFs,
+        openSync(...a) {
+          const fd = raceFs.openSync(...a);
+          c.opened += 1;
+          return fd;
+        },
+        closeSync(fd) {
+          c.closed += 1;
+          return raceFs.closeSync(fd);
+        },
+      };
+      return { c, fsImpl };
+    };
+    const read = (p) => {
+      const { c, fsImpl } = counted();
+      const res = wf.readStateFileSafely(p, fsImpl);
+      assert.strictEqual(c.opened, c.closed, 'fd balance');
+      assert.ok(!JSON.stringify(res).includes(RACE_SECRET), 'secret never returned');
+      return res;
+    };
+    const noTmp = () => assert.deepStrictEqual(raceFs.readdirSync(fx.dir).filter((f) => f.endsWith('.tmp')), [], 'no temp file left behind');
+
+    // Normal read: an uncontended read of a managed file is accepted.
+    const normal = read(fx.statePath);
+    assert.strictEqual(normal.ok, true);
+    assert.strictEqual(normal.managed, true);
+    assert.strictEqual(normal.parsed.recoveryState.riskFloor, 'HIGH');
+
+    // Invalid content is never accepted as state and is never overwritten (it is not provably ours).
+    for (const [label, content] of [['empty', ''], ['truncated', '{"managedBy":"ship-feature-recovery-state-v1","recoveryS'], ['plain text', 'not json']]) {
+      raceFs.writeFileSync(fx.statePath, content);
+      const res = read(fx.statePath);
+      assert.strictEqual(res.ok, false, label);
+      assert.strictEqual(res.errorCode, 'INVALID_STATE_JSON', label);
+      const target = wf.validateWritableStateTarget(fx.statePath);
+      assert.strictEqual(target.ok, false, label);
+      assert.strictEqual(target.errorCode, 'UNMANAGED_STATE_FILE', label);
+      const write = wf.writePrivateStateFile(fx.statePath, RACE_STATE);
+      assert.strictEqual(write.ok, false, label);
+      assert.strictEqual(raceFs.readFileSync(fx.statePath, 'utf8'), content, `${label}: refused overwrite leaves the file untouched`);
+    }
+
+    // Valid JSON that this tool did not write is readable but not managed, and is never overwritten.
+    raceFs.writeFileSync(fx.statePath, '{"a":1}\n');
+    assert.strictEqual(read(fx.statePath).managed, false);
+    assert.strictEqual(wf.writePrivateStateFile(fx.statePath, RACE_STATE).errorCode, 'UNMANAGED_STATE_FILE');
+
+    // Missing file: nothing to read, and nothing to protect on write.
+    fx.reset();
+    raceFs.rmSync(fx.statePath);
+    const missing = read(fx.statePath);
+    assert.strictEqual(missing.ok, false);
+    assert.strictEqual(missing.exists, false);
+    assert.strictEqual(wf.validateWritableStateTarget(fx.statePath).ok, true);
+
+    // Wrong type: a directory is not a state file.
+    raceFs.mkdirSync(fx.statePath);
+    assert.strictEqual(read(fx.statePath).errorCode, 'INVALID_STATE_FILE');
+    assert.strictEqual(wf.validateWritableStateTarget(fx.statePath).errorCode, 'INVALID_STATE_FILE');
+    raceFs.rmdirSync(fx.statePath);
+
+    // Symlinks: dangling and pointing at a secret. Neither is read, and a write never goes through the link.
+    if (requireSymlinks(t, fx)) {
+      fx.reset();
+      raceFs.rmSync(fx.statePath);
+      raceFs.symlinkSync(racePath.join(fx.dir, 'does-not-exist.json'), fx.statePath, 'file');
+      assert.strictEqual(read(fx.statePath).errorCode, 'SYMLINK_STATE_FILE');
+      assert.strictEqual(wf.validateWritableStateTarget(fx.statePath).errorCode, 'SYMLINK_STATE_FILE');
+      raceFs.rmSync(fx.statePath);
+      raceFs.symlinkSync(fx.secretPath, fx.statePath, 'file');
+      assert.strictEqual(read(fx.statePath).errorCode, 'SYMLINK_STATE_FILE');
+      const refused = wf.writePrivateStateFile(fx.statePath, RACE_STATE);
+      assert.strictEqual(refused.errorCode, 'SYMLINK_STATE_FILE');
+      assert.strictEqual(raceFs.readFileSync(fx.secretPath, 'utf8'), fx.secretPayload, 'the symlink target is never written');
+    }
+
+    // Permission error: injected EACCES everywhere, plus a real chmod 000 where the OS enforces it.
+    fx.reset();
+    const denied = wf.readStateFileSafely(fx.statePath, {
+      ...raceFs,
+      openSync() {
+        const err = new Error('EACCES: permission denied');
+        err.code = 'EACCES';
+        throw err;
+      },
+    });
+    assert.strictEqual(denied.errorCode, 'STATE_FILE_READ_ERROR');
+    assert.ok(!JSON.stringify(denied).includes(RACE_SECRET));
+    if (process.platform !== 'win32' && typeof process.getuid === 'function' && process.getuid() !== 0) {
+      raceFs.chmodSync(fx.statePath, 0);
+      try {
+        assert.strictEqual(read(fx.statePath).errorCode, 'STATE_FILE_READ_ERROR');
+        assert.strictEqual(wf.writePrivateStateFile(fx.statePath, RACE_STATE).ok, false);
+      } finally {
+        raceFs.chmodSync(fx.statePath, 0o600);
+      }
+      assert.strictEqual(raceFs.readFileSync(fx.statePath, 'utf8'), fx.payload, 'permission failure leaves the file intact');
+    }
+    noTmp();
+  } finally {
+    fx.cleanup();
+  }
+});
+
+function spawnRacer(fx) {
+  // The racer announces RACER_ACTIVE only after it has really turned the state path into a symlink AND back into a file.
+  const code = `
+    const fs = require('node:fs');
+    const [statePath, stagingPath, swapPath, secretPath] = process.argv.slice(1);
+    let symlinkSwaps = 0, fileSwaps = 0, errors = 0, stop = false;
+    const toSymlink = () => { try { fs.rmSync(statePath, { force: true }); fs.symlinkSync(secretPath, statePath, 'file'); symlinkSwaps += 1; } catch { errors += 1; } };
+    const toFile = () => { try { fs.copyFileSync(stagingPath, swapPath); fs.renameSync(swapPath, statePath); fileSwaps += 1; } catch { errors += 1; } };
+    for (let i = 0; i < 500 && !(symlinkSwaps > 0 && fileSwaps > 0); i += 1) { toSymlink(); toFile(); }
+    if (!(symlinkSwaps > 0 && fileSwaps > 0)) { console.log(JSON.stringify({ event: 'RACER_FAILED', symlinkSwaps, fileSwaps, errors })); process.exit(2); }
+    console.log(JSON.stringify({ event: 'RACER_ACTIVE', symlinkSwaps, fileSwaps, errors }));
+    process.stdin.on('data', () => { stop = true; });
+    process.stdin.on('end', () => { stop = true; });
+    const timer = setInterval(() => {
+      if (stop) {
+        clearInterval(timer);
+        process.stdin.pause();
+        console.log(JSON.stringify({ event: 'RACER_DONE', symlinkSwaps, fileSwaps, errors }));
+        return;
+      }
+      for (let i = 0; i < 8 && !stop; i += 1) { if (i % 2 === 0) toSymlink(); else toFile(); }
+    }, 0);
+  `;
+  const child = raceSpawn(process.execPath, ['-e', code, fx.statePath, fx.stagingPath, fx.swapPath, fx.secretPath], { stdio: ['pipe', 'pipe', 'pipe'] });
+  const events = [];
+  let stderr = '';
+  let buf = '';
+  let onActive;
+  let onFailed;
+  const active = new Promise((resolve, reject) => {
+    onActive = resolve;
+    onFailed = reject;
+  });
+  const exited = new Promise((resolve) => child.once('close', (exitCode, signal) => resolve({ exitCode, signal })));
+  child.stdout.on('data', (d) => {
+    buf += d;
+    let nl;
+    while ((nl = buf.indexOf('\n')) >= 0) {
+      const line = buf.slice(0, nl).trim();
+      buf = buf.slice(nl + 1);
+      if (!line) continue;
+      let ev;
+      try {
+        ev = JSON.parse(line);
+      } catch {
+        ev = { event: 'RAW', line };
+      }
+      events.push(ev);
+      if (ev.event === 'RACER_ACTIVE') onActive(ev);
+      if (ev.event === 'RACER_FAILED') onFailed(new Error(`racer could not produce the race: ${line}`));
+    }
+  });
+  child.stderr.on('data', (d) => { stderr += d; });
+  exited.then(() => onFailed(new Error('racer exited before RACER_ACTIVE')));
+  const handshakeTimer = setTimeout(() => onFailed(new Error('racer handshake timed out after 15 s')), 15000);
+  active.then(() => clearTimeout(handshakeTimer), () => clearTimeout(handshakeTimer));
+  return {
+    child,
+    events,
+    active,
+    exited,
+    stderr: () => stderr,
+    async stop() {
+      child.stdin.end('stop\n');
+      const watchdog = setTimeout(() => child.kill(), 10000);
+      const exit = await exited;
+      clearTimeout(watchdog);
+      return exit;
+    },
+  };
+}
+
+test('Multi-process stress: reads and writes racing a symlink-swapping process never leak, never write through, never leave temp files', async (t) => {
+  const fx = makeRaceFixture('sf-race-stress-');
+  let racer = null;
+  try {
+    if (!requireSymlinks(t, fx)) return;
+    racer = spawnRacer(fx);
+    const handshake = await racer.active; // race is provably active before the first read
+    assert.ok(handshake.symlinkSwaps > 0 && handshake.fileSwaps > 0, 'racer completed a symlink swap and a file swap before readers start');
+
+    const m = { reads: 0, okManaged: 0, rejected: {}, leaks: 0, writes: 0, writeOk: 0, writeRejected: {} };
+    const bump = (o, k) => { o[k] = (o[k] || 0) + 1; };
+    const rejectedTotal = () => Object.values(m.rejected).reduce((a, b) => a + b, 0);
+    const deadline = Date.now() + 5000;
+    for (let i = 0; i < 300 || (rejectedTotal() === 0 && Date.now() < deadline); i += 1) {
+      const res = wf.readStateFileSafely(fx.statePath);
+      m.reads += 1;
+      if (JSON.stringify(res).includes(RACE_SECRET)) m.leaks += 1;
+      if (res.ok) {
+        assert.strictEqual(res.managed, true, 'only a managed payload may pass');
+        m.okManaged += 1;
+      } else {
+        // INVALID_STATE_JSON is deliberately absent: the racer replaces the file by atomic rename, so a torn read is a regression.
+        assert.ok(RACE_READ_CODES.includes(res.errorCode), `unexpected errorCode during the race: ${res.errorCode}`);
+        bump(m.rejected, res.errorCode);
+      }
+      const target = wf.validateWritableStateTarget(fx.statePath);
+      if (!target.ok) {
+        assert.ok(['SYMLINK_STATE_FILE', 'UNMANAGED_STATE_FILE', 'INVALID_STATE_FILE', ...RACE_READ_CODES].includes(target.errorCode), `unexpected write-target code ${target.errorCode}`);
+      }
+      if (i % 10 === 0) {
+        const w = wf.writePrivateStateFile(fx.statePath, RACE_STATE);
+        m.writes += 1;
+        if (JSON.stringify(w).includes(RACE_SECRET)) m.leaks += 1;
+        if (w.ok) m.writeOk += 1;
+        else {
+          assert.ok(['SYMLINK_STATE_FILE', 'UNMANAGED_STATE_FILE', 'INVALID_STATE_FILE', 'STATE_FILE_WRITE_ERROR', ...RACE_READ_CODES].includes(w.errorCode), `unexpected write errorCode ${w.errorCode}`);
+          bump(m.writeRejected, w.errorCode);
+        }
+      }
+    }
+    const exit = await racer.stop();
+    const done = racer.events.find((e) => e.event === 'RACER_DONE');
+
+    const leftovers = raceFs.readdirSync(fx.dir).filter((f) => f.endsWith('.tmp'));
+    let secretInFiles = 0;
+    for (const name of raceFs.readdirSync(fx.dir)) {
+      if (name === 'secret.json') continue;
+      const p = racePath.join(fx.dir, name);
+      if (raceFs.lstatSync(p).isFile() && raceFs.readFileSync(p, 'utf8').includes(RACE_SECRET)) secretInFiles += 1;
+    }
+    const metrics = {
+      reads: m.reads, okManaged: m.okManaged, rejected: m.rejected, rejectedTotal: rejectedTotal(),
+      writes: m.writes, writeOk: m.writeOk, writeRejected: m.writeRejected,
+      racerSwaps: done && { symlink: done.symlinkSwaps, file: done.fileSwaps, errors: done.errors },
+      racerExit: exit, secretLeaks: m.leaks, secretInTempFiles: secretInFiles, tmpFilesLeft: leftovers.length,
+    };
+    t.diagnostic(JSON.stringify(metrics));
+
+    assert.ok(done, 'racer reported RACER_DONE (graceful shutdown)');
+    assert.deepStrictEqual(exit, { exitCode: 0, signal: null }, 'racer exited cleanly');
+    assert.ok(done.symlinkSwaps >= handshake.symlinkSwaps && done.fileSwaps >= handshake.fileSwaps, 'racer stayed active during the test');
+    assert.ok(m.reads >= 300);
+    assert.ok(rejectedTotal() > 0, 'the reader must hit the live race at least once (fail-closed rejection)');
+    assert.strictEqual(m.leaks, 0, 'secret never returned by a read or a write');
+    assert.strictEqual(secretInFiles, 0, 'secret never copied into a temp or state file');
+    assert.ok(!racer.stderr().includes(RACE_SECRET), 'secret never appears in racer output');
+    assert.deepStrictEqual(leftovers, [], 'no temp file left behind');
+    assert.strictEqual(raceFs.readFileSync(fx.secretPath, 'utf8'), fx.secretPayload, 'a symlink target is never written through');
+  } finally {
+    if (racer && racer.child.exitCode === null && racer.child.signalCode === null) racer.child.kill();
+    fx.cleanup();
+  }
+});
+
+test('Windows separate-process FileShare locks exercise real EBUSY/EPERM fail-closed, FileShare.Delete, and bounded transient recovery', { skip: process.platform !== 'win32' }, async (t) => {
+  const tmpDir = raceFs.mkdtempSync(racePath.join(raceOs.tmpdir(), 'sf-win-os-lock-'));
+  try {
+    const statePath = racePath.join(tmpDir, 'recovery.json');
     const stateV1 = { mode: 'standard', profile: 'FULL', riskFloor: 'HIGH', selectionMode: 'auto' };
     const stateV2 = { mode: 'standard', profile: 'FULL', riskFloor: 'CRITICAL', selectionMode: 'auto' };
     assert.strictEqual(wf.writePrivateStateFile(statePath, stateV1).ok, true);
-    const v1Raw = fs.readFileSync(statePath, 'utf8');
+    const v1Raw = raceFs.readFileSync(statePath, 'utf8');
+    const noTmp = (why) => assert.deepStrictEqual(raceFs.readdirSync(tmpDir).filter((f) => f.endsWith('.tmp')), [], why);
 
     const runPsLocker = (psLines) => {
       const enc = Buffer.from(psLines.join('; '), 'utf16le').toString('base64');
-      return spawn('powershell.exe', ['-NoProfile', '-EncodedCommand', enc], {
+      const child = raceSpawn('powershell.exe', ['-NoProfile', '-EncodedCommand', enc], {
         env: { ...process.env, LOCK_TARGET: statePath },
         stdio: ['pipe', 'pipe', 'pipe'],
       });
+      child.stdin.on('error', () => {});
+      // Registered at spawn so a locker that finishes early cannot make the later wait hang.
+      child.exited = new Promise((resolve) => child.once('close', (code, signal) => resolve({ code, signal })));
+      return child;
     };
-
     const waitForReady = (child) => new Promise((resolve, reject) => {
       const timeout = setTimeout(() => reject(new Error('Locker timeout')), 8000);
       child.stdout.on('data', (chunk) => {
@@ -1765,8 +2088,26 @@ test('Windows separate-process FileShare locks exercise real EBUSY/EPERM fail-cl
       });
       child.on('error', reject);
     });
+    // Process termination: the locker must exit by itself with code 0 (releasing its handle), never be killed.
+    const release = async (child, label) => {
+      if (child.exitCode === null && child.signalCode === null && child.stdin.writable) {
+        child.stdin.end('release\n');
+      }
+      const watchdog = setTimeout(() => child.kill(), 10000);
+      const { code, signal } = await child.exited;
+      clearTimeout(watchdog);
+      assert.strictEqual(signal, null, `${label}: locker was not killed`);
+      assert.strictEqual(code, 0, `${label}: locker exited cleanly`);
+    };
+    const holdLines = (share) => [
+      `$s = [System.IO.File]::Open($env:LOCK_TARGET, [System.IO.FileMode]::Open, [System.IO.FileAccess]::Read, ${share})`,
+      '[Console]::Out.WriteLine("LOCK_READY")',
+      '[Console]::Out.Flush()',
+      '[void][Console]::In.ReadLine()',
+      '$s.Close()',
+    ];
 
-    // 1. Sustained FileShare.None lock from a separate OS process -> read & write fail closed, original intact, 0 .tmp files.
+    // 1. FileShare.None from a separate process: read and write fail closed, original intact, no temp file.
     const psNone = runPsLocker([
       '$s = [System.IO.File]::Open($env:LOCK_TARGET, [System.IO.FileMode]::Open, [System.IO.FileAccess]::ReadWrite, [System.IO.FileShare]::None)',
       '[Console]::Out.WriteLine("LOCK_READY")',
@@ -1780,42 +2121,57 @@ test('Windows separate-process FileShare locks exercise real EBUSY/EPERM fail-cl
       assert.strictEqual(readWhileNone.ok, false);
       assert.strictEqual(readWhileNone.errorCode, 'STATE_FILE_READ_ERROR');
       assert.match(readWhileNone.error, /EBUSY|EPERM|EACCES|locked|busy/i);
-
       const writeWhileNone = wf.writePrivateStateFile(statePath, stateV2);
       assert.strictEqual(writeWhileNone.ok, false);
       assert.strictEqual(writeWhileNone.errorCode, 'STATE_FILE_READ_ERROR');
       assert.match(writeWhileNone.error, /EBUSY|EPERM|EACCES|locked|busy/i);
-      assert.deepStrictEqual(fs.readdirSync(tmpDir).filter((f) => f.endsWith('.tmp')), []);
+      noTmp('FileShare.None: no temp file');
     } finally {
-      psNone.stdin.end('release\n');
-      await new Promise((resolve) => psNone.once('close', resolve));
+      await release(psNone, 'FileShare.None');
     }
-    assert.strictEqual(fs.readFileSync(statePath, 'utf8'), v1Raw, 'original state uncorrupted after FileShare.None lock');
+    assert.strictEqual(raceFs.readFileSync(statePath, 'utf8'), v1Raw, 'original state uncorrupted after FileShare.None lock');
 
-    // 2. Sustained FileShare.Read lock (without FileShare.Delete) -> preCheck & swapCheck read OK, atomicRenameCrossOs hits real EPERM and fails closed cleanly.
-    const psReadNoDel = runPsLocker([
-      '$s = [System.IO.File]::Open($env:LOCK_TARGET, [System.IO.FileMode]::Open, [System.IO.FileAccess]::Read, [System.IO.FileShare]::Read)',
-      '[Console]::Out.WriteLine("LOCK_READY")',
-      '[Console]::Out.Flush()',
-      '[void][Console]::In.ReadLine()',
-      '$s.Close()',
-    ]);
+    // 2. FileShare.Read (no Delete): reads work, the rename hits a real EPERM and fails closed.
+    const psReadNoDel = runPsLocker(holdLines('[System.IO.FileShare]::Read'));
     await waitForReady(psReadNoDel);
     try {
+      assert.strictEqual(wf.readStateFileSafely(statePath).ok, true, 'a read-share holder does not block reads');
       const writeWhileReadLock = wf.writePrivateStateFile(statePath, stateV2);
       assert.strictEqual(writeWhileReadLock.ok, false);
       assert.strictEqual(writeWhileReadLock.errorCode, 'STATE_FILE_WRITE_ERROR');
       assert.match(writeWhileReadLock.error, /EPERM|EBUSY|EACCES/i);
-      assert.deepStrictEqual(fs.readdirSync(tmpDir).filter((f) => f.endsWith('.tmp')), [], 'cleanup after real OS rename failure');
+      noTmp('FileShare.Read: cleanup after a real OS rename failure');
     } finally {
-      psReadNoDel.stdin.end('release\n');
-      await new Promise((resolve) => psReadNoDel.once('close', resolve));
+      await release(psReadNoDel, 'FileShare.Read');
     }
-    assert.strictEqual(fs.readFileSync(statePath, 'utf8'), v1Raw, 'original state uncorrupted after real OS EPERM rename failure');
+    assert.strictEqual(raceFs.readFileSync(statePath, 'utf8'), v1Raw, 'original state uncorrupted after a real EPERM rename failure');
 
-    // 3. Transient FileShare.Read lock (~25ms) from a separate OS process -> atomicRenameCrossOs bounded backoff recovers and succeeds cleanly.
+    // 3. FileShare.Read|Delete: the OS may allow the replace. Either outcome is acceptable, corruption and leaks are not.
+    const psShareDelete = runPsLocker(holdLines('([System.IO.FileShare]::Read -bor [System.IO.FileShare]::Delete)'));
+    await waitForReady(psShareDelete);
+    let deleteShareOutcome;
+    try {
+      assert.strictEqual(wf.readStateFileSafely(statePath).ok, true, 'a read|delete-share holder does not block reads');
+      const writeShareDelete = wf.writePrivateStateFile(statePath, stateV2);
+      if (writeShareDelete.ok) {
+        deleteShareOutcome = 'replace succeeded';
+        assert.strictEqual(JSON.parse(raceFs.readFileSync(statePath, 'utf8')).recoveryState.riskFloor, 'CRITICAL');
+      } else {
+        deleteShareOutcome = `failed closed (${writeShareDelete.errorCode})`;
+        assert.strictEqual(writeShareDelete.errorCode, 'STATE_FILE_WRITE_ERROR');
+        assert.match(writeShareDelete.error, /EPERM|EBUSY|EACCES/i);
+        assert.strictEqual(raceFs.readFileSync(statePath, 'utf8'), v1Raw, 'a failed replace leaves the original untouched');
+      }
+      noTmp('FileShare.Read|Delete: no temp file');
+    } finally {
+      await release(psShareDelete, 'FileShare.Read|Delete');
+    }
+    t.diagnostic(`FileShare.Read|Delete holder: ${deleteShareOutcome}`);
+
+    // 4. Transient lock (~25 ms, releases by itself): the bounded backoff recovers and the write succeeds.
+    raceFs.rmSync(statePath, { force: true });
+    assert.strictEqual(wf.writePrivateStateFile(statePath, stateV1).ok, true);
     const psTransient = runPsLocker([
-      '[System.Threading.Thread]::Sleep(0)',
       '$s = [System.IO.File]::Open($env:LOCK_TARGET, [System.IO.FileMode]::Open, [System.IO.FileAccess]::Read, [System.IO.FileShare]::Read)',
       '[Console]::Out.WriteLine("LOCK_READY")',
       '[Console]::Out.Flush()',
@@ -1824,11 +2180,11 @@ test('Windows separate-process FileShare locks exercise real EBUSY/EPERM fail-cl
     ]);
     await waitForReady(psTransient);
     const recoveredWrite = wf.writePrivateStateFile(statePath, stateV2);
-    await new Promise((resolve) => psTransient.once('close', resolve));
+    await release(psTransient, 'transient lock');
     assert.strictEqual(recoveredWrite.ok, true, recoveredWrite.error || 'transient Windows lock should recover via bounded retry');
-    assert.strictEqual(JSON.parse(fs.readFileSync(statePath, 'utf8')).recoveryState.riskFloor, 'CRITICAL');
-    assert.deepStrictEqual(fs.readdirSync(tmpDir).filter((f) => f.endsWith('.tmp')), []);
+    assert.strictEqual(JSON.parse(raceFs.readFileSync(statePath, 'utf8')).recoveryState.riskFloor, 'CRITICAL');
+    noTmp('transient lock: no temp file');
   } finally {
-    fs.rmSync(tmpDir, { recursive: true, force: true });
+    raceFs.rmSync(tmpDir, { recursive: true, force: true });
   }
 });

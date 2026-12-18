@@ -34,7 +34,7 @@ jobs:
       - uses: actions/setup-node@v7
         with:
           node-version: ${{ matrix.node }}
-      - run: echo "sha=$GITHUB_SHA os=$RUNNER_OS node=$(node -v)"
+      - run: echo "sha=${{ github.sha }} os=${{ runner.os }} node=$(node -v)"
       # Installer, manifests, skill and agent structure, and agent-file sync.
       - run: npm test
       - run: node scripts/build-agents.js --check
