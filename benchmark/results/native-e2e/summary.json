@@ -1,124 +1,129 @@
 [
   {
     "group": "claude | claude-sonnet-5-5 | Q (QUICK)",
-    "runs": 10,
-    "pass": 10,
+    "runs": 15,
+    "pass": 15,
     "blocked": 0,
     "timeout": 0,
     "latencyS": {
-      "median": 27.35,
-      "mean": 26.929999999999996,
+      "median": 29.2,
+      "mean": 27.83333333333333,
       "p95": null
     },
     "nonCached": {
-      "median": 2690,
-      "mean": 2701
+      "median": 2678,
+      "mean": 2691.4666666666667
     },
     "processed": {
-      "median": 86922.5,
-      "mean": 86884.4
+      "median": 88918,
+      "mean": 87701.8
     },
     "cacheConditions": {
-      "warm": 10
+      "warm": 15
     },
     "cacheRead": {
-      "median": 84122.5
+      "median": 86253
     },
     "costUsd": {
-      "median": 0.1622
+      "median": 0.1657
     },
     "agents": {
       "median": 1
     },
     "tools": {
-      "median": 9.5
+      "median": 10
     },
     "retries": 0,
     "methodology": {
-      "runs": 5,
-      "tddRedFirst": "2/5",
-      "tddGreenAfterLastEdit": "5/5",
+      "runs": 10,
+      "tddRedFirst": "7/10",
+      "tddGreenAfterLastEdit": "10/10",
       "srcRatioMedian": 3
     }
   },
   {
     "group": "claude | claude-sonnet-5-5 | C (COORDINATED)",
-    "runs": 10,
-    "pass": 10,
+    "runs": 15,
+    "pass": 15,
     "blocked": 0,
     "timeout": 0,
     "latencyS": {
-      "median": 59.25,
-      "mean": 58.7,
+      "median": 62.7,
+      "mean": 70.88000000000001,
       "p95": null
     },
     "nonCached": {
-      "median": 4782.5,
-      "mean": 4707.2
+      "median": 4793,
+      "mean": 4600.8
     },
     "processed": {
-      "median": 99102.5,
-      "mean": 99480.2
+      "median": 100904,
+      "mean": 100651.26666666666
     },
     "cacheConditions": {
-      "warm": 10
+      "warm": 15
     },
     "cacheRead": {
-      "median": 94370
+      "median": 97241
     },
     "costUsd": {
-      "median": 0.2998
+      "median": 0.3235
     },
     "agents": {
       "median": 2
     },
     "tools": {
-      "median": 20
+      "median": 24
     },
     "retries": 0,
     "methodology": {
-      "runs": 5,
-      "tddRedFirst": "4/5",
-      "tddGreenAfterLastEdit": "5/5",
-      "srcRatioMedian": 1.05
+      "runs": 10,
+      "tddRedFirst": "8/10",
+      "tddGreenAfterLastEdit": "10/10",
+      "srcRatioMedian": 1.025
     }
   },
   {
     "group": "claude | claude-sonnet-5-5 | F (FULL)",
-    "runs": 12,
-    "pass": 10,
+    "runs": 17,
+    "pass": 15,
     "blocked": 1,
     "timeout": 0,
     "latencyS": {
-      "median": 246.9,
-      "mean": 253.5818181818182,
+      "median": 261.9,
+      "mean": 285.63124999999997,
       "p95": null
     },
     "nonCached": {
-      "median": 16425,
-      "mean": 19499.636363636364
+      "median": 18912,
+      "mean": 26350.625
     },
     "processed": {
-      "median": 256663,
-      "mean": 395049
+      "median": 365035.5,
+      "mean": 706815.625
     },
     "cacheConditions": {
-      "warm": 12
+      "warm": 17
     },
     "cacheRead": {
-      "median": 237290
+      "median": 348252
     },
     "costUsd": {
-      "median": 1.2119
+      "median": 1.28965
     },
     "agents": {
       "median": 5
     },
     "tools": {
-      "median": 54
+      "median": 62.5
     },
     "retries": 0,
-    "methodology": null
+    "methodology": {
+      "runs": 5,
+      "tddRedFirst": "5/5",
+      "tddGreenAfterLastEdit": "5/5",
+      "srcRatioMedian": 0.97
+    }
   },
   {
     "group": "agy | gemini-4-carbon-medium | C (COORDINATED)",

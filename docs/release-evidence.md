@@ -134,23 +134,30 @@ Router findings (no contract change made):
 - The gate stops on any comma-separated or standalone requirement clause without an action verb (e.g. "It must return 404 …", "with 30 seconds of clock skew allowed"). That is the documented design, so the benchmark prompts were written as imperative clauses and a test pins each prompt to its expected profile. Whether such clauses should attach to the preceding action is a contract decision left to the maintainer.
 - Risk is vocabulary-driven: "JWT"/"authentication" gives `FULL/HIGH` with an approval gate, but "token check in src/auth.js" gives `QUICK/LOW`. The SKILL's post-discovery `--paths` reassessment is what is meant to cover this.
 
-### Methodology measurement (Superpowers / Ponytail) — `PARTIALLY VERIFIED` (Claude Code N=5 per profile)
+### Methodology measurement (Superpowers / Ponytail) — `PASS` on Claude Code (N=5 per profile) for the measured properties; no cost claim
 
-Each Claude Code run record now carries `verification.methodology` (`test/native-e2e-methodology.test.js`): whether a failing test run preceded the first production edit (`redFirst`), whether the last test run after the last edit passed (`greenAfterLastEdit`), and lines changed under `src/` and `test/` against the committed fixture, as a ratio to the reference solution (`srcRatio`). All of it is read from the tool-call trace and git, not from the agent's report. It is a measurement; PASS/FAIL is unchanged. Commit `5ec27ac`, `claude-sonnet-5-5`, warm cache, limited permissions, 10 runs, all `PASS`.
+Each Claude Code run record carries `verification.methodology` (`test/native-e2e-methodology.test.js`): whether a failing test run preceded the first production edit (`redFirst`), whether the last test run after the last edit passed (`greenAfterLastEdit`), and lines changed under `src/` and `test/` against the committed fixture, as a ratio to the reference solution (`srcRatio`). All of it is read from the tool-call trace and git, not from the agent's report. It is a measurement; PASS/FAIL is unchanged. `claude-sonnet-5-5`, macOS, warm cache, `--permissions limited`, no run failed.
 
-| Profile | `redFirst` | `greenAfterLastEdit` | `src/` lines changed | reference | test lines added | latency median | `processed` median | cost median |
-|---|---:|---:|---|---:|---|---:|---:|---:|
-| QUICK (N=5) | 2/5 | 5/5 | 3 in every run | 1 | 8–9 | 30.9 s | 89,192 | $0.167 |
-| COORDINATED (N=5) | 4/5 | 5/5 | 58–63 (median 62) | 59 | 79–126 | 61.4 s | 102,932 | $0.324 |
+| Profile / commit | runs | `redFirst` | `greenAfterLastEdit` | `src/` lines changed (reference) | test lines added | latency median (range) | `processed` median | cost median |
+|---|---:|---:|---:|---|---|---|---:|---:|
+| QUICK `5ec27ac` (before the RED-visibility rule) | 5 | 2/5 | 5/5 | 3 (1) | 8–9 | 30.9 s (28.7–33.1) | 89,192 | $0.167 |
+| QUICK `3e44529` | 5 | **5/5** | 5/5 | 3 in 4 runs, 1 in one (1) | 8 | 29.8 s (26.7–32.3) | 88,918 | $0.169 |
+| COORDINATED `5ec27ac` | 5 | 4/5 | 5/5 | 58–63 (59) | 79–126 | 61.4 s | 102,932 | $0.324 |
+| COORDINATED `3e44529` | 5 | 4/5 | 5/5 | 55–61 (59) | 88–121 | 67.9 s (62.7–194.4) | 103,112 | $0.344 |
+| FULL `3e44529` (2 turns) | 5 | **5/5** | 5/5 | 57–64 (61) | 119–164 | 343.3 s (273.7–437.9) | 1,316,500 | $1.70 (1.42–2.02) |
 
-Reading it:
-- **Fresh green evidence:** 10/10. Every run ended with a test run after its last edit that passed.
-- **Small diffs:** COORDINATED changed 58–63 `src/` lines against a 59-line reference (ratio 0.98–1.07), so no run inflated the change. QUICK changed 3 lines where the reference changes 1 (a guard with an explicit early return); with a 1-line reference the ratio is not informative, read the absolute count.
-- **Test-first is only partly evidenced:** `redFirst` false means *no failing test run is visible in the trace before the first production edit*, not that the agent did not do it. In at least one QUICK run the agent ran `npm test 2>&1 | grep -E "^# |not ok|expected|actual" | head -20`; the current Node reporter prefixes lines with `ℹ`/`✖`, so the filter returned nothing and the failure never reached the trace. The two readings (agent skipped RED, agent hid it) cannot be told apart from the trace, so 2/5 and 4/5 are lower bounds on test-first behavior.
-- **Cost is not shown to be lower, and may be higher:** against the earlier campaign (§ below; Q 23.3 s / 84,281 / $0.156, C 45.8 s / 97,126 / $0.283) latency, tokens and cost are higher in these runs (Q +33% latency, +6% `processed`, +7% cost; C +34%, +6%, +14%). The two campaigns differ by the Superpowers/Ponytail text added to the agent files and by extra test runs (COORDINATED made 5–11 test runs), but nothing here isolates that cause, and N=5 each. No token or time saving is claimed.
-- **Not measured:** no no-skill baseline, no FULL profile with this measurement, no Antigravity (`tdd: null`: its edit tool names are unknown), no edits made through shell commands.
+FULL also passed the approval-gate check (validator `WAIT_FOR_HUMAN_APPROVAL`, contract on disk, `src/`/`test/` untouched) in 5/5.
 
-Reader defect found and fixed during this campaign: the first version treated a test run as failed only when the command exited non-zero, but agents run `npm test 2>&1 | tail -30`, whose exit status is `tail`'s. It recorded `redFirst` 1/10; the raw traces showed 8/10. The ten records are kept unedited in `benchmark/results/native-e2e/superseded-methodology-parser/`; the reader now also detects failures in the output (`fail N`, `not ok`, `✖`), a test fails without that change, and the runs above were repeated at `5ec27ac`.
+What it shows:
+- **Fresh green evidence:** 25/25 runs (QUICK and COORDINATED at `5ec27ac`; QUICK, COORDINATED and FULL at `3e44529`) ended with a passing test run after the last edit.
+- **Small diffs:** the `src/` change is 0.93–1.07× the reference solution in every COORDINATED and FULL run, so no run inflated the change. QUICK changes 3 lines where the reference changes 1 (an explicit early-return guard), so with a 1-line reference read the absolute count, not the ratio.
+- **Test-first:** `redFirst` means a failing test run is visible in the trace before the first production edit. The first measurement read 2/5 for QUICK because an agent filtered the test output (`npm test 2>&1 | grep -E "^# |not ok|expected|actual" | head -20`; the current Node reporter prefixes lines with `ℹ`/`✖`, so nothing was left to see). The rule was changed (`3e44529`: do not pipe the RED run through `grep`/`head`) and QUICK is now 5/5, FULL 5/5. COORDINATED stayed 4/5 (one run, C-1, shows only one failed run, after its first production edit). The two commits differ in one rule, N=5, no significance claimed.
+
+What it does **not** show:
+- **No saving, and no extra cost either.** Latency and cost are higher than in the earlier bypass-permission campaigns (QUICK 23.3 s / $0.156, COORDINATED 45.8 s / $0.283, FULL 266.9 s / $1.305). The cause is mostly the permission mode, not the added methodology text: the runner default changed from permission checks off to `limited` (README of `results/native-e2e/strict-gate-limited-permissions/`: "not comparable"), and FULL runs under `limited` had 2–6 denied commands each. The comparable control is the five FULL runs at `0110a94`, `limited`, before the Superpowers/Ponytail text, on Windows: median 313.8 s, $1.72, 1.12M `processed`; the runs here are 343.3 s, $1.70, 1.32M (different OS, N=5). Within `limited` mode, adding the RED-visibility rule changed QUICK from $0.167 to $0.169 and 30.9 s to 29.8 s.
+- Not measured: a no-skill baseline, Antigravity (`tdd: null`: its edit tool names are unknown), edits made through shell commands, and whether a RED failure is for the intended reason (a typo also fails).
+
+Reader defect found and fixed in this campaign: the first version treated a test run as failed only when the command exited non-zero, but agents run `npm test 2>&1 | tail -30`, whose exit status is `tail`'s. It recorded `redFirst` 1/10; the raw traces showed 8/10. The ten records are kept unedited in `benchmark/results/native-e2e/superseded-methodology-parser/`; the reader now also detects failures in the output (`fail N`, `not ok`, `✖`), a test fails without that change, and the runs above were repeated.
 
 ### Post-fix native campaign — Claude Code `PASS` (N≥5 per profile); Antigravity `PARTIALLY VERIFIED` (N=1)
 

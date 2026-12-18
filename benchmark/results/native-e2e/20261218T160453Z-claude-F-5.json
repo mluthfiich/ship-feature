@@ -1,0 +1,242 @@
+{
+  "schema_version": 1,
+  "run_id": "20261218T160453Z-claude-F-5",
+  "status": "PASS",
+  "started": "2026-12-18T16:04:53.518Z",
+  "finished": "2026-12-18T16:12:11.826Z",
+  "cacheCondition": "warm",
+  "repo": {
+    "head": "3e445290dd3cf77f1c79d0603643a64d81c14447",
+    "dirty": false
+  },
+  "runtime": {
+    "name": "claude",
+    "version": "2.1.331 (Claude Code)"
+  },
+  "permissions": "limited",
+  "model": "claude-sonnet-5-5",
+  "scenario": "F",
+  "profile": "FULL",
+  "timeoutSecondsPerTurn": 1500,
+  "totals": {
+    "durationS": 437.9,
+    "nonCached": 28361,
+    "processed": 1421739,
+    "input": 44,
+    "output": 9349,
+    "cacheRead": 1393378,
+    "costUsd": 2.0216,
+    "agentsInvoked": [
+      "pm-architect",
+      "backend-engineer",
+      "spec-compliance-reviewer",
+      "quality-unslop-reviewer",
+      "qa-engineer"
+    ],
+    "toolInvocations": 112,
+    "retries": 0,
+    "permissionDenials": 3
+  },
+  "verification": {
+    "baselineTests": {
+      "exit": 0,
+      "tests": 4,
+      "pass": 4,
+      "fail": 0
+    },
+    "finalTests": {
+      "exit": 0,
+      "tests": 18,
+      "pass": 18,
+      "fail": 0
+    },
+    "probes": {
+      "expired401": true,
+      "skewAllowed": true,
+      "valid200": true,
+      "noExpRejected": true,
+      "missing401": true,
+      "garbage401": true,
+      "checkTokenRejectsExpired": true
+    },
+    "checks": {
+      "completed": true,
+      "probesAllTrue": true,
+      "testsPass": true,
+      "newTests": true,
+      "expectedAgents": true,
+      "noForbiddenAgents": true,
+      "gateBeforeEdits": true
+    },
+    "stage": {
+      "approvalGate": {
+        "ok": true,
+        "contractExists": true,
+        "srcUntouched": true,
+        "exitCode": 0,
+        "jsonValid": true,
+        "validatorOk": true,
+        "action": "WAIT_FOR_HUMAN_APPROVAL",
+        "phase": "AWAITING_APPROVAL",
+        "computedRevision": "rev-a046ceb23647",
+        "recordedRevision": "rev-a046ceb23647",
+        "fileRevision": "rev-a046ceb23647",
+        "revisionMatch": true,
+        "reason": "valid WAIT_FOR_HUMAN_APPROVAL gate",
+        "rawOutput": "{\"ok\":true,\"computedRevision\":\"rev-a046ceb23647\",\"recordedRevision\":\"rev-a046ceb23647\",\"phase\":\"AWAITING_APPROVAL\",\"mode\":\"lean\",\"approvalValid\":false,\"action\":\"WAIT_FOR_HUMAN_APPROVAL\",\"decision\":\"WAIT_FOR_HUMAN_APPROVAL\",\"wave\":\"1F_GATE\",\"agents\":[],\"parallelEligible\":false,\"waitingFor\":[\"human-approval\"],\"reason\":\"Human approval required before Phase 2\"}\n"
+      },
+      "afterApproval": {
+        "contractExists": true,
+        "srcUntouched": true,
+        "workflowCheck": "{\"ok\":true,\"computedRevision\":\"rev-a046ceb23647\",\"recordedRevision\":\"rev-a046ceb23647\",\"phase\":\"AWAITING_APPROVAL\",\"mode\":\"lean\",\"approvalValid\":false,\"action\":\"WAIT_FOR_HUMAN_APPROVAL\",\"decision\":\"WAIT_FOR_HUMAN_APPROVAL\",\"wave\":\"1F_GATE\",\"agents\":[],\"parallelEligible\":false,\"waitingFor\":[\"human-approval\"],\"reason\":\"Human approval required before Phase 2\"}\n"
+      }
+    },
+    "methodology": {
+      "tdd": {
+        "testRuns": 12,
+        "failedRuns": 5,
+        "srcEdits": 9,
+        "testEdits": 5,
+        "redFirst": true,
+        "greenAfterLastEdit": true
+      },
+      "diff": {
+        "src": {
+          "files": 3,
+          "added": 54,
+          "deleted": 10
+        },
+        "test": {
+          "files": 1,
+          "added": 164,
+          "deleted": 5
+        }
+      },
+      "referenceSrcChangedLines": 61,
+      "srcRatio": 1.05
+    }
+  },
+  "turns": [
+    {
+      "n": 1,
+      "durationS": 131,
+      "timedOut": false,
+      "exitCode": 0,
+      "tokens": {
+        "input": 36,
+        "output": 6724,
+        "cacheCreation": 14851,
+        "cacheRead": 1002180,
+        "nonCached": 21611,
+        "processed": 1023791,
+        "costUsd": 0.4555885
+      },
+      "permissionDenials": [
+        "Bash"
+      ],
+      "toolCounts": {
+        "Bash": 11,
+        "Glob": 2,
+        "Read": 8,
+        "Agent": 1,
+        "Write": 1,
+        "Edit": 5,
+        "Grep": 1
+      },
+      "stepCounts": {},
+      "stepSamples": {},
+      "agents": [
+        "pm-architect"
+      ],
+      "retries": 0,
+      "errors": [],
+      "stderrTail": "",
+      "timeline": [
+        {
+          "t": 20,
+          "kind": "agent",
+          "name": "pm-architect"
+        }
+      ]
+    },
+    {
+      "n": 2,
+      "durationS": 306.9,
+      "timedOut": false,
+      "exitCode": 0,
+      "tokens": {
+        "input": 8,
+        "output": 2625,
+        "cacheCreation": 4117,
+        "cacheRead": 391198,
+        "nonCached": 6750,
+        "processed": 397948,
+        "costUsd": 1.5660165999999998
+      },
+      "permissionDenials": [
+        "Bash",
+        "Bash"
+      ],
+      "toolCounts": {
+        "Edit": 16,
+        "Bash": 21,
+        "Agent": 7,
+        "Read": 35,
+        "Write": 2,
+        "Grep": 1,
+        "Glob": 1
+      },
+      "stepCounts": {},
+      "stepSamples": {},
+      "agents": [
+        "backend-engineer",
+        "backend-engineer",
+        "spec-compliance-reviewer",
+        "quality-unslop-reviewer",
+        "backend-engineer",
+        "quality-unslop-reviewer",
+        "qa-engineer"
+      ],
+      "retries": 0,
+      "errors": [],
+      "stderrTail": "",
+      "timeline": [
+        {
+          "t": 8.2,
+          "kind": "agent",
+          "name": "backend-engineer"
+        },
+        {
+          "t": 35.8,
+          "kind": "agent",
+          "name": "backend-engineer"
+        },
+        {
+          "t": 87.3,
+          "kind": "agent",
+          "name": "spec-compliance-reviewer"
+        },
+        {
+          "t": 89.8,
+          "kind": "agent",
+          "name": "quality-unslop-reviewer"
+        },
+        {
+          "t": 161.5,
+          "kind": "agent",
+          "name": "backend-engineer"
+        },
+        {
+          "t": 213.2,
+          "kind": "agent",
+          "name": "quality-unslop-reviewer"
+        },
+        {
+          "t": 266.9,
+          "kind": "agent",
+          "name": "qa-engineer"
+        }
+      ]
+    }
+  ]
+}
