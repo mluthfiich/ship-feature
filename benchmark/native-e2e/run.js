@@ -241,6 +241,11 @@ function validateApprovalGate(dir, skillScriptPath, { timeoutMs = 30000 } = {}) 
 // edit tool names are not known, so its record carries `tdd: null` (not available) instead of a guess.
 // shortcut: edits made through shell commands (sed, redirects) are not seen, upgrade when a run shows that pattern.
 const TEST_COMMAND = /\b(?:npm\s+(?:run\s+)?test|npm\s+t|node\s+--test)\b/;
+// `npm test | tail` exits 0 whatever the tests did (the pipeline's status is tail's), so a failing run is also read from its output.
+function testsFailed(content) {
+  const text = typeof content === 'string' ? content : (Array.isArray(content) ? content : []).map((x) => x?.text || '').join('\n');
+  return /^\s*(?:ℹ|#)\s+fail\s+[1-9]\d*/m.test(text) || /^\s*not ok\b/m.test(text) || /^\s*✖/m.test(text);
+}
 function fileKind(file, dir) {
   const rel = dir && path.isAbsolute(String(file)) ? path.relative(dir, file) : String(file || '');
   const f = rel.replace(/\\/g, '/');
@@ -255,7 +260,7 @@ function analyzeTrace(events, dir = '') {
     if (e.type === 'assistant' && b.type === 'tool_use') {
       if (/^(Edit|Write|MultiEdit|NotebookEdit)$/.test(b.name)) seq.push(fileKind(b.input?.file_path, dir));
       else if (/^(Bash|PowerShell)$/.test(b.name) && TEST_COMMAND.test(b.input?.command || '')) pending.add(b.id);
-    } else if (e.type === 'user' && b.type === 'tool_result' && pending.delete(b.tool_use_id)) seq.push(b.is_error ? 'red' : 'green');
+    } else if (e.type === 'user' && b.type === 'tool_result' && pending.delete(b.tool_use_id)) seq.push(b.is_error || testsFailed(b.content) ? 'red' : 'green');
   }
   const runs = seq.filter((x) => x === 'red' || x === 'green');
   const firstSrc = seq.indexOf('src');

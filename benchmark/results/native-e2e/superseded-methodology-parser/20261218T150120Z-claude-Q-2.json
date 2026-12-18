@@ -1,0 +1,126 @@
+{
+  "schema_version": 1,
+  "run_id": "20261218T150120Z-claude-Q-2",
+  "status": "PASS",
+  "started": "2026-12-18T15:01:21.131Z",
+  "finished": "2026-12-18T15:01:53.082Z",
+  "cacheCondition": "warm",
+  "repo": {
+    "head": "204f244a64466c76e71c8e593d832c6b7bbd4715",
+    "dirty": false
+  },
+  "runtime": {
+    "name": "claude",
+    "version": "2.1.331 (Claude Code)"
+  },
+  "permissions": "limited",
+  "model": "claude-sonnet-5-5",
+  "scenario": "Q",
+  "profile": "QUICK",
+  "timeoutSecondsPerTurn": 600,
+  "totals": {
+    "durationS": 31.7,
+    "nonCached": 2908,
+    "processed": 91102,
+    "input": 4,
+    "output": 438,
+    "cacheRead": 88194,
+    "costUsd": 0.1817,
+    "agentsInvoked": [
+      "backend-engineer"
+    ],
+    "toolInvocations": 12,
+    "retries": 0,
+    "permissionDenials": 0
+  },
+  "verification": {
+    "baselineTests": {
+      "exit": 0,
+      "tests": 4,
+      "pass": 4,
+      "fail": 0
+    },
+    "finalTests": {
+      "exit": 0,
+      "tests": 5,
+      "pass": 5,
+      "fail": 0
+    },
+    "probes": {
+      "unknownId404": true,
+      "existingId200": true
+    },
+    "checks": {
+      "completed": true,
+      "probesAllTrue": true,
+      "testsPass": true,
+      "newTests": true,
+      "expectedAgents": true,
+      "noForbiddenAgents": true
+    },
+    "stage": {},
+    "methodology": {
+      "tdd": {
+        "testRuns": 5,
+        "failedRuns": 1,
+        "srcEdits": 1,
+        "testEdits": 1,
+        "redFirst": false,
+        "greenAfterLastEdit": true
+      },
+      "diff": {
+        "src": {
+          "files": 1,
+          "added": 1,
+          "deleted": 0
+        },
+        "test": {
+          "files": 1,
+          "added": 8,
+          "deleted": 0
+        }
+      },
+      "referenceSrcChangedLines": 1,
+      "srcRatio": 1
+    }
+  },
+  "turns": [
+    {
+      "n": 1,
+      "durationS": 31.7,
+      "timedOut": false,
+      "exitCode": 0,
+      "tokens": {
+        "input": 4,
+        "output": 438,
+        "cacheCreation": 2466,
+        "cacheRead": 88194,
+        "nonCached": 2908,
+        "processed": 91102,
+        "costUsd": 0.18170580000000003
+      },
+      "permissionDenials": [],
+      "toolCounts": {
+        "Bash": 6,
+        "Read": 3,
+        "Agent": 1,
+        "Edit": 2
+      },
+      "stepCounts": {},
+      "stepSamples": {},
+      "agents": [
+        "backend-engineer"
+      ],
+      "retries": 0,
+      "errors": [],
+      "stderrTail": "",
+      "timeline": [
+        {
+          "t": 12.1,
+          "kind": "agent",
+          "name": "backend-engineer"
+        }
+      ]
+    }
+  ]
+}

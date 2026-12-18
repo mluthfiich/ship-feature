@@ -58,6 +58,28 @@ test('the last test run decides: a pass followed by a failure is not green', () 
   assert.equal(analyzeTrace([edit(TEST), edit(SRC), ...run('npm test', true), ...run('npm test', false)], DIR).greenAfterLastEdit, true);
 });
 
+// `npm test 2>&1 | tail -30` exits 0 even when tests fail, so the trace must be read for the failure itself.
+const piped = (command, output) => {
+  const id = `p${n += 1}`;
+  return [{ type: 'assistant', message: { content: [{ type: 'tool_use', id, name: 'Bash', input: { command } }] } },
+    { type: 'user', message: { content: [{ type: 'tool_result', tool_use_id: id, is_error: false, content: output }] } }];
+};
+test('a failing test run is recognised from its output when the shell reports exit 0', () => {
+  const failing = 'not ok 1 - returns 404\n# tests 5\n# pass 4\n# fail 1\n';
+  const t = analyzeTrace([edit(TEST), ...piped('npm test 2>&1 | tail -30', failing), edit(SRC), ...piped('npm test 2>&1 | tail -20', 'ℹ tests 5\nℹ pass 5\nℹ fail 0\n')], DIR);
+  assert.equal(t.redFirst, true);
+  assert.equal(t.failedRuns, 1);
+  assert.equal(t.greenAfterLastEdit, true);
+  assert.equal(analyzeTrace([edit(SRC), ...piped('npm test | tail -5', 'ℹ tests 5\nℹ pass 4\nℹ fail 1\n')], DIR).greenAfterLastEdit, false);
+  assert.equal(analyzeTrace([edit(SRC), ...piped('npm test', [{ type: 'text', text: '✖ failing tests:\n' }])], DIR).greenAfterLastEdit, false);
+});
+
+test('"fail 0" and passing output are not read as a failure', () => {
+  const t = analyzeTrace([edit(TEST), ...piped('npm test', 'ℹ tests 5\nℹ pass 5\nℹ fail 0\n# fail 0\n'), edit(SRC)], DIR);
+  assert.equal(t.failedRuns, 0);
+  assert.equal(t.redFirst, false);
+});
+
 test('only test commands count: other shell commands and docs edits are ignored', () => {
   const t = analyzeTrace([edit(path.join(DIR, 'docs', 'task-contract.md'), 'Write'), ...run('git status', true), ...run('npm run build', true), ...run('node --test', true, 'PowerShell')], DIR);
   assert.deepEqual([t.testRuns, t.srcEdits, t.testEdits], [1, 0, 0]);
