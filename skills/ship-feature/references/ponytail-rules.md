@@ -58,6 +58,28 @@ Prefer straightforward control flow, clear names, small focused functions, expli
 
 For a bug: trace the affected execution path, its callers and shared dependencies, find the underlying cause, fix it at the narrowest correct location, then verify the callers and the regression cases. Do not patch symptom after symptom when one root-cause fix is enough.
 
+## Systematic Debugging
+
+For any bug, failing test, or unexpected behavior:
+
+1. Reproduce it with the smallest reliable reproduction and record what you observed.
+2. Write the failing regression test first and confirm it fails because of the defect, not because of setup or a typo (RED).
+3. Prove the root cause by tracing the affected execution path, its callers, and shared dependencies; state the hypothesis and the evidence for it before editing.
+4. Fix at the narrowest root-cause location; do not patch symptoms or add speculative fallbacks.
+5. Re-run the reproduction and the regression test (GREEN), then the affected checks.
+
+If three attempted fixes do not resolve the cause, stop, report what you tried and what the evidence shows, and ask the orchestrator for direction instead of trying a fourth speculative patch. Keep the reproduction and regression test; never delete a failing test to make the suite green.
+
+## Test-First (TDD)
+
+For every behavior change, use the RED → GREEN → REFACTOR loop:
+
+- RED: write one focused test that fails because the behavior is missing or wrong; run it and keep the actual failure summary.
+- GREEN: write the minimum production code that passes; never edit the test expectation to fit an implementation bug.
+- REFACTOR: keep the test green while removing duplication and improving names; rerun the affected tests.
+
+Record `TDD RED: <command> -> fail` and `TDD GREEN: <command> -> pass` (or the equivalent) in the report. Docs-only, configuration-only, generated-file, or purely structural changes with no runnable behavior test state the reason instead of inventing a RED step. Never claim test-first without command evidence.
+
 ## Dependency Discipline
 
 Before adding a dependency, state why existing code, the standard library, or native capability is insufficient; what concrete functionality it provides; and its maintenance, compatibility, and security implications. No dependency just to save a few lines.
@@ -72,7 +94,7 @@ Add one compact `DECISIONS` entry: existing code or utilities reused; new abstra
 
 ## Shortcut Markers
 
-A deliberate shortcut with a known limit gets one code comment: `shortcut: <the limit>, <when to upgrade>` (for example `shortcut: one global lock, move to a per-account lock when contention is measured`). Use it only for a real shortcut, never for every simple decision. Older `ponytail:` markers still count. A reviewer does not flag a marked shortcut unless its upgrade trigger already holds or its limit is unsafe today.
+A deliberate shortcut with a known limit gets one code comment: `shortcut: <the limit>, <when to upgrade>` (for example `shortcut: one global lock, move to a per-account lock when contention is measured`). Use it only for a real shortcut, never for every simple decision. Older `ponytail:` markers still count. A reviewer does not flag a marked shortcut unless its upgrade trigger already holds or its limit is unsafe today. A marker without an upgrade trigger is flagged `no-trigger`; a marker with no limit or no text is malformed and reported as a defect, not accepted debt.
 
 ## Contract-First Boundary
 
@@ -110,5 +132,7 @@ Follow the layer names the project already uses. Do not impose a new architectur
 ## Verification
 
 - Never claim a test/build/lint passed without the command and its actual result.
+- Rerun an affected check after your last relevant edit; earlier output is stale, not evidence.
+- Label each check so it can be read without context: PASS (ran and passed), FAIL (ran and failed), BLOCKED (cannot run in this environment), NOT RUN (not attempted), NOT APPLICABLE (does not apply here; say why), or PARTIALLY VERIFIED (some checks ran and some did not; name which and why).
 - Never change a test so it always passes, or delete an assertion to hide a bug.
 - A flaky or failing test is reported and analyzed, not ignored.

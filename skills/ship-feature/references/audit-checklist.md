@@ -5,8 +5,9 @@ The third lens of the `quality-unslop-reviewer`, next to code quality and securi
 ## Scope
 
 - Default: the blast radius of the change. That is the changed files, everything that calls or depends on them (search for usages), and the tests around them.
-- The whole repository only when the user asked for an audit of the repo (the word "audit" in the request or the PRD). Say which scope you used.
+- The whole repository only when the user asked for an audit of the repo (the word "audit" in the request or the PRD). Say which scope you used. For a whole-repository audit, map the README, entry points, configuration, and deployment files first; state the expected load the project documents and the parts you did not read.
 - Never run exploits or load tests, never change a file, and do not install a tool without the user's approval. A command the project already supports, such as its own test or audit command, may be run.
+- For a requested whole-repository audit, have the orchestrator run `node scripts/workflow-check.js debt . --compact` and use its marker ledger; it scans comment markers in tracked or unignored files (`shortcut:` and older `ponytail:`), flagging missing triggers and malformed markers.
 
 ## What to look for
 
@@ -14,8 +15,10 @@ The third lens of the `quality-unslop-reviewer`, next to code quality and securi
 - **Failure under real load**: state shared between requests or processes, and in-memory locks, caches, or counters that only work with one instance; races on shared state; queries or lists with no limit or pagination, N+1 queries, work in a loop that could be batched, calls without a timeout, retries without backoff, caches or collections that only grow, leaked handles, connections, or listeners, blocking calls in a request path, retried operations that are not idempotent.
 - **Risky code without tests**: conditional branches, loops, parsing, money, security logic, data writes, state transitions, error handling, and boundary values, with no test, or with a test that cannot fail. For each, ask what mutation would survive the tests that exist; one test that catches a real defect beats many that only touch the code. Do not ask for coverage for its own sake.
 - **Slow paths**: the same expensive work repeated, a filtered or sorted query with no matching index (judge it from the query shape), large payloads, awaits in sequence that could run together.
-- **Delete, merge, or split**: dead code, unused exports and dependencies, duplicated logic, a function or file that does several jobs. Only with evidence, for example no references found.
-- **Shortcut markers**: a `shortcut: <limit>, <upgrade trigger>` comment (see `references/ponytail-rules.md`) is intentional debt, not a finding, unless its trigger already holds or the limit is unsafe now. In a repository audit the user asked for, list every marker as a debt row: file and location, the shortcut, its limit, its trigger. Do not invent debt and do not mark an ordinary simple choice as debt.
+- **Dependencies**: unused, duplicated, unmaintained, or added without a concrete requirement; package-manager audit results when the project's tooling already supports one (license and vulnerability details stay under `references/security-checklist.md`).
+- **Architecture complexity and technical debt**: layers, adapters, configuration, or indirection with no requirement today; circular dependencies between modules; a module doing unrelated jobs; business rules in the wrong layer; duplicated concepts. Report with concrete maintenance or failure evidence, not taste.
+- **Delete, merge, or split**: dead code, unused exports and dependencies, duplicated logic, a function or file that does several jobs. Only with evidence: verify a candidate is unused by searching the whole tree, including tests, fixtures, scripts, configuration, and dynamic references, and say what you searched.
+- **Shortcut markers**: a `shortcut: <limit>, <upgrade trigger>` comment (see `references/ponytail-rules.md`) is intentional debt, not a finding, unless its trigger already holds or the limit is unsafe now. In a repository audit the user asked for, list every marker as a debt row: file and location, the shortcut, its limit, its trigger. Mark missing triggers `no-trigger`; a marker with no limit or no text is `malformed` and reported as a defect, not accepted debt. Do not invent debt and do not mark an ordinary simple choice as debt.
 - **Security**: report it under `references/security-checklist.md`, not a second time here.
 
 ## Report each finding

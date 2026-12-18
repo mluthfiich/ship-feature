@@ -6,6 +6,7 @@
 const crypto = require('node:crypto');
 const fs = require('node:fs');
 const path = require('node:path');
+const { spawnSync } = require('node:child_process');
 
 const VALID_PHASES = new Set([
   'PHASE_1', 'AWAITING_APPROVAL', 'PHASE_2', 'PHASE_3', 'PHASE_4', 'DONE', 'BLOCKED',
@@ -5134,6 +5135,66 @@ function emitRouteDecision(out, { includeBrief = false, compact = false, taskTex
   }
 }
 
+const DEBT_MARKER_PATTERN = '(#|//|/[*]) ?(shortcut|ponytail):';
+const DEBT_LINE_RE = /^(.*?):(\d+):(.*)$/;
+const DEBT_MARKER_RE = /(?:#|\/\/|\/\*)\s*(shortcut|ponytail):\s*(.*)$/;
+
+function parseShortcutDebt(output) {
+  const markers = [];
+  for (const raw of lf(output).split('\n')) {
+    if (!raw) continue;
+    const lineMatch = DEBT_LINE_RE.exec(raw);
+    if (!lineMatch) continue;
+    const hit = DEBT_MARKER_RE.exec(lineMatch[3]);
+    if (!hit) continue;
+    const detail = hit[2].replace(/\*\/\s*$/, '').trim();
+    const comma = detail.indexOf(',');
+    const ceiling = (comma === -1 ? detail : detail.slice(0, comma)).trim();
+    const upgrade = (comma === -1 ? '' : detail.slice(comma + 1)).trim();
+    markers.push({
+      file: lineMatch[1].replace(/\\/g, '/'),
+      line: Number(lineMatch[2]),
+      marker: hit[1].toLowerCase(),
+      ceiling,
+      upgrade,
+      noTrigger: upgrade.length === 0,
+      malformed: detail.length === 0 || ceiling.length === 0,
+    });
+  }
+  markers.sort((a, b) => a.file.localeCompare(b.file) || a.line - b.line);
+  return markers;
+}
+
+function scanShortcutDebt(rootDir) {
+  const dir = path.resolve(rootDir || '.');
+  let stat;
+  try {
+    stat = fs.statSync(dir);
+  } catch (err) {
+    return { ok: false, error: `Debt scan target does not exist or is not readable: ${dir} (${err.code || err.message})` };
+  }
+  if (!stat.isDirectory()) return { ok: false, error: `Debt scan target is not a directory: ${dir}` };
+  const run = spawnSync('git', ['grep', '--no-index', '--exclude-standard', '-nE', DEBT_MARKER_PATTERN], {
+    cwd: dir,
+    encoding: 'utf8',
+    maxBuffer: 16 * 1024 * 1024,
+    windowsHide: true,
+  });
+  if (run.error) return { ok: false, error: `git is required for the shortcut debt scan: ${run.error.message}` };
+  if (run.status !== 0 && run.status !== 1) {
+    return { ok: false, error: `git grep failed (exit ${run.status}): ${(run.stderr || '').trim()}` };
+  }
+  const markers = parseShortcutDebt(run.stdout || '');
+  return {
+    ok: true,
+    root: dir,
+    count: markers.length,
+    noTriggerCount: markers.filter((m) => m.noTrigger).length,
+    malformedCount: markers.filter((m) => m.malformed).length,
+    markers,
+  };
+}
+
 function main(argv) {
   const [cmd, target] = argv;
   if (!cmd || cmd === '-h' || cmd === '--help') {
@@ -5150,6 +5211,7 @@ function main(argv) {
       '  resume <workspaceDir> [--compact] Inspect docs/task-contract.md and print next resume action JSON',
       '  schedule <workspaceDir> [--compact|--explain] Print dependency-aware wave schedule JSON for current phase',
       '  timing <task-contract.md> [--compact] Compute actual agent durations and parallel overlap JSON',
+      '  debt [dir] [--compact]           List shortcut:/ponytail: comment markers as a debt ledger JSON',
       '',
       INVOCATION_USAGE,
     ].join('\n'));
@@ -5545,6 +5607,38 @@ function main(argv) {
     }
     return result.decision === 'BLOCKED' ? 1 : 0;
   }
+  if (cmd === 'debt') {
+    const debtUsage = 'Usage: node workflow-check.js debt [dir] [--compact]';
+    const unknownFlag = argv.slice(1).find((a) => a.startsWith('-') && a !== '--compact');
+    if (unknownFlag) {
+      console.error(`Unknown option for debt: ${unknownFlag}\n${debtUsage}`);
+      return 1;
+    }
+    const compact = argv.includes('--compact');
+    const posArgs = argv.slice(1).filter((a) => a !== '--compact');
+    if (posArgs.length > 1) {
+      console.error(debtUsage);
+      return 1;
+    }
+    const scanTarget = posArgs[0] || '.';
+    const debt = scanShortcutDebt(scanTarget);
+    if (!debt.ok) {
+      console.log(JSON.stringify(debt, null, compact ? 0 : 2));
+      return 1;
+    }
+    if (compact) {
+      console.log(JSON.stringify({
+        ok: true,
+        count: debt.count,
+        noTriggerCount: debt.noTriggerCount,
+        malformedCount: debt.malformedCount,
+        markers: debt.markers,
+      }));
+    } else {
+      console.log(JSON.stringify(debt, null, 2));
+    }
+    return 0;
+  }
   if (cmd === 'timing') {
     const timingUsage = 'Usage: node workflow-check.js timing <task-contract.md> [--compact]';
     const unknownFlag = argv.slice(1).find((a) => a.startsWith('-') && a !== '--compact');
@@ -5645,6 +5739,8 @@ module.exports = {
   computeResumeAction,
   parseTokenTelemetry,
   extractTranscriptTelemetry,
+  parseShortcutDebt,
+  scanShortcutDebt,
   readStateFileSafely,
   readManagedStateMeta,
   validateWritableStateTarget,

@@ -29,6 +29,8 @@ test('ponytail rules hold every mandatory simplicity principle and keep the orig
     'Anti-Overengineering',
     'Readability Over Cleverness',
     'Root-Cause Fixing',
+    'Systematic Debugging',
+    'Test-First (TDD)',
     'Dependency Discipline',
     'Non-Negotiable Safeguards',
     'Implementer Report (non-trivial changes)',
@@ -51,6 +53,24 @@ test('ponytail rules hold every mandatory simplicity principle and keep the orig
   }
   assert.match(RULES, /not minimum line count/i);
   assert.match(section(RULES, 'Anti-Overengineering'), /does not call|Do not call/i, 'must not punish legitimate complexity');
+
+  const tdd = section(RULES, 'Test-First (TDD)');
+  for (const s of ['RED', 'GREEN', 'REFACTOR', 'TDD RED', 'TDD GREEN', 'state the reason', 'never claim test-first']) {
+    assert.match(tdd, new RegExp(s, 'i'), `TDD section missing "${s}"`);
+  }
+  const debugging = section(RULES, 'Systematic Debugging');
+  for (const s of ['Reproduce', 'failing regression test', 'root cause', 'three attempted fixes', 'stop', 'ask the orchestrator']) {
+    assert.match(debugging, new RegExp(s, 'i'), `debugging section missing "${s}"`);
+  }
+  const markers = section(RULES, 'Shortcut Markers');
+  assert.match(markers, /no-trigger/, 'markers without an upgrade trigger are flagged');
+  assert.match(markers, /malformed/, 'markers with no limit or text are malformed, not accepted debt');
+
+  const verification = section(RULES, 'Verification');
+  for (const label of ['PASS', 'FAIL', 'BLOCKED', 'NOT RUN', 'NOT APPLICABLE', 'PARTIALLY VERIFIED']) {
+    assert.match(verification, new RegExp(label), `verification labels missing ${label}`);
+  }
+  assert.match(verification, /stale/i, 'verification evidence must be fresh');
 });
 
 test('backend and frontend profiles enforce simplicity before implementation', () => {
@@ -60,6 +80,9 @@ test('backend and frontend profiles enforce simplicity before implementation', (
     assert.match(body, /Understand → Reuse → Simplify → Implement → Verify/);
     assert.match(body, /Reuse existing|reuse existing/);
     assert.match(body, /DECISIONS/, `${heading} must report reuse and avoided complexity`);
+    assert.match(body, /Test first \(RED → GREEN → REFACTOR/, `${heading} must work test-first`);
+    assert.match(body, /TDD RED/, `${heading} must report the RED failure`);
+    assert.match(body, /TDD GREEN/, `${heading} must report the GREEN pass`);
   }
   assert.match(section(ROLES, 'Backend engineer'), /validation, authorization, data integrity/);
   assert.match(section(ROLES, 'Frontend engineer'), /accessibility behavior still ships/);
@@ -72,6 +95,12 @@ test('quality reviewer judges over-engineering and the opposite error, with evid
   }
   assert.match(body, /smallest justified correction/);
   assert.match(body, /legitimate complexity is not a finding/i);
+  assert.match(body, /five dimensions/i);
+  for (const dim of ['Correctness', 'Security and data integrity', 'Reliability and scalability', 'Test quality', 'Simplicity']) {
+    assert.match(body, new RegExp(dim, 'i'), `reviewer missing dimension "${dim}"`);
+  }
+  assert.match(body, /recommended owner/i, 'every finding names a recommended owner');
+  assert.match(body, /clean dimension|State each dimension that is clean/i, 'clean dimensions are stated, not padded');
 });
 
 test('PM and architect must justify new layers and avoid speculative extensibility', () => {
@@ -79,6 +108,8 @@ test('PM and architect must justify new layers and avoid speculative extensibili
   assert.match(body, /references\/ponytail-rules\.md/);
   assert.match(body, /justification/i);
   assert.match(body, /speculative extensibility/i);
+  assert.match(body, /alternatives/i, 'material decisions compare alternatives');
+  assert.match(body, /rejected/i, 'the PM says why alternatives lost');
 });
 
 test('orchestrator delegates the canonical rules by reference, just-in-time', () => {
@@ -119,4 +150,48 @@ test('existing workflow safeguards stay in the orchestrator and profiles', () =>
   assert.match(SKILL, /### Resume/);
   assert.match(read('skills', 'ship-feature', 'references', 'security-checklist.md'), /\S/);
   assert.match(section(ROLES, 'QA engineer'), /disposable copy/);
+});
+
+test('orchestrator enforces fresh verification labels, honest model choice, and the debt ledger hook', () => {
+  assert.match(SKILL, /stale output is not evidence/i);
+  for (const label of ['PASS', 'FAIL', 'BLOCKED', 'NOT RUN', 'NOT APPLICABLE', 'PARTIALLY VERIFIED']) {
+    assert.ok(SKILL.includes(label), `SKILL.md names verification label ${label}`);
+  }
+  assert.match(SKILL, /runtime exposes model choice/i);
+  assert.match(SKILL, /smallest capable model/i);
+  assert.match(SKILL, /scripts\/workflow-check\.js debt/, 'whole-repo audit uses the shortcut debt ledger');
+  assert.match(SKILL, /review dimension/i, 'review findings name the five-dimension area');
+  const shared = section(ROLES, 'Shared bar (all roles)');
+  assert.match(shared, /fresh|stale/i, 'shared bar rejects stale evidence');
+  assert.ok(section(ROLES, 'Shared bar (all roles)'), 'shared bar section exists');
+  const format = ROLES.slice(ROLES.indexOf('### Report format (all roles)'), ROLES.indexOf('## PM & Architect'));
+  assert.ok(format.includes('Report format (all roles)'), 'report format section exists');
+  assert.match(format, /TDD RED/, 'implementer reports carry RED/GREEN evidence');
+  assert.match(section(ROLES, 'QA engineer'), /PARTIALLY VERIFIED/);
+  assert.match(section(ROLES, 'Quality, security, and audit reviewer'), /workflow-check\.js debt/);
+});
+
+test('systematic debugging and test-first are shared by implementer profiles and generated agents', () => {
+  const shared = section(ROLES, 'Shared bar (all roles)');
+  assert.match(shared, /Test-First \(RED → GREEN → REFACTOR\)/);
+  assert.match(shared, /Systematic Debugging/);
+  assert.match(shared, /RED failure and GREEN pass/i);
+  for (const dir of ['agents', 'agents-claude']) {
+    for (const name of ['backend-engineer', 'frontend-engineer']) {
+      const text = read(dir, `${name}.md`);
+      assert.match(text, /TDD RED/);
+      assert.match(text, /TDD GREEN/);
+    }
+  }
+});
+
+test('audit checklist covers dependencies, architecture, verified dead-code evidence, and the debt tool', () => {
+  const audit = read('skills', 'ship-feature', 'references', 'audit-checklist.md');
+  assert.match(audit, /workflow-check\.js debt/);
+  assert.match(audit, /Dependencies/);
+  assert.match(audit, /Architecture complexity/i);
+  assert.match(audit, /whole tree/i);
+  assert.match(audit, /no-trigger/i);
+  assert.match(audit, /malformed/i);
+  assert.match(audit, /expected load/i);
 });

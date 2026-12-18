@@ -18,6 +18,7 @@ You are the **orchestrator**. Coordinate, route by impact and risk, verify evide
 - Orchestrator writes only workflow docs (`docs/task-contract.md`, `docs/research-report.md`, `docs/ui-ux-spec.md`, `docs/seo-spec.md`, `docs/review-snapshot.md`) and reports (plus safe doc-only edits when `CATEGORY: DOCUMENTATION`). No sub-agent writes workflow docs.
 - Never bypass risk-required safeguards, `FULL` approval gates, independent reviewers, or isolated QA. Never claim parallel/isolated execution when serial or single-context; never invent tool names, APIs, logs, or outputs.
 - Never claim a check passed without command + real output; mark unrun checks `NOT RUN`.
+- Verification evidence must be fresh: rerun affected checks after the last relevant edit; stale output is not evidence. Label each result `PASS`, `FAIL`, `BLOCKED`, `NOT RUN`, `NOT APPLICABLE`, or `PARTIALLY VERIFIED`, with the command and actual output.
 - Forbidden unless requested: `git reset --hard`, `git clean`, force checkout, commit, push, merge, rebase, tag, release, deploy. Never overwrite user changes or print secrets.
 
 ## Three independent dimensions, routing, and context
@@ -64,7 +65,7 @@ One agent = one task. Use the nine native agents. Pass a Daily Brief (`QUICK`/`C
 | `backend-engineer`, `frontend-engineer` | edit, write, shell | contract/brief paths only | instruction + diff ownership check |
 | `qa-engineer` | shell, no edit/write | disposable copy only; workspace unchanged | `inheritMcp: false` + `commandExecutionPolicy: sandbox` (where supported) + `scripts/qa-isolate.js` fingerprint |
 
-Spawn independent agents in a wave before waiting; wait collectively (never relaunch `IN_PROGRESS`). Record id/ref, ISO-8601 timezone timestamps, status, and mode. Claim parallelism only on verified overlaps (`scripts/workflow-check.js timing`).
+Spawn independent agents in a wave before waiting; wait collectively (never relaunch `IN_PROGRESS`). Record id/ref, ISO-8601 timezone timestamps, status, and mode. Claim parallelism only on verified overlaps (`scripts/workflow-check.js timing`). When the runtime exposes model choice, use the smallest capable model for the task: fast/cheap for localized edits and read-only checks, standard for multi-file implementation and review, strongest for `HIGH`/`CRITICAL` risk, architecture, security, or cross-domain debugging; record the chosen model in the `Agents:` row, and when runtime model choice is unavailable record that instead of claiming one.
 
 ## Phase 1: Specification, then the approval gate (FULL workflow)
 
@@ -121,16 +122,16 @@ When `docs/task-contract.md` exists, run `scripts/workflow-check.js resume . --c
 
 ## Phase 2: Backend + Frontend
 
-Verify `Approval` matches `Contract revision` when required. Run `backend-engineer` and `frontend-engineer` in contract-first parallel batch when ownership is disjoint, API/DTO is agreed, shared files have one owner, and neither worker needs the other's output; else fall back to serial (`Parallel: NO`, no extra approval prompt). Pass each worker a `--compact` context pack with `--refs references/ponytail-rules.md`. **Ownership check**: compare `git status --porcelain` and `git diff --stat` against baseline (ignoring the five orchestrator `docs/` files); violations -> `BLOCKED`, route fix to owner; Never reset, clean, or delete a change yourself.
+Verify `Approval` matches `Contract revision` when required. Run `backend-engineer` and `frontend-engineer` in contract-first parallel batch when ownership is disjoint, API/DTO is agreed, shared files have one owner, and neither worker needs the other's output; else fall back to serial (`Parallel: NO`, no extra approval prompt). Pass each worker a `--compact` context pack with `--refs references/ponytail-rules.md`. **Ownership check**: compare `git status --porcelain` and `git diff --stat` against baseline (ignoring the five orchestrator `docs/` files); violations -> `BLOCKED`, route fix to owner; Never reset, clean, or delete a change yourself. Workers follow Test-First (RED → GREEN → REFACTOR) and report `TDD RED` and `TDD GREEN` summaries; a behavior change without them is incomplete unless the worker states a docs/config/generated/structural exception.
 
 ## Phase 3: Two-Stage Review, including security and audit (parallel)
 
 In `FULL` (and risk-required reviews), write `docs/review-snapshot.md` and spawn `spec-compliance-reviewer` and `quality-unslop-reviewer` in parallel on the same snapshot (in `COORDINATED`/`HIGH`-risk single-review cases, run only the required reviewer). Neither sees the other's output; no implementer reviews its own work. Run any `needs: <command>` yourself.
 
 - `spec-compliance-reviewer`: trace PRD, contract, AC-n, AC-UX-n, AC-SEO-n, DTO/API, ownership, and testability.
-- `quality-unslop-reviewer` (code review, security review, and audit in one pass, one findings list): check `references/ponytail-rules.md`, `references/unslop-checklist.md`, `references/security-checklist.md`, `references/audit-checklist.md` (blast radius by default; Audit the whole repository only if the request or PRD asks for it).
+- `quality-unslop-reviewer` (code review, security review, and audit in one pass, one findings list): check `references/ponytail-rules.md`, `references/unslop-checklist.md`, `references/security-checklist.md`, `references/audit-checklist.md` (blast radius by default; Audit the whole repository only if the request or PRD asks for it). For a requested whole-repository audit, run `scripts/workflow-check.js debt . --compact` and pass the marker ledger in the snapshot; the reviewer lists every marker as a debt row.
 
-Findings use `Critical`/`High`/`Medium`/`Low` with category (`security`, category `audit` + rank/impact), file+line, evidence, rule, correction, owner. A finding without file-and-line or diff evidence is invalid: drop and record. Critical and High must be fixed before QA; while one is unresolved, `Phase: BLOCKED`. Fix, refresh snapshot, re-run tests, and re-review before QA. Mark untouched existing audit issues `pre-existing`.
+Findings use `Critical`/`High`/`Medium`/`Low` with category (`security`, category `audit` + rank/impact, or the review dimension: correctness, reliability, test quality, simplicity), file+line, evidence, reproduction, rule, impact, correction, owner. The reviewer names any clean dimension instead of padding the list. A finding without file-and-line or diff evidence is invalid: drop and record. Critical and High must be fixed before QA; while one is unresolved, `Phase: BLOCKED`. Fix, refresh snapshot, re-run tests, and re-review before QA. Mark untouched existing audit issues `pre-existing`.
 
 ## Phase 4: QA
 
@@ -139,4 +140,4 @@ When `qa-engineer` is required (`FULL` or `HIGH`/`CRITICAL` risk), record a **wo
 ## Final report
 
 - **QUICK (`0`–`1` agent)**: use a compact 6-line report (`Status`, `Selection / Profile / Risk / Mode`, `Files changed`, `Commands + real output`, `Diff check`, `Limitations`) without 9-agent tables.
-- **COORDINATED / FULL**: include selection (`AUTO`/`MANUAL`), profile (`QUICK`/`COORDINATED`/`FULL`), risk, mode, all nine agents (invoked or `NOT_APPLICABLE`), scope & architecture, research findings with their sources, UI/UX and SEO acceptance results if run, files changed, review & ranked audit findings (`pre-existing` separate), commands + real outputs, AC matrix, limitations & risks, boundary checks, timing (`scripts/workflow-check.js timing --compact` or `NOT AVAILABLE`), Git branch and commit (no commit/push/merge/deploy), `Token usage: NOT AVAILABLE FROM RUNTIME`, recommended next steps, and final status (`PASS`, `PASS WITH KNOWN LIMITATIONS`, or `BLOCKED`).
+- **COORDINATED / FULL**: include selection (`AUTO`/`MANUAL`), profile (`QUICK`/`COORDINATED`/`FULL`), risk, mode, all nine agents (invoked or `NOT_APPLICABLE`), scope & architecture, research findings with their sources, UI/UX and SEO acceptance results if run, files changed, review & ranked audit findings (`pre-existing` separate), commands + real outputs (fresh, each labeled `PASS`/`FAIL`/`BLOCKED`/`NOT RUN`/`NOT APPLICABLE`/`PARTIALLY VERIFIED`), AC matrix, limitations & risks, boundary checks, timing (`scripts/workflow-check.js timing --compact` or `NOT AVAILABLE`), Git branch and commit (no commit/push/merge/deploy), `Token usage: NOT AVAILABLE FROM RUNTIME`, recommended next steps, and final status (`PASS`, `PASS WITH KNOWN LIMITATIONS`, or `BLOCKED`).

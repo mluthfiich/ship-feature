@@ -4,6 +4,18 @@ This is the only document that states the **current** verification status. Every
 
 Status vocabulary: `PASS` (run, passed, on the stated commit) · `HISTORICAL PASS` (passed on an earlier commit) · `PARTIALLY VERIFIED` · `NOT RUN` · `BLOCKED` (external condition, e.g. HTTP 429 quota) · `FAIL`. CI results and local results are never merged into one number.
 
+## 0. Current local state (2026-12-18, not pushed)
+
+| Field | Value |
+|---|---|
+| Local HEAD | `660875f` on `main`, ahead of `origin/main` (`0110a94`) by 1. Local-only: push is withheld by explicit instruction. It carries the approval-gate remediation, limited-permission FULL campaign records, and reviewer upgrade documented in §5. |
+| Working tree on top | Uncommitted Superpowers + Ponytail 5 methodology updates (docs, generated agents, tests) and the `workflow-check.js debt` CLI (`test/debt.test.js` new, `test/simplicity.test.js` extended). |
+| CI for `660875f` and the working tree | **`NOT RUN`** (not pushed). Last CI-verified commit remains `0110a94` (CI #96, 7/7). This is a local-only verification state, not a CI pass. |
+| Local full suite | `cmd /c "npm test"` on Windows 11, Node `v22.23.2`: **259/259 pass, 0 fail, 0 skipped** (248 before this round: +8 in `test/debt.test.js`, +3 in `test/simplicity.test.js`). RED before implementation: `node --test test/debt.test.js test/simplicity.test.js` gave 19 tests, 15 fail (missing debt API/CLI and missing methodology clauses). |
+| Agent generation | `node scripts/build-agents.js --check`: exit 0, `agent files are up to date` (all 18 files regenerated from `agent-roles.md`). |
+| Debt ledger on this repo | `node skills/ship-feature/scripts/workflow-check.js debt . --compact`: exit 0, `count: 1`, `noTriggerCount: 0`, `malformedCount: 0` (`benchmark/native-e2e/run.js:39`). |
+| Native benchmarks | **`NOT RUN`** this round (no cost/quota budget; no approval-gate or runner product change this round). No token or cost saving is claimed. |
+
 ## 1. Verified commit
 
 | Field | Value |
@@ -11,7 +23,7 @@ Status vocabulary: `PASS` (run, passed, on the stated commit) · `HISTORICAL PAS
 | Last CI-verified commit | **`0110a94`** (`main`, package `1.5.2`) — CI #96 run [`50207887194`](https://github.com/mluthfiich/ship-feature/actions/runs/50207887194): **7/7 `success`** (`ubuntu`/`windows` × Node `18`/`22`/`24`, `macos` × Node `22`); `Node 22 on windows-latest` took 57 s. This commit carries the approval-gate tests but **not** the SKILL gate fix or the limited-permission runner below, which are uncommitted |
 | Earlier CI milestones | `f608f2a` (CI #93 `50179587424`, 7/7) · `913cdc3` (CI #92 `50179267056`, 7/7) · `f07dd57` (CI #91 `50170373477`, 7/7) · `ff60d46` (CI #90 `50132188194`, 7/7 after macOS capacity rerun) · `740ad53` (CI #89 `50101496423`, 7/7) · `74c0382` (CI #88 `50080167446`, 7/7) |
 | Earlier CI failure | **`883b9a0`**: CI #95 run [`50201240288`](https://github.com/mluthfiich/ship-feature/actions/runs/50201240288) was `cancelled` with 6/7 `success`: `Node 22 on windows-latest` ran `npm test` for 9 min 45 s and hit the job's `timeout-minutes: 10` (the step normally takes about 25 s). That is a hang, not runner capacity. It was not re-run, and one later green run (#96) does not show that an intermittent hang is gone. Cause **unknown** (see §2) |
-| Local verification (working tree) | Windows 11, Node `v22.23.2`, `0110a94` + the working-tree changes in §6: **248/248** tests passed, 0 failed, 0 skipped (235 before the remediation below: +12 in `test/approval-gate.test.js`, +1 in `test/skill.test.js`). Before the SKILL and runner changes, six consecutive `npm test` runs gave 228/228 (67 to 71 s each, no hang) |
+| Local verification (working tree) | Windows 11, Node `v22.23.2`, `0110a94` + the working-tree changes in §6: **248/248** tests passed, 0 failed, 0 skipped (235 before the remediation below: +12 in `test/approval-gate.test.js`, +1 in `test/skill.test.js`). Before the SKILL and runner changes, six consecutive `npm test` runs gave 228/228 (67 to 71 s each, no hang). See §0 for the later local-only `660875f` + methodology working-tree state (259/259). |
 | Version | `package.json`, `.claude-plugin/*`, `.antigravity-plugin/plugin.json` all `1.5.2` (`test/manifests.test.js`) |
 
 ## 2. CI — `PASS` at `0110a94` (CI #96, 7/7)
@@ -226,12 +238,12 @@ Details live in `docs/operations-guide.md` §8 and `benchmark/results/benchmark-
 
 | Gate | Status |
 |---|---|
-| Required CI jobs pass at the tested SHA | `PASS` at `0110a94` (CI #96, 7/7). `883b9a0` (CI #95) was 6/7: `Node 22 on windows-latest` hung to the 10-minute timeout, cause unknown, not re-run. `PASS` at `678d056` (CI #94) and at `f608f2a`, `913cdc3`, `f07dd57`, `ff60d46`, `740ad53`. CI for the SKILL gate fix and the limited-permission runner: `NOT RUN` (uncommitted) |
+| Required CI jobs pass at the tested SHA | `PASS` at `0110a94` (CI #96, 7/7). `883b9a0` (CI #95) was 6/7: `Node 22 on windows-latest` hung to the 10-minute timeout, cause unknown, not re-run. `PASS` at `678d056` (CI #94) and at `f608f2a`, `913cdc3`, `f07dd57`, `ff60d46`, `740ad53`. CI for the SKILL gate fix and the limited-permission runner (`660875f`, local only): `NOT RUN` (not pushed); see §0 |
 | Security regression passes | `PASS` (CI #94 at `678d056` + expanded 206-test deterministic/stress/FileShare suite verified locally on Windows; CI re-run pending commit) |
 | No known critical/high issue open | `PASS` (none found in this audit) |
 | Native E2E for required profiles at HEAD | `PASS` on Claude Code (Q 5/5, C 5/5, F 5/6 at `740ad53` ; the 5/5 at `f608f2a` used the weak gate check and is superseded by F 5/5 under the strict gate, §5); Antigravity: COORDINATED `PASS` N=1, QUICK and FULL `NOT RUN` at HEAD |
 | Human approval and recovery tested natively | `PASS` on Claude Code FULL under the validator-checked gate: 5/5 (Windows, limited permissions, `2.1.351`, §5), after 0/5 before the SKILL fix, and again 5/5 after the gate and reviewer remediation (`ponytail5-remediation/`, working tree on `0110a94`, uncommitted). The earlier 5/5 at `f608f2a` is superseded (it only showed that a contract existed). Resume after interruption was not re-run in this campaign. `HISTORICAL PASS` on Antigravity (`d517fdf`) |
-| Approval-gate check and its negative tests | `PASS` locally (34 tests; 10/10 and then 3/3 further mutations caught). CI covers the 22-test version (#96, 7/7); CI for the 34-test version: `NOT RUN` (uncommitted) |
+| Approval-gate check and its negative tests | `PASS` locally (34 tests; 10/10 and then 3/3 further mutations caught). CI covers the 22-test version (#96, 7/7); CI for the 34-test version (local `660875f`): `NOT RUN` (not pushed); see §0 |
 | Documentation matches HEAD | `PASS` |
 | Benchmark reproducible with enough samples | `PASS` on Claude Code (N≥5 each profile, scripted, independent probes); `PARTIALLY VERIFIED` overall: Antigravity N=1, reviewer benchmark not re-run, no no-skill baseline |
 | macOS Node 18 tested | `PASS` locally (macOS arm64, Node v18.20.8, 203/196/0/7); not part of CI |
