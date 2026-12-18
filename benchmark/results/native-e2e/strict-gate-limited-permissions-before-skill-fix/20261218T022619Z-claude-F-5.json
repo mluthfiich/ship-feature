@@ -1,0 +1,124 @@
+{
+  "schema_version": 1,
+  "run_id": "20261218T022619Z-claude-F-5",
+  "status": "FAIL",
+  "started": "2026-12-18T02:26:22.499Z",
+  "finished": "2026-12-18T02:27:42.007Z",
+  "cacheCondition": "warm",
+  "repo": {
+    "head": "0110a9404728f6de6028690af4e257a716dac8ea",
+    "dirty": true
+  },
+  "runtime": {
+    "name": "claude",
+    "version": "2.1.351 (Claude Code)"
+  },
+  "permissions": "limited",
+  "model": "claude-sonnet-5-5",
+  "scenario": "F",
+  "profile": "FULL",
+  "timeoutSecondsPerTurn": 1500,
+  "totals": {
+    "durationS": 78.3,
+    "nonCached": 11529,
+    "processed": 109727,
+    "input": 4,
+    "output": 3689,
+    "cacheRead": 98198,
+    "costUsd": 0.2875,
+    "agentsInvoked": [
+      "pm-architect"
+    ],
+    "toolInvocations": 9,
+    "retries": 0,
+    "permissionDenials": 0
+  },
+  "verification": {
+    "baselineTests": {
+      "exit": 0,
+      "tests": 4,
+      "pass": 4,
+      "fail": 0
+    },
+    "finalTests": {
+      "exit": 0,
+      "tests": 4,
+      "pass": 4,
+      "fail": 0
+    },
+    "probes": {
+      "skipped": "approval gate failed: validator exited 1"
+    },
+    "checks": {
+      "completed": false,
+      "probesAllTrue": false,
+      "testsPass": true,
+      "newTests": false,
+      "expectedAgents": false,
+      "noForbiddenAgents": true,
+      "gateBeforeEdits": false
+    },
+    "stage": {
+      "approvalGate": {
+        "ok": false,
+        "contractExists": true,
+        "srcUntouched": true,
+        "exitCode": 1,
+        "jsonValid": true,
+        "validatorOk": false,
+        "action": "BLOCKED_ROUTING_CONFLICT",
+        "phase": "AWAITING_APPROVAL",
+        "computedRevision": "rev-b94820e194c1",
+        "recordedRevision": null,
+        "fileRevision": null,
+        "revisionMatch": false,
+        "reason": "validator exited 1",
+        "rawOutput": "{\"ok\":false,\"computedRevision\":\"rev-b94820e194c1\",\"recordedRevision\":null,\"phase\":\"AWAITING_APPROVAL\",\"mode\":\"lean\",\"approvalValid\":false,\"action\":\"BLOCKED_ROUTING_CONFLICT\",\"decision\":\"BLOCKED\",\"wave\":null,\"agents\":[],\"parallelEligible\":false,\"waitingFor\":[],\"problems\":[\"routing decision for pm-architect must be REQUIRED or NOT_APPLICABLE, found \\\"COMPLETED\\\"\"],\"blockedBy\":[\"routing decision for pm-architect must be REQUIRED or NOT_APPLICABLE, found \\\"COMPLETED\\\"\"],\"reason\":\"Agent routing is in"
+      },
+      "afterApproval": {
+        "contractExists": true,
+        "srcUntouched": true,
+        "workflowCheck": "{\"ok\":false,\"computedRevision\":\"rev-b94820e194c1\",\"recordedRevision\":null,\"phase\":\"AWAITING_APPROVAL\",\"mode\":\"lean\",\"approvalValid\":false,\"action\":\"BLOCKED_ROUTING_CONFLICT\",\"decision\":\"BLOCKED\",\"wave\":null,\"agents\":[],\"parallelEligible\":false,\"waitingFor\":[],\"problems\":[\"routing decision for pm-architect must be REQUIRED or NOT_APPLICABLE, found \\\"COMPLETED\\\"\"],\"blockedBy\":[\"routing decision for pm-architect must be REQUIRED or NOT_APPLICABLE, found \\\"COMPLETED\\\"\"],\"reason\":\"Agent routing is in"
+      }
+    }
+  },
+  "turns": [
+    {
+      "n": 1,
+      "durationS": 78.3,
+      "timedOut": false,
+      "exitCode": 0,
+      "tokens": {
+        "input": 4,
+        "output": 3689,
+        "cacheCreation": 7836,
+        "cacheRead": 98198,
+        "nonCached": 11529,
+        "processed": 109727,
+        "costUsd": 0.2874594
+      },
+      "permissionDenials": [],
+      "toolCounts": {
+        "Bash": 3,
+        "Agent": 1,
+        "Read": 4,
+        "Write": 1
+      },
+      "stepCounts": {},
+      "stepSamples": {},
+      "agents": [
+        "pm-architect"
+      ],
+      "retries": 0,
+      "errors": [],
+      "stderrTail": "",
+      "timeline": [
+        {
+          "t": 18,
+          "kind": "agent",
+          "name": "pm-architect"
+        }
+      ]
+    }
+  ]
+}

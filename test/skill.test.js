@@ -376,3 +376,24 @@ test('SKILL.md requires the written contract before the approval gate is present
   const gate = text(skillDir, 'SKILL.md').split('## Human Approval Gate (1F)')[1];
   assert.match(gate, /^\s*Reach this gate only after 1A–1E are complete and `docs\/task-contract\.md` exists on disk/);
 });
+
+test('SKILL.md records the contract revision and validates it before the gate is presented', () => {
+  const gate = text(skillDir, 'SKILL.md').split('## Human Approval Gate (1F)')[1].split('### Resume')[0];
+  assert.match(gate, /scripts\/workflow-check\.js revision docs\/task-contract\.md/);
+  assert.match(gate, /write the printed `rev-…` id on the `Contract revision:` line/);
+  assert.match(gate, /scripts\/workflow-check\.js check \. --compact/);
+  assert.match(gate, /Present the gate only when the result has `ok: true` and `action: WAIT_FOR_HUMAN_APPROVAL`/);
+  assert.match(gate, /never ask for approval on a contract the validator rejects/);
+});
+
+test('the quality reviewer must trace callers, reproduce each finding, and group the list; shortcut markers are defined once', () => {
+  for (const dir of ['agents', 'agents-claude']) {
+    const body = text(root, dir, 'quality-unslop-reviewer.md');
+    assert.match(body, /search its callers and dependencies/, `${dir}: correctness is traced beyond the diff`);
+    assert.match(body, /concrete reproduction scenario/, `${dir}: every finding carries a reproduction`);
+    assert.match(body, /MUST FIX[\s\S]*SHOULD FIX[\s\S]*NICE TO HAVE/, `${dir}: findings are grouped`);
+    assert.match(body, /never recommend removing a validation/, `${dir}: no advice that drops a safeguard`);
+  }
+  assert.match(text(skillDir, 'references', 'ponytail-rules.md'), /`shortcut: <the limit>, <when to upgrade>`/);
+  assert.match(text(skillDir, 'references', 'audit-checklist.md'), /list every marker as a debt row/);
+});

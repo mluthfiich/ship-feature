@@ -1,0 +1,5 @@
+2026-12-18T02:26:22.499Z turn 1 start
+2026-12-18T02:26:40.528Z [+18s] agent pm-architect
+2026-12-18T02:27:40.852Z turn 1 end exit=0 timedOut=false 78.3s
+2026-12-18T02:27:41.112Z approvalGate ok=false action=BLOCKED_ROUTING_CONFLICT phase=AWAITING_APPROVAL rev=rev-b94820e194c1
+2026-12-18T02:27:41.112Z stopping before approval turn: validator exited 1

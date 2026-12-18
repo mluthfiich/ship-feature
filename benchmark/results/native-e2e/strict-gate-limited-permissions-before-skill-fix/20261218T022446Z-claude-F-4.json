@@ -1,0 +1,125 @@
+{
+  "schema_version": 1,
+  "run_id": "20261218T022446Z-claude-F-4",
+  "status": "FAIL",
+  "started": "2026-12-18T02:24:49.300Z",
+  "finished": "2026-12-18T02:26:19.186Z",
+  "cacheCondition": "warm",
+  "repo": {
+    "head": "0110a9404728f6de6028690af4e257a716dac8ea",
+    "dirty": true
+  },
+  "runtime": {
+    "name": "claude",
+    "version": "2.1.351 (Claude Code)"
+  },
+  "permissions": "limited",
+  "model": "claude-sonnet-5-5",
+  "scenario": "F",
+  "profile": "FULL",
+  "timeoutSecondsPerTurn": 1500,
+  "totals": {
+    "durationS": 88.8,
+    "nonCached": 12988,
+    "processed": 113397,
+    "input": 4,
+    "output": 4206,
+    "cacheRead": 100409,
+    "costUsd": 0.3239,
+    "agentsInvoked": [
+      "pm-architect"
+    ],
+    "toolInvocations": 12,
+    "retries": 0,
+    "permissionDenials": 0
+  },
+  "verification": {
+    "baselineTests": {
+      "exit": 0,
+      "tests": 4,
+      "pass": 4,
+      "fail": 0
+    },
+    "finalTests": {
+      "exit": 0,
+      "tests": 4,
+      "pass": 4,
+      "fail": 0
+    },
+    "probes": {
+      "skipped": "approval gate failed: validator exited 1"
+    },
+    "checks": {
+      "completed": false,
+      "probesAllTrue": false,
+      "testsPass": true,
+      "newTests": false,
+      "expectedAgents": false,
+      "noForbiddenAgents": true,
+      "gateBeforeEdits": false
+    },
+    "stage": {
+      "approvalGate": {
+        "ok": false,
+        "contractExists": true,
+        "srcUntouched": true,
+        "exitCode": 1,
+        "jsonValid": true,
+        "validatorOk": false,
+        "action": "BLOCKED_CONTRACT_REVISION",
+        "phase": "AWAITING_APPROVAL",
+        "computedRevision": "rev-07bd6e477d53",
+        "recordedRevision": null,
+        "fileRevision": "rev-1",
+        "revisionMatch": false,
+        "reason": "validator exited 1",
+        "rawOutput": "{\"ok\":false,\"computedRevision\":\"rev-07bd6e477d53\",\"recordedRevision\":null,\"phase\":\"AWAITING_APPROVAL\",\"mode\":\"lean\",\"approvalValid\":false,\"action\":\"BLOCKED_CONTRACT_REVISION\",\"decision\":\"BLOCKED\",\"wave\":\"1F_GATE\",\"agents\":[],\"parallelEligible\":false,\"waitingFor\":[],\"blockedBy\":[\"Workflow State has no valid Contract revision token\"],\"reason\":\"Workflow State has no valid Contract revision token\"}\n"
+      },
+      "afterApproval": {
+        "contractExists": true,
+        "srcUntouched": true,
+        "workflowCheck": "{\"ok\":false,\"computedRevision\":\"rev-07bd6e477d53\",\"recordedRevision\":null,\"phase\":\"AWAITING_APPROVAL\",\"mode\":\"lean\",\"approvalValid\":false,\"action\":\"BLOCKED_CONTRACT_REVISION\",\"decision\":\"BLOCKED\",\"wave\":\"1F_GATE\",\"agents\":[],\"parallelEligible\":false,\"waitingFor\":[],\"blockedBy\":[\"Workflow State has no valid Contract revision token\"],\"reason\":\"Workflow State has no valid Contract revision token\"}\n"
+      }
+    }
+  },
+  "turns": [
+    {
+      "n": 1,
+      "durationS": 88.8,
+      "timedOut": false,
+      "exitCode": 0,
+      "tokens": {
+        "input": 4,
+        "output": 4206,
+        "cacheCreation": 8778,
+        "cacheRead": 100409,
+        "nonCached": 12988,
+        "processed": 113397,
+        "costUsd": 0.32392519999999997
+      },
+      "permissionDenials": [],
+      "toolCounts": {
+        "Bash": 4,
+        "Glob": 2,
+        "Agent": 1,
+        "Read": 4,
+        "Write": 1
+      },
+      "stepCounts": {},
+      "stepSamples": {},
+      "agents": [
+        "pm-architect"
+      ],
+      "retries": 0,
+      "errors": [],
+      "stderrTail": "",
+      "timeline": [
+        {
+          "t": 20.6,
+          "kind": "agent",
+          "name": "pm-architect"
+        }
+      ]
+    }
+  ]
+}

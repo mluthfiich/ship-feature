@@ -70,6 +70,10 @@ Simplicity is never a reason to drop: input validation at trust boundaries; auth
 
 Add one compact `DECISIONS` entry: existing code or utilities reused; new abstractions or dependencies and why; complexity deliberately avoided; commands actually run and their results; unresolved limits. Skip it for trivial edits. Leave a runnable test or verification for every non-trivial change.
 
+## Shortcut Markers
+
+A deliberate shortcut with a known limit gets one code comment: `shortcut: <the limit>, <when to upgrade>` (for example `shortcut: one global lock, move to a per-account lock when contention is measured`). Use it only for a real shortcut, never for every simple decision. Older `ponytail:` markers still count. A reviewer does not flag a marked shortcut unless its upgrade trigger already holds or its limit is unsafe today.
+
 ## Contract-First Boundary
 
 - `docs/task-contract.md` is the source of truth for the feature's scope.

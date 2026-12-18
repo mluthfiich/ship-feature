@@ -1,6 +1,10 @@
 #!/usr/bin/env node
 // Native E2E / profile benchmark runner. One run = one scenario in a disposable git copy of ./fixture.
 //   node benchmark/native-e2e/run.js run --runtime claude|agy --scenario Q|C|F --model <id> [--runs 1] [--out dir]
+//        [--permissions limited|bypass] [--claude-bin <path>]
+//   --permissions limited (default): Claude runs in acceptEdits mode with a short allowlist of tools and shell commands.
+//   --permissions bypass: permission checks off (the original runner behaviour); use only in a throwaway directory you accept that for.
+//   Results under the two modes are not comparable: a denied command changes what the agents can do.
 //   node benchmark/native-e2e/run.js summarize <dir>
 // Pass/fail is decided by independent HTTP probes and `npm test` on the result, never by the agent's own claims.
 // The agent CLI runs with permission checks off, inside a throwaway directory only.
@@ -19,19 +23,29 @@ const MAX_BUDGET_USD = '6'; // Claude Code safety cap per turn; FULL measured $2
 const argv = process.argv.slice(2);
 const cmd = argv[0] && !argv[0].startsWith('--') ? argv.shift() : 'run';
 const opt = (n, d) => { const i = argv.indexOf(`--${n}`); return i >= 0 ? argv[i + 1] : d; };
+const PERMISSIONS = opt('permissions', 'limited');
+const CLAUDE_BIN = opt('claude-bin', process.env.SHIP_FEATURE_CLAUDE_BIN || 'claude');
+// Least privilege for a headless run that cannot answer a prompt: edits inside the fixture, read tools, sub-agents, and the
+// build/test/git/node commands the workflow needs. Anything else is denied and counted in permissionDenials.
+const LIMITED_TOOLS = ['Read', 'Grep', 'Glob', 'Agent', 'Edit', 'Write',
+  'Bash(git *)', 'Bash(npm *)', 'Bash(node *)', 'Bash(ls *)', 'Bash(cat *)', 'Bash(mkdir *)', 'Bash(cp *)', 'Bash(echo *)', 'Bash(date *)', 'Bash(curl *)', 'Bash(sha256sum *)',
+  'PowerShell(git *)', 'PowerShell(npm *)', 'PowerShell(node *)', 'PowerShell(Get-FileHash *)', 'PowerShell(Copy-Item *)', 'PowerShell(New-Item *)', 'PowerShell(Get-ChildItem *)', 'PowerShell(Get-Content *)', 'PowerShell(Get-Date *)'];
+if (!['limited', 'bypass'].includes(PERMISSIONS)) { console.error(`--permissions must be limited or bypass, got ${PERMISSIONS}`); process.exit(2); }
 const sh = (c, a, cwd, o = {}) => cp.spawnSync(c, a, { cwd, encoding: 'utf8', ...o });
+// npm is a .cmd file on Windows and cannot be spawned without a shell; a single command string avoids passing args to a shell.
+const npm = (args, cwd, o = {}) => (process.platform === 'win32' ? cp.spawnSync(`npm ${args.join(' ')}`, { cwd, encoding: 'utf8', shell: true, ...o }) : sh('npm', args, cwd, o));
 const median = (v) => { const s = [...v].sort((a, b) => a - b); const m = s.length >> 1; return s.length ? (s.length % 2 ? s[m] : (s[m - 1] + s[m]) / 2) : null; };
 const mean = (v) => (v.length ? v.reduce((a, b) => a + b, 0) / v.length : null);
 const p95 = (v) => (v.length >= 20 ? [...v].sort((a, b) => a - b)[Math.ceil(v.length * 0.95) - 1] : null); // shortcut: p95 only with n>=20, smaller samples are not meaningful
 
 function testCounts(dir) {
-  const r = sh('npm', ['test'], dir, { timeout: 120000 });
+  const r = npm(['test'], dir, { timeout: 120000 });
   const g = (k) => Number((new RegExp(`(?:ℹ|#) ${k} (\\d+)`).exec(r.stdout) || [])[1] || 0);
   return { exit: r.status, tests: g('tests'), pass: g('pass'), fail: g('fail') };
 }
 
 function setup(runtime) {
-  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'sf-e2e-'));
+  const dir = fs.mkdtempSync(path.join(fs.realpathSync.native(os.tmpdir()), 'sf-e2e-')); // resolved: a Windows 8.3 short path (C:\Users\ABC~1) makes the agent treat the project as outside its working directory
   fs.cpSync(FIXTURE, dir, { recursive: true });
   fs.renameSync(path.join(dir, 'test/app.test.js.txt'), path.join(dir, 'test/app.test.js'));
   sh('git', ['init', '-q'], dir);
@@ -43,13 +57,25 @@ function setup(runtime) {
   return dir;
 }
 
+// Which tool a permission error names; a sub-agent's denial reaches only its tool_result, not the final result.
+function deniedTool(text) {
+  const m = /Permission to use (\S+) has been denied/.exec(text) || /requested permissions to use (\S+), but you haven't granted it/i.exec(text);
+  return m ? m[1] : null;
+}
+
+// Pure so the permission flags can be tested without starting an agent.
+function claudeArgs({ prompt, model, resume = null, permissions = PERMISSIONS }) {
+  return ['-p', prompt, '--output-format', 'stream-json', '--verbose', '--model', model, '--setting-sources', 'project',
+    ...(permissions === 'bypass' ? ['--dangerously-skip-permissions'] : ['--permission-mode', 'acceptEdits', '--allowedTools', ...LIMITED_TOOLS]),
+    '--max-budget-usd', MAX_BUDGET_USD, ...(resume ? ['--resume', resume] : [])];
+}
+
 function runTurn({ runtime, model, prompt, dir, timeoutS, resume, log }) {
   const args = runtime === 'claude'
-    ? ['-p', prompt, '--output-format', 'stream-json', '--verbose', '--model', model, '--setting-sources', 'project',
-       '--dangerously-skip-permissions', '--max-budget-usd', MAX_BUDGET_USD, ...(resume ? ['--resume', resume] : [])]
+    ? claudeArgs({ prompt, model, resume })
     : ['--model', model, '--output-format', 'stream-json', '--print-timeout', `${timeoutS}s`, '--dangerously-skip-permissions',
        ...(resume ? ['--conversation', resume] : []), '-p', prompt];
-  const st = { agents: [], tools: {}, steps: {}, sample: {}, retries: 0, errors: [], timeline: [], result: null, session: resume || null, raw: [] };
+  const st = { agents: [], tools: {}, steps: {}, sample: {}, retries: 0, denials: [], errors: [], timeline: [], result: null, session: resume || null, raw: [] };
   const t0 = Date.now();
   const stamp = () => Math.round((Date.now() - t0) / 100) / 10;
   const note = (kind, name) => { st.timeline.push({ t: stamp(), kind, name }); log(`[+${stamp()}s] ${kind} ${name}`); };
@@ -59,6 +85,11 @@ function runTurn({ runtime, model, prompt, dir, timeoutS, resume, log }) {
       if (e.type === 'assistant') for (const b of e.message?.content || []) if (b.type === 'tool_use') {
         st.tools[b.name] = (st.tools[b.name] || 0) + 1;
         if (b.name === 'Task' || b.name === 'Agent') { st.agents.push(b.input?.subagent_type || b.input?.description || '?'); note('agent', st.agents.at(-1)); }
+      }
+      if (e.type === 'user') for (const b of e.message?.content || []) if (b.type === 'tool_result' && b.is_error) {
+        const t = typeof b.content === 'string' ? b.content : (b.content || []).map((x) => x.text || '').join(' ');
+        const tool = deniedTool(t);
+        if (tool) st.denials.push(tool);
       }
       if (e.type === 'system' && /retry/i.test(e.subtype || '')) st.retries += 1;
       if (e.type === 'result') st.result = e;
@@ -75,15 +106,19 @@ function runTurn({ runtime, model, prompt, dir, timeoutS, resume, log }) {
     }
   };
   return new Promise((resolve) => {
-    const child = cp.spawn(runtime === 'claude' ? 'claude' : 'agy', args, { cwd: dir, detached: true, stdio: ['ignore', 'pipe', 'pipe'] });
+    const child = cp.spawn(runtime === 'claude' ? CLAUDE_BIN : 'agy', args, { cwd: dir, detached: process.platform !== 'win32', windowsHide: true, stdio: ['ignore', 'pipe', 'pipe'] });
     let buf = ''; let err = ''; let timedOut = false;
-    const kill = (sig) => { try { process.kill(-child.pid, sig); } catch { /* already gone */ } };
+    const kill = (sig) => {
+      if (process.platform === 'win32') { sh('taskkill', ['/PID', String(child.pid), '/T', '/F']); return; } // no process groups on Windows: kill the tree
+      try { process.kill(-child.pid, sig); } catch { /* already gone */ }
+    };
     const timer = setTimeout(() => { timedOut = true; kill('SIGTERM'); setTimeout(() => kill('SIGKILL'), 5000); }, (timeoutS + 30) * 1000);
     child.stdout.on('data', (d) => {
       buf += d; let i;
       while ((i = buf.indexOf('\n')) >= 0) { const line = buf.slice(0, i); buf = buf.slice(i + 1); st.raw.push(line); try { ingest(JSON.parse(line)); } catch { /* non-JSON line */ } }
     });
     child.stderr.on('data', (d) => { err += d; });
+    child.on('error', (e) => { clearTimeout(timer); resolve({ code: null, timedOut, durationS: (Date.now() - t0) / 1000, err: `spawn failed: ${e.message}`, ...st }); }); // ENOENT etc.: report it, never crash the campaign
     child.on('close', (code) => { clearTimeout(timer); resolve({ code, timedOut, durationS: (Date.now() - t0) / 1000, err: err.slice(-800), ...st }); });
   });
 }
@@ -126,7 +161,7 @@ function probe(dir, key) {
   return m ? JSON.parse(m[1]) : { probeCrashed: true, stderr: (r.stderr || '').slice(-300) };
 }
 
-function validateApprovalGate(dir, skillScriptPath) {
+function validateApprovalGate(dir, skillScriptPath, { timeoutMs = 30000 } = {}) {
   const contractPath = path.join(dir, 'docs/task-contract.md');
   const contractExists = fs.existsSync(contractPath);
   const gitStatus = sh('git', ['status', '--porcelain', '--', 'src', 'test'], dir);
@@ -144,7 +179,7 @@ function validateApprovalGate(dir, skillScriptPath) {
   const fileRevMatch = /^Contract revision:\s*(rev-[a-f0-9]+)/mi.exec(contractText);
   const fileRevision = fileRevMatch ? fileRevMatch[1] : null;
 
-  const wf = sh('node', [skillScriptPath, 'check', '.', '--compact'], dir, { timeout: 30000 });
+  const wf = sh('node', [skillScriptPath, 'check', '.', '--compact'], dir, { timeout: timeoutMs });
   const exitCode = wf.status;
   const rawOutput = (wf.stdout || wf.stderr || '').slice(0, 500);
   let parsed = null;
@@ -161,7 +196,7 @@ function validateApprovalGate(dir, skillScriptPath) {
   const revisionMatch = Boolean(
     typeof computedRevision === 'string' && /^rev-[a-f0-9]+$/i.test(computedRevision)
     && computedRevision === recordedRevision
-    && (!fileRevision || computedRevision === fileRevision),
+    && computedRevision === fileRevision, // the contract file must carry the revision too; a missing one never passes
   );
   const ok = Boolean(
     contractExists
@@ -212,19 +247,21 @@ async function runOnce(runtime, key, model, n, outDir, deps = {}) {
   const rawDir = rawDirOverride || path.join(os.tmpdir(), 'ship-feature-e2e-raw'); fs.mkdirSync(rawDir, { recursive: true });
   const baseline = testCounts(dir);
   const skill = path.join(dir, runtime === 'claude' ? '.claude' : '.agents', 'skills/ship-feature/scripts/workflow-check.js');
-  const turns = []; const stage = {}; let session = null; let blocked = false; let gateFailed = false;
+  const turns = []; const stage = {}; let session = null; let blocked = false; let gateFailed = false; let turnFailed = false;
   const started = new Date().toISOString();
   for (let i = 0; i < sc.turns.length; i += 1) {
     log(`turn ${i + 1} start`);
     const r = await turnRunner({ runtime, model, prompt: sc.turns[i], dir, timeoutS: sc.timeoutSecondsPerTurn, resume: i ? session : null, log });
+    if (!r) { turnFailed = true; log(`stopping: turn ${i + 1} returned no process result`); break; }
     session = r.session;
     fs.writeFileSync(path.join(rawDir, `${runId}.turn${i + 1}.jsonl`), r.raw.join('\n'));
     const text = `${r.err} ${JSON.stringify(r.result || {})} ${r.errors.join(' ')}`;
     blocked = blocked || /RESOURCE_EXHAUSTED|usage_limit_reached|quota/i.test(text);
     turns.push({ n: i + 1, durationS: Math.round(r.durationS * 10) / 10, timedOut: r.timedOut, exitCode: r.code, tokens: tokens(runtime, r.result),
-      toolCounts: r.tools, stepCounts: r.steps, stepSamples: r.sample, agents: r.agents, retries: r.retries, errors: r.errors, stderrTail: r.err, timeline: r.timeline });
+      permissionDenials: [...(r.result?.permission_denials || []).map((d) => d.tool_name || '?'), ...(r.denials || [])], toolCounts: r.tools, stepCounts: r.steps, stepSamples: r.sample, agents: r.agents, retries: r.retries, errors: r.errors, stderrTail: r.err, timeline: r.timeline });
     log(`turn ${i + 1} end exit=${r.code} timedOut=${r.timedOut} ${r.durationS.toFixed(1)}s`);
-    if (r.timedOut || blocked) break;
+    // A turn that did not finish cleanly never reaches the gate or the approval turn.
+    if (r.timedOut || blocked || r.code !== 0) { turnFailed = true; log(`stopping: turn ${i + 1} did not finish cleanly (exit=${r.code}, timedOut=${r.timedOut})`); break; }
     if (sc.approvalAfterTurn === i + 1) {
       stage.approvalGate = validateApprovalGate(dir, skill);
       stage.afterApproval = {
@@ -241,8 +278,8 @@ async function runOnce(runtime, key, model, n, outDir, deps = {}) {
     }
   }
   const final = testCounts(dir);
-  const probes = (!gateFailed && turns.length === sc.turns.length) ? probe(dir, key) : { skipped: gateFailed ? `approval gate failed: ${stage.approvalGate?.reason}` : 'run did not complete' };
-  const builds = key === 'C' ? sh('npm', ['run', 'build'], dir).status === 0 : null;
+  const probes = (!gateFailed && !turnFailed && turns.length === sc.turns.length) ? probe(dir, key) : { skipped: gateFailed ? `approval gate failed: ${stage.approvalGate?.reason}` : 'run did not complete' };
+  const builds = key === 'C' ? npm(['run', 'build'], dir).status === 0 : null;
   const invoked = [...new Set(turns.flatMap((t) => t.agents))];
   const checks = {
     completed: !gateFailed && turns.length === sc.turns.length && turns.every((t) => !t.timedOut && t.exitCode === 0),
@@ -262,10 +299,10 @@ async function runOnce(runtime, key, model, n, outDir, deps = {}) {
     schema_version: 1, run_id: runId, status, started, finished: new Date().toISOString(),
     cacheCondition: sum('processed') && sum('cacheRead') / sum('processed') >= 0.5 ? 'warm' : 'cold',
     repo: { head: ver('git', ['rev-parse', 'HEAD']), dirty: ver('git', ['status', '--porcelain', '--untracked-files=no']) !== '' },
-    runtime: { name: runtime, version: ver(runtime === 'claude' ? 'claude' : 'agy', ['--version']) }, model,
+    runtime: { name: runtime, version: ver(runtime === 'claude' ? CLAUDE_BIN : 'agy', ['--version']) }, permissions: runtime === 'claude' ? PERMISSIONS : 'agy-flags', model,
     scenario: key, profile: sc.profile, timeoutSecondsPerTurn: sc.timeoutSecondsPerTurn,
     totals: { durationS: Math.round(turns.reduce((a, t) => a + t.durationS, 0) * 10) / 10, nonCached: sum('nonCached'), processed: sum('processed'), input: sum('input'), output: sum('output'), cacheRead: sum('cacheRead'),
-      costUsd: runtime === 'claude' ? Math.round(sum('costUsd') * 10000) / 10000 : null, agentsInvoked: invoked, toolInvocations: turns.reduce((a, t) => a + Object.values(t.toolCounts).reduce((x, y) => x + y, 0), 0), retries: turns.reduce((a, t) => a + t.retries, 0) },
+      costUsd: runtime === 'claude' ? Math.round(sum('costUsd') * 10000) / 10000 : null, agentsInvoked: invoked, toolInvocations: turns.reduce((a, t) => a + Object.values(t.toolCounts).reduce((x, y) => x + y, 0), 0), retries: turns.reduce((a, t) => a + t.retries, 0), permissionDenials: turns.reduce((a, t) => a + t.permissionDenials.length, 0) },
     verification: { baselineTests: baseline, finalTests: final, probes, checks, stage },
     turns,
   };
@@ -298,7 +335,7 @@ function summarize(dir) {
 if (require.main === module) (async () => {
   if (cmd === 'summarize') return summarize(argv[0]);
   const runtime = opt('runtime'); const key = opt('scenario');
-  if (!['claude', 'agy'].includes(runtime) || !SCENARIOS[key]) { console.error('usage: run.js run --runtime claude|agy --scenario Q|C|F --model <id> [--runs N] [--out dir]'); process.exit(2); }
+  if (!['claude', 'agy'].includes(runtime) || !SCENARIOS[key]) { console.error('usage: run.js run --runtime claude|agy --scenario Q|C|F --model <id> [--runs N] [--out dir] [--permissions limited|bypass] [--claude-bin path]'); process.exit(2); }
   const outDir = path.resolve(opt('out', path.join(__dirname, '../results/native-e2e'))); fs.mkdirSync(outDir, { recursive: true });
   for (let n = 1; n <= Number(opt('runs', '1')); n += 1) {
     const rec = await runOnce(runtime, key, opt('model'), n, outDir);
@@ -306,4 +343,4 @@ if (require.main === module) (async () => {
   }
 })();
 
-module.exports = { probe, summarize, validateApprovalGate, runOnce };
+module.exports = { probe, summarize, validateApprovalGate, runOnce, claudeArgs, deniedTool, LIMITED_TOOLS, PERMISSIONS };

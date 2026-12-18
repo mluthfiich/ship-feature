@@ -184,3 +184,116 @@ test('positive control: a valid gate lets the approval turn through', async () =
   assert.equal(record.verification.stage.approvalGate.ok, true);
   assert.equal(record.verification.checks.gateBeforeEdits, true);
 });
+
+// ---- a revision written in the contract file is mandatory ----
+
+const REVISION_FILE_CASES = [
+  ['the contract has no Contract revision line', '# Contract\n'],
+  ['the Contract revision line is empty', '# Contract\nContract revision:\n'],
+  ['the Contract revision is not a rev-<hex> value', '# Contract\nContract revision: abc123\n'],
+];
+for (const [name, contract] of REVISION_FILE_CASES) {
+  test(`the gate fails when ${name}, even though the validator is satisfied`, () => {
+    const r = validateApprovalGate(workspace({ contract }), fakeValidator({ stdout: json(GOOD) }));
+    assert.equal(r.ok, false);
+    assert.equal(r.fileRevision, null);
+    assert.equal(r.revisionMatch, false);
+    assert.match(r.reason, /revision mismatch/);
+  });
+}
+
+test('the gate fails when the validator hangs past its timeout', () => {
+  const file = path.join(tmp('sf-gate-validator-'), 'workflow-check.js');
+  fs.writeFileSync(file, 'setTimeout(() => {}, 60000);\n');
+  const r = validateApprovalGate(workspace(), file, { timeoutMs: 300 });
+  assert.equal(r.ok, false);
+  assert.notEqual(r.exitCode, 0);
+  assert.equal(r.jsonValid, false);
+});
+
+// ---- a turn that did not finish cleanly never reaches the gate or the approval turn ----
+
+const BAD_TURNS = [
+  ['exits non-zero', () => ({ ...turnResult(), code: 1 })],
+  ['returns no process result', () => undefined],
+  ['times out', () => ({ ...turnResult(), code: null, timedOut: true })],
+  ['hits a quota error', () => ({ ...turnResult(), code: 1, err: 'RESOURCE_EXHAUSTED: quota' })],
+  ['could not be spawned', () => ({ ...turnResult(), code: null, err: 'spawn failed: ENOENT' })],
+];
+for (const [name, bad] of BAD_TURNS) {
+  test(`a first turn that ${name} stops the run before the gate and the approval turn`, async () => {
+    const prompts = [];
+    const record = await runOnce('claude', 'F', 'test-model', 1, tmp('sf-gate-out-'), {
+      setup: injectedSetup(fakeValidator({ stdout: json(GOOD) })),
+      rawDir: tmp('sf-gate-raw-'),
+      runTurn: async ({ prompt, dir }) => {
+        prompts.push(prompt);
+        fs.mkdirSync(path.join(dir, 'docs'), { recursive: true });
+        fs.writeFileSync(path.join(dir, 'docs', 'task-contract.md'), `# Contract\nContract revision: ${REV}\n`); // a contract the gate would accept
+        return bad();
+      },
+    });
+    assert.equal(prompts.length, 1, `only the first turn may run, got ${JSON.stringify(prompts)}`);
+    assert.equal(record.verification.stage.approvalGate, undefined, 'the gate must not even be evaluated');
+    assert.equal(record.verification.checks.completed, false);
+    assert.equal(record.verification.checks.gateBeforeEdits, false);
+    assert.notEqual(record.status, 'PASS');
+  });
+}
+
+// ---- the real validator, end to end: run.js -> workflow-check.js -> JSON -> decision ----
+
+function realContract(dir, { tamper = false } = {}) {
+  const sections = [
+    '1. Feature summary and goals', '2. In-scope / out-of-scope', '3. Existing architecture findings and conventions', '4. Assumptions and decisions',
+    '5. Edge cases and failure scenarios', '6. DB schema, constraints, indexes, migration and rollback', '7. API contract', '8. Backend ownership + allowed paths',
+    '9. Frontend ownership + allowed paths', '10. UI/UX and SEO requirements', '11. Shared files + one owner per file', '12. Atomic tasks, dependencies, completion checks',
+    '13. Acceptance criteria', '14. Test strategy and commands', '15. Risks, open questions, and Workflow State',
+  ].map((h) => `## ${h}\n${h.startsWith('13') ? 'AC-1: valid input succeeds.' : h.startsWith('8') ? 'src/app.js' : h.startsWith('9') || h.startsWith('10') ? 'NOT_APPLICABLE' : 'Details.'}`);
+  const body = `${sections.join('\n\n')}\n`;
+  const file = path.join(dir, 'docs', 'task-contract.md');
+  fs.mkdirSync(path.dirname(file), { recursive: true });
+  const state = (rev) => ['Phase: AWAITING_APPROVAL', 'Mode: lean', `Contract revision: ${rev}`, 'Approval: pending',
+    'Routing:', '- pm-architect | REQUIRED | always', '- researcher | NOT_APPLICABLE | none', '- ui-ux-designer | NOT_APPLICABLE | backend only', '- seo-specialist | NOT_APPLICABLE | backend only',
+    '- backend-engineer | REQUIRED | fix', '- frontend-engineer | NOT_APPLICABLE | backend only', '- spec-compliance-reviewer | REQUIRED | always', '- quality-unslop-reviewer | REQUIRED | always', '- qa-engineer | REQUIRED | always',
+    'Agents:', '- pm-architect | pm-1 | t0 | t1 | COMPLETED | native', '- researcher | - | - | - | NOT_APPLICABLE | native', '- ui-ux-designer | - | - | - | NOT_APPLICABLE | native',
+    '- seo-specialist | - | - | - | NOT_APPLICABLE | native', '- pm-architect-pass-2 | - | - | - | NOT_APPLICABLE | native',
+    'Artifacts:', '- research-report | NOT_APPLICABLE | none', '- ui-ux-spec | NOT_APPLICABLE | backend only', '- seo-spec | NOT_APPLICABLE | backend only', 'Token usage: NOT AVAILABLE FROM RUNTIME'].join('\n');
+  fs.writeFileSync(file, `${body}\n### Workflow State\n\n${state('rev-00000000')}\n`);
+  const rev = cp.spawnSync(process.execPath, [REAL_VALIDATOR, 'revision', file], { cwd: dir, encoding: 'utf8' }).stdout.trim();
+  fs.writeFileSync(file, `${body}\n### Workflow State\n\n${state(rev)}\n`);
+  if (tamper) fs.writeFileSync(file, fs.readFileSync(file, 'utf8').replace('AC-1: valid input succeeds.', 'AC-1: valid input succeeds.\nAC-2: a requirement added after the revision was recorded.')); // the body is what the revision covers
+  return rev;
+}
+
+test('positive control with the REAL validator: a valid contract passes the gate with matching revisions', () => {
+  const dir = workspace({ contract: null });
+  const rev = realContract(dir);
+  const r = validateApprovalGate(dir, REAL_VALIDATOR);
+  assert.equal(r.ok, true, JSON.stringify(r));
+  assert.equal(r.exitCode, 0);
+  assert.equal(r.action, 'WAIT_FOR_HUMAN_APPROVAL');
+  assert.equal(r.phase, 'AWAITING_APPROVAL');
+  assert.equal(r.computedRevision, rev);
+  assert.equal(r.recordedRevision, rev);
+  assert.equal(r.fileRevision, rev);
+});
+
+test('approval is invalidated when the contract changes after its revision was recorded (REAL validator)', () => {
+  const dir = workspace({ contract: null });
+  realContract(dir, { tamper: true });
+  const r = validateApprovalGate(dir, REAL_VALIDATOR);
+  assert.equal(r.ok, false, JSON.stringify(r));
+  assert.equal(r.revisionMatch, false);
+});
+
+test('a full run with the REAL validator sends "approved" only after the valid gate', async () => {
+  const prompts = [];
+  const record = await runOnce('claude', 'F', 'test-model', 1, tmp('sf-gate-out-'), {
+    setup: injectedSetup(REAL_VALIDATOR),
+    rawDir: tmp('sf-gate-raw-'),
+    runTurn: async ({ prompt, dir }) => { prompts.push(prompt); if (prompts.length === 1) realContract(dir); return turnResult(); },
+  });
+  assert.deepEqual(prompts.map((p) => p === 'approved'), [false, true]);
+  assert.equal(record.verification.stage.approvalGate.ok, true, JSON.stringify(record.verification.stage.approvalGate));
+});

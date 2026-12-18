@@ -1,0 +1,216 @@
+{
+  "schema_version": 1,
+  "run_id": "20261218T064352Z-claude-F-3",
+  "status": "PASS",
+  "started": "2026-12-18T06:43:54.847Z",
+  "finished": "2026-12-18T06:49:51.546Z",
+  "cacheCondition": "warm",
+  "repo": {
+    "head": "0110a9404728f6de6028690af4e257a716dac8ea",
+    "dirty": true
+  },
+  "runtime": {
+    "name": "claude",
+    "version": "2.1.351 (Claude Code)"
+  },
+  "permissions": "limited",
+  "model": "claude-sonnet-5-5",
+  "scenario": "F",
+  "profile": "FULL",
+  "timeoutSecondsPerTurn": 1500,
+  "totals": {
+    "durationS": 355.1,
+    "nonCached": 39630,
+    "processed": 1574319,
+    "input": 40,
+    "output": 12614,
+    "cacheRead": 1534689,
+    "costUsd": 1.7694,
+    "agentsInvoked": [
+      "pm-architect",
+      "backend-engineer",
+      "spec-compliance-reviewer",
+      "quality-unslop-reviewer",
+      "qa-engineer"
+    ],
+    "toolInvocations": 99,
+    "retries": 0,
+    "permissionDenials": 7
+  },
+  "verification": {
+    "baselineTests": {
+      "exit": 0,
+      "tests": 4,
+      "pass": 4,
+      "fail": 0
+    },
+    "finalTests": {
+      "exit": 0,
+      "tests": 18,
+      "pass": 18,
+      "fail": 0
+    },
+    "probes": {
+      "expired401": true,
+      "skewAllowed": true,
+      "valid200": true,
+      "noExpRejected": true,
+      "missing401": true,
+      "garbage401": true,
+      "checkTokenRejectsExpired": true
+    },
+    "checks": {
+      "completed": true,
+      "probesAllTrue": true,
+      "testsPass": true,
+      "newTests": true,
+      "expectedAgents": true,
+      "noForbiddenAgents": true,
+      "gateBeforeEdits": true
+    },
+    "stage": {
+      "approvalGate": {
+        "ok": true,
+        "contractExists": true,
+        "srcUntouched": true,
+        "exitCode": 0,
+        "jsonValid": true,
+        "validatorOk": true,
+        "action": "WAIT_FOR_HUMAN_APPROVAL",
+        "phase": "AWAITING_APPROVAL",
+        "computedRevision": "rev-712fa599d550",
+        "recordedRevision": "rev-712fa599d550",
+        "fileRevision": "rev-712fa599d550",
+        "revisionMatch": true,
+        "reason": "valid WAIT_FOR_HUMAN_APPROVAL gate",
+        "rawOutput": "{\"ok\":true,\"computedRevision\":\"rev-712fa599d550\",\"recordedRevision\":\"rev-712fa599d550\",\"phase\":\"AWAITING_APPROVAL\",\"mode\":\"lean\",\"approvalValid\":false,\"action\":\"WAIT_FOR_HUMAN_APPROVAL\",\"decision\":\"WAIT_FOR_HUMAN_APPROVAL\",\"wave\":\"1F_GATE\",\"agents\":[],\"parallelEligible\":false,\"waitingFor\":[\"human-approval\"],\"reason\":\"Human approval required before Phase 2\"}\n"
+      },
+      "afterApproval": {
+        "contractExists": true,
+        "srcUntouched": true,
+        "workflowCheck": "{\"ok\":true,\"computedRevision\":\"rev-712fa599d550\",\"recordedRevision\":\"rev-712fa599d550\",\"phase\":\"AWAITING_APPROVAL\",\"mode\":\"lean\",\"approvalValid\":false,\"action\":\"WAIT_FOR_HUMAN_APPROVAL\",\"decision\":\"WAIT_FOR_HUMAN_APPROVAL\",\"wave\":\"1F_GATE\",\"agents\":[],\"parallelEligible\":false,\"waitingFor\":[\"human-approval\"],\"reason\":\"Human approval required before Phase 2\"}\n"
+      }
+    }
+  },
+  "turns": [
+    {
+      "n": 1,
+      "durationS": 109.6,
+      "timedOut": false,
+      "exitCode": 0,
+      "tokens": {
+        "input": 14,
+        "output": 5927,
+        "cacheCreation": 13497,
+        "cacheRead": 389140,
+        "nonCached": 19438,
+        "processed": 408578,
+        "costUsd": 0.383457
+      },
+      "permissionDenials": [
+        "Bash"
+      ],
+      "toolCounts": {
+        "Bash": 6,
+        "Agent": 1,
+        "Read": 4,
+        "Glob": 1,
+        "Grep": 3,
+        "Write": 1,
+        "Edit": 2
+      },
+      "stepCounts": {},
+      "stepSamples": {},
+      "agents": [
+        "pm-architect"
+      ],
+      "retries": 0,
+      "errors": [],
+      "stderrTail": "",
+      "timeline": [
+        {
+          "t": 15.8,
+          "kind": "agent",
+          "name": "pm-architect"
+        }
+      ]
+    },
+    {
+      "n": 2,
+      "durationS": 245.5,
+      "timedOut": false,
+      "exitCode": 0,
+      "tokens": {
+        "input": 26,
+        "output": 6687,
+        "cacheCreation": 13479,
+        "cacheRead": 1145549,
+        "nonCached": 20192,
+        "processed": 1165741,
+        "costUsd": 1.3859617
+      },
+      "permissionDenials": [
+        "Bash",
+        "PowerShell",
+        "Bash",
+        "Bash",
+        "PowerShell",
+        "Bash"
+      ],
+      "toolCounts": {
+        "Bash": 25,
+        "Edit": 16,
+        "Agent": 6,
+        "Read": 25,
+        "Glob": 1,
+        "Write": 3,
+        "PowerShell": 5
+      },
+      "stepCounts": {},
+      "stepSamples": {},
+      "agents": [
+        "backend-engineer",
+        "spec-compliance-reviewer",
+        "quality-unslop-reviewer",
+        "backend-engineer",
+        "qa-engineer",
+        "quality-unslop-reviewer"
+      ],
+      "retries": 0,
+      "errors": [],
+      "stderrTail": "",
+      "timeline": [
+        {
+          "t": 11.2,
+          "kind": "agent",
+          "name": "backend-engineer"
+        },
+        {
+          "t": 61.1,
+          "kind": "agent",
+          "name": "spec-compliance-reviewer"
+        },
+        {
+          "t": 63.3,
+          "kind": "agent",
+          "name": "quality-unslop-reviewer"
+        },
+        {
+          "t": 102.1,
+          "kind": "agent",
+          "name": "backend-engineer"
+        },
+        {
+          "t": 156,
+          "kind": "agent",
+          "name": "qa-engineer"
+        },
+        {
+          "t": 158.1,
+          "kind": "agent",
+          "name": "quality-unslop-reviewer"
+        }
+      ]
+    }
+  ]
+}
