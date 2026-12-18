@@ -4,14 +4,14 @@ This is the only document that states the **current** verification status. Every
 
 Status vocabulary: `PASS` (run, passed, on the stated commit) · `HISTORICAL PASS` (passed on an earlier commit) · `PARTIALLY VERIFIED` · `NOT RUN` · `BLOCKED` (external condition, e.g. HTTP 429 quota) · `FAIL`. CI results and local results are never merged into one number.
 
-## 0. Current local state (2026-12-18, not pushed)
+## 0. Current state — CI-verified product tree at `faf4641` (CI #97, 7/7), plus a docs-only sync commit
 
 | Field | Value |
 |---|---|
-| Local HEAD | `660875f` on `main`, ahead of `origin/main` (`0110a94`) by 1. Local-only: push is withheld by explicit instruction. It carries the approval-gate remediation, limited-permission FULL campaign records, and reviewer upgrade documented in §5. |
-| Working tree on top | Uncommitted Superpowers + Ponytail 5 methodology updates (docs, generated agents, tests) and the `workflow-check.js debt` CLI (`test/debt.test.js` new, `test/simplicity.test.js` extended). |
-| CI for `660875f` and the working tree | **`NOT RUN`** (not pushed). Last CI-verified commit remains `0110a94` (CI #96, 7/7). This is a local-only verification state, not a CI pass. |
-| Local full suite | `cmd /c "npm test"` on Windows 11, Node `v22.23.2`: **259/259 pass, 0 fail, 0 skipped** (248 before this round: +8 in `test/debt.test.js`, +3 in `test/simplicity.test.js`). RED before implementation: `node --test test/debt.test.js test/simplicity.test.js` gave 19 tests, 15 fail (missing debt API/CLI and missing methodology clauses). |
+| CI-verified product commit | **`faf4641`** on `main`, pushed to `origin/main`. CI run [#97](https://github.com/mluthfiich/ship-feature/actions/runs/50270464787) (`50270464787`, `push`): **7/7 `success`** (`ubuntu`/`windows` × Node `18`/`22`/`24`, `macos` × Node `22`); adds the Superpowers + Ponytail 5 methodology rules, `workflow-check.js debt` CLI, and new tests on top of `660875f`. |
+| Docs-only sync commit | `main` also carries a commit on top of `faf4641` that changes only this file (recording CI #97). The product tree CI tested at `faf4641` is unchanged; this sync commit's own CI run does not replace #97 as the product verification. |
+| Previous local commit now CI-verified | `660875f` (approval-gate remediation, limited-permission FULL campaign records, reviewer upgrade) is an ancestor of `faf4641` and was exercised by CI #97. Working tree was clean at the tested SHA. |
+| Local full suite | `cmd /c "npm test"` on Windows 11, Node `v22.23.2`: **259/259 pass, 0 fail, 0 skipped** (248 before this round: +8 in `test/debt.test.js`, +3 in `test/simplicity.test.js`). RED before implementation: `node --test test/debt.test.js test/simplicity.test.js` gave 19 tests, 15 fail (missing debt API/CLI and missing methodology clauses). CI test counts are in the job logs and are not merged with this local number. |
 | Agent generation | `node scripts/build-agents.js --check`: exit 0, `agent files are up to date` (all 18 files regenerated from `agent-roles.md`). |
 | Debt ledger on this repo | `node skills/ship-feature/scripts/workflow-check.js debt . --compact`: exit 0, `count: 1`, `noTriggerCount: 0`, `malformedCount: 0` (`benchmark/native-e2e/run.js:39`). |
 | Native benchmarks | **`NOT RUN`** this round (no cost/quota budget; no approval-gate or runner product change this round). No token or cost saving is claimed. |
@@ -20,13 +20,13 @@ Status vocabulary: `PASS` (run, passed, on the stated commit) · `HISTORICAL PAS
 
 | Field | Value |
 |---|---|
-| Last CI-verified commit | **`0110a94`** (`main`, package `1.5.2`) — CI #96 run [`50207887194`](https://github.com/mluthfiich/ship-feature/actions/runs/50207887194): **7/7 `success`** (`ubuntu`/`windows` × Node `18`/`22`/`24`, `macos` × Node `22`); `Node 22 on windows-latest` took 57 s. This commit carries the approval-gate tests but **not** the SKILL gate fix or the limited-permission runner below, which are uncommitted |
-| Earlier CI milestones | `f608f2a` (CI #93 `50179587424`, 7/7) · `913cdc3` (CI #92 `50179267056`, 7/7) · `f07dd57` (CI #91 `50170373477`, 7/7) · `ff60d46` (CI #90 `50132188194`, 7/7 after macOS capacity rerun) · `740ad53` (CI #89 `50101496423`, 7/7) · `74c0382` (CI #88 `50080167446`, 7/7) |
+| Last CI-verified commit | **`faf4641`** (`main`, package `1.5.2`) — CI #97 run [`50270464787`](https://github.com/mluthfiich/ship-feature/actions/runs/50270464787): **7/7 `success`** (`ubuntu`/`windows` × Node `18`/`22`/`24`, `macos` × Node `22`). It includes `660875f` (approval-gate fixes, limited-permission FULL campaign records, reviewer upgrade), the Superpowers + Ponytail 5 methodology rules, the `workflow-check.js debt` CLI, and the extended tests (§0) |
+| Earlier CI milestones | `0110a94` (CI #96 `50207887194`, 7/7) · `f608f2a` (CI #93 `50179587424`, 7/7) · `913cdc3` (CI #92 `50179267056`, 7/7) · `f07dd57` (CI #91 `50170373477`, 7/7) · `ff60d46` (CI #90 `50132188194`, 7/7 after macOS capacity rerun) · `740ad53` (CI #89 `50101496423`, 7/7) · `74c0382` (CI #88 `50080167446`, 7/7) |
 | Earlier CI failure | **`883b9a0`**: CI #95 run [`50201240288`](https://github.com/mluthfiich/ship-feature/actions/runs/50201240288) was `cancelled` with 6/7 `success`: `Node 22 on windows-latest` ran `npm test` for 9 min 45 s and hit the job's `timeout-minutes: 10` (the step normally takes about 25 s). That is a hang, not runner capacity. It was not re-run, and one later green run (#96) does not show that an intermittent hang is gone. Cause **unknown** (see §2) |
-| Local verification (working tree) | Windows 11, Node `v22.23.2`, `0110a94` + the working-tree changes in §6: **248/248** tests passed, 0 failed, 0 skipped (235 before the remediation below: +12 in `test/approval-gate.test.js`, +1 in `test/skill.test.js`). Before the SKILL and runner changes, six consecutive `npm test` runs gave 228/228 (67 to 71 s each, no hang). See §0 for the later local-only `660875f` + methodology working-tree state (259/259). |
+| Local verification (working tree) | Windows 11, Node `v22.23.2`, `0110a94` + the working-tree changes in §6: **248/248** tests passed, 0 failed, 0 skipped (235 before the remediation below: +12 in `test/approval-gate.test.js`, +1 in `test/skill.test.js`). Before the SKILL and runner changes, six consecutive `npm test` runs gave 228/228 (67 to 71 s each, no hang). Those changes were committed as `660875f` and then `faf4641`; §0 records the current 259/259 local run. |
 | Version | `package.json`, `.claude-plugin/*`, `.antigravity-plugin/plugin.json` all `1.5.2` (`test/manifests.test.js`) |
 
-## 2. CI — `PASS` at `0110a94` (CI #96, 7/7)
+## 2. CI history — `PASS` at `0110a94` (#96) and `faf4641` (#97), 7/7 each
 
 CI history on `main` (all failures are explained, none hidden):
 
@@ -44,6 +44,7 @@ CI history on `main` (all failures are explained, none hidden):
 | `678d056` | 50183649481 | `success` 7/7 | last green `main` commit (`2026-12-17T23:31:44Z`) |
 | `883b9a0` | 50201240288 | `cancelled` (6/7 `success`) | `Node 22 on windows-latest`: `npm test` hit the 10-minute job timeout (hang). Not a runner-capacity cancel: the step had been running for 9 min 45 s. It was **not** re-run |
 | `0110a94` | 50207887194 | `success` 7/7 | approval-gate tests; `Node 22 on windows-latest` 57 s, `Node 18` 70 s, `Node 24` 50 s |
+| `faf4641` | 50270464787 | `success` 7/7 | `660875f` + Superpowers/Ponytail 5 methodology + `debt` ledger; six jobs finished in 19–55 s, macOS queued ~5 min then 30 s |
 
 **Open CI item (`883b9a0`).** Six local Windows Node 22.23.2 runs of the same `npm test` did not hang (228/228 each), so the hang is not reproduced and not explained. The job log was not readable from this host (no authenticated GitHub access), so the test that stalled is unknown. A re-run of that one job on the same SHA needs repository access, so it was not done; the next push (`0110a94`) created a new run on a new SHA and it was 7/7 (#96). That makes CI `PASS` at `0110a94`, but it does not explain or rule out an intermittent Windows hang, so the hang stays an open risk. Candidates, not findings: the `powershell.exe` `FileShare` locker tests and the racer-process handshake in `test/risk-classification.test.js`, which run only on Windows.
 
@@ -238,14 +239,14 @@ Details live in `docs/operations-guide.md` §8 and `benchmark/results/benchmark-
 
 | Gate | Status |
 |---|---|
-| Required CI jobs pass at the tested SHA | `PASS` at `0110a94` (CI #96, 7/7). `883b9a0` (CI #95) was 6/7: `Node 22 on windows-latest` hung to the 10-minute timeout, cause unknown, not re-run. `PASS` at `678d056` (CI #94) and at `f608f2a`, `913cdc3`, `f07dd57`, `ff60d46`, `740ad53`. CI for the SKILL gate fix and the limited-permission runner (`660875f`, local only): `NOT RUN` (not pushed); see §0 |
-| Security regression passes | `PASS` (CI #94 at `678d056` + expanded 206-test deterministic/stress/FileShare suite verified locally on Windows; CI re-run pending commit) |
+| Required CI jobs pass at the tested SHA | `PASS` at `faf4641` (CI #97, 7/7; includes `660875f` and the methodology + debt-ledger tests). Also `PASS` at `0110a94` (CI #96, 7/7), `678d056` (CI #94) and `f608f2a`, `913cdc3`, `f07dd57`, `ff60d46`, `740ad53`. `883b9a0` (CI #95) was 6/7: `Node 22 on windows-latest` hung to the 10-minute timeout, cause unknown, not re-run |
+| Security regression passes | `PASS` (CI #94 at `678d056` + 259-test suite including the deterministic/stress/FileShare regressions passing in CI #97 at `faf4641`; Windows-specific tests run on the Windows jobs) |
 | No known critical/high issue open | `PASS` (none found in this audit) |
 | Native E2E for required profiles at HEAD | `PASS` on Claude Code (Q 5/5, C 5/5, F 5/6 at `740ad53` ; the 5/5 at `f608f2a` used the weak gate check and is superseded by F 5/5 under the strict gate, §5); Antigravity: COORDINATED `PASS` N=1, QUICK and FULL `NOT RUN` at HEAD |
 | Human approval and recovery tested natively | `PASS` on Claude Code FULL under the validator-checked gate: 5/5 (Windows, limited permissions, `2.1.351`, §5), after 0/5 before the SKILL fix, and again 5/5 after the gate and reviewer remediation (`ponytail5-remediation/`, working tree on `0110a94`, uncommitted). The earlier 5/5 at `f608f2a` is superseded (it only showed that a contract existed). Resume after interruption was not re-run in this campaign. `HISTORICAL PASS` on Antigravity (`d517fdf`) |
-| Approval-gate check and its negative tests | `PASS` locally (34 tests; 10/10 and then 3/3 further mutations caught). CI covers the 22-test version (#96, 7/7); CI for the 34-test version (local `660875f`): `NOT RUN` (not pushed); see §0 |
+| Approval-gate check and its negative tests | `PASS` locally (34 tests; 10/10 and then 3/3 further mutations caught). CI #96 covered the 22-test version; CI #97 at `faf4641` covers the 34-test version and the full 259-test suite |
 | Documentation matches HEAD | `PASS` |
 | Benchmark reproducible with enough samples | `PASS` on Claude Code (N≥5 each profile, scripted, independent probes); `PARTIALLY VERIFIED` overall: Antigravity N=1, reviewer benchmark not re-run, no no-skill baseline |
 | macOS Node 18 tested | `PASS` locally (macOS arm64, Node v18.20.8, 203/196/0/7); not part of CI |
 
-**Verdict: `RELEASE CANDIDATE`, not `PRODUCTION READY`.** CI is 7/7 at `0110a94`, the security regression and the 235-test suite pass locally, and FULL passed 5/5 under the validator-checked gate with limited permissions after the SKILL fix (0/5 before it). Open, in order: (1) the SKILL gate fix, the limited-permission runner and the new results are not yet in CI or on `main`; (2) the unexplained Windows Node 22 hang at `883b9a0`; (3) QUICK and COORDINATED under limited permissions, and FULL on macOS; (4) Antigravity at N≥5 (blocked by quota until 2026-12-23, and by the account check) with cold-cache runs and a no-skill baseline; (5) the reviewer benchmark re-run.
+**Verdict: `RELEASE CANDIDATE`, not `PRODUCTION READY`.** CI is 7/7 at `faf4641` (CI #97, 259-test suite), which includes `660875f` (gate fix, limited-permission FULL campaign records, reviewer upgrade) and the Superpowers + Ponytail 5 methodology + `debt` ledger tests; CI is also 7/7 at `0110a94` (#96) and the earlier commits listed above. FULL passed 5/5 under the validator-checked gate with limited permissions after the SKILL fix (0/5 before it). Open, in order: (1) the unexplained Windows Node 22 hang at `883b9a0`; (2) native benchmarks were not rerun in the `faf4641` round; (3) QUICK and COORDINATED under limited permissions, and FULL on macOS; (4) Antigravity at N≥5 (blocked by quota until 2026-12-23, and by the account check) with cold-cache runs and a no-skill baseline; (5) the reviewer benchmark re-run.
