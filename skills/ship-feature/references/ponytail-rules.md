@@ -74,7 +74,7 @@ If three attempted fixes do not resolve the cause, stop, report what you tried a
 
 For every behavior change, use the RED → GREEN → REFACTOR loop:
 
-- RED: write one focused test that fails because the behavior is missing or wrong; run it and keep the actual failure summary.
+- RED: write one focused test that fails because the behavior is missing or wrong; run it and keep the actual failure summary. Do not pipe the run through a filter that can hide a failure (`| grep`, `| head`): a RED nobody can see is not evidence.
 - GREEN: write the minimum production code that passes; never edit the test expectation to fit an implementation bug.
 - REFACTOR: keep the test green while removing duplication and improving names; rerun the affected tests.
 

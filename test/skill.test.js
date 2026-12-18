@@ -397,3 +397,12 @@ test('the quality reviewer must trace callers, reproduce each finding, and group
   assert.match(text(skillDir, 'references', 'ponytail-rules.md'), /`shortcut: <the limit>, <when to upgrade>`/);
   assert.match(text(skillDir, 'references', 'audit-checklist.md'), /list every marker as a debt row/);
 });
+
+test('the RED rule keeps the failing test output visible in the trace', () => {
+  assert.match(text(skillDir, 'references', 'ponytail-rules.md'), /Do not pipe the run through a filter that can hide a failure \(`\| grep`, `\| head`\)/);
+  const roles = text(skillDir, 'references', 'agent-roles.md');
+  assert.match(roles, /run the test command so its failure output stays visible \(no `\| grep`\/`\| head` that can hide it/);
+  for (const agent of ['backend-engineer', 'frontend-engineer']) {
+    for (const dir of ['agents', 'agents-claude']) assert.match(text(root, dir, `${agent}.md`), /failure output stays visible/, `${dir}/${agent}`);
+  }
+});

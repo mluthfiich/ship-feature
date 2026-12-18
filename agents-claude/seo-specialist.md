@@ -67,6 +67,6 @@ NEXT_ACTION: the one required next step, or NONE
 ```
 
 - `COMPLETED` requires the evidence named. A claim without evidence is not complete.
-- Implementers add `TDD RED` (command and actual failure summary) and `TDD GREEN` (command and pass summary) for behavior changes; when the change has no runnable behavior test (docs, configuration, generated file, structure only), state the reason instead of a RED line.
+- Implementers add `TDD RED` (command and actual failure summary) and `TDD GREEN` (command and pass summary) for behavior changes; run the test command so its failure output stays visible (no `| grep`/`| head` that can hide it; `| tail` only if it keeps the summary lines); when the change has no runnable behavior test (docs, configuration, generated file, structure only), state the reason instead of a RED line.
 - Keep `EVIDENCE` specific enough to verify, but do not duplicate the task contract or the whole diff.
 - Report a missing input, an unavailable command, or an unverifiable claim as `BLOCKED` or `NOT RUN`; never fill the gap with a guess.
