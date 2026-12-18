@@ -237,6 +237,65 @@ function validateApprovalGate(dir, skillScriptPath, { timeoutMs = 30000 } = {}) 
   };
 }
 
+// Methodology evidence is read from the agent's own tool calls, never from what it reports. Claude Code only: the Antigravity
+// edit tool names are not known, so its record carries `tdd: null` (not available) instead of a guess.
+// shortcut: edits made through shell commands (sed, redirects) are not seen, upgrade when a run shows that pattern.
+const TEST_COMMAND = /\b(?:npm\s+(?:run\s+)?test|npm\s+t|node\s+--test)\b/;
+function fileKind(file, dir) {
+  const rel = dir && path.isAbsolute(String(file)) ? path.relative(dir, file) : String(file || '');
+  const f = rel.replace(/\\/g, '/');
+  if (f.startsWith('../')) return 'other';
+  return /(?:^|\/)test\//.test(f) || /\.test\.[cm]?[jt]s$/.test(f) ? 'test' : /(?:^|\/)src\//.test(f) ? 'src' : 'other';
+}
+// redFirst: a test was written, and a test run failed after it, before the first production edit.
+// greenAfterLastEdit: the last test run after the last src/test edit passed (a stale pass proves nothing).
+function analyzeTrace(events, dir = '') {
+  const pending = new Set(); const seq = [];
+  for (const e of events) for (const b of (Array.isArray(e?.message?.content) ? e.message.content : [])) {
+    if (e.type === 'assistant' && b.type === 'tool_use') {
+      if (/^(Edit|Write|MultiEdit|NotebookEdit)$/.test(b.name)) seq.push(fileKind(b.input?.file_path, dir));
+      else if (/^(Bash|PowerShell)$/.test(b.name) && TEST_COMMAND.test(b.input?.command || '')) pending.add(b.id);
+    } else if (e.type === 'user' && b.type === 'tool_result' && pending.delete(b.tool_use_id)) seq.push(b.is_error ? 'red' : 'green');
+  }
+  const runs = seq.filter((x) => x === 'red' || x === 'green');
+  const firstSrc = seq.indexOf('src');
+  const testBefore = firstSrc > 0 ? seq.slice(0, firstSrc).indexOf('test') : -1;
+  const lastEdit = Math.max(seq.lastIndexOf('src'), seq.lastIndexOf('test'));
+  return {
+    testRuns: runs.length, failedRuns: runs.filter((x) => x === 'red').length,
+    srcEdits: seq.filter((x) => x === 'src').length, testEdits: seq.filter((x) => x === 'test').length,
+    redFirst: firstSrc < 0 ? null : testBefore >= 0 && seq.slice(testBefore, firstSrc).includes('red'),
+    greenAfterLastEdit: lastEdit < 0 ? null : seq.slice(lastEdit + 1).filter((x) => x === 'red' || x === 'green').at(-1) === 'green',
+  };
+}
+
+// Lines the agent changed under src/ and test/ against the committed fixture; untracked files count as added.
+function diffStats(dir) {
+  sh('git', ['add', '-A'], dir);
+  const r = sh('git', ['diff', '--cached', '--numstat', '--no-renames', 'HEAD', '--', 'src', 'test'], dir);
+  if (r.status !== 0) return null;
+  const out = { src: { files: 0, added: 0, deleted: 0 }, test: { files: 0, added: 0, deleted: 0 } };
+  for (const line of r.stdout.split('\n').filter(Boolean)) {
+    const [a, d, f] = line.split('\t'); const k = out[f.startsWith('src/') ? 'src' : 'test'];
+    k.files += 1; k.added += Number(a) || 0; k.deleted += Number(d) || 0; // '-' marks a binary file
+  }
+  return out;
+}
+
+// The known-correct solution's size, so a run's diff can be read as a ratio of the smallest reference change.
+function referenceSrcChange(key) {
+  const root = path.join(__dirname, 'reference', key, 'src');
+  const walk = (d) => fs.readdirSync(d, { withFileTypes: true }).flatMap((x) => (x.isDirectory() ? walk(path.join(d, x.name)) : [path.join(d, x.name)]));
+  let changed = 0;
+  for (const file of walk(root)) {
+    const base = path.join(FIXTURE, 'src', path.relative(root, file));
+    if (!fs.existsSync(base)) { changed += fs.readFileSync(file, 'utf8').split('\n').length - 1; continue; }
+    const m = /^(\d+)\t(\d+)\t/.exec(sh('git', ['diff', '--no-index', '--numstat', '--no-renames', '--', base, file]).stdout || '');
+    if (m) changed += Number(m[1]) + Number(m[2]);
+  }
+  return changed;
+}
+
 async function runOnce(runtime, key, model, n, outDir, deps = {}) {
   const { runTurn: turnRunner = runTurn, setup: setupDir = setup, rawDir: rawDirOverride } = deps; // tests inject these; real runs use the defaults
   const sc = SCENARIOS[key];
@@ -247,7 +306,7 @@ async function runOnce(runtime, key, model, n, outDir, deps = {}) {
   const rawDir = rawDirOverride || path.join(os.tmpdir(), 'ship-feature-e2e-raw'); fs.mkdirSync(rawDir, { recursive: true });
   const baseline = testCounts(dir);
   const skill = path.join(dir, runtime === 'claude' ? '.claude' : '.agents', 'skills/ship-feature/scripts/workflow-check.js');
-  const turns = []; const stage = {}; let session = null; let blocked = false; let gateFailed = false; let turnFailed = false;
+  const turns = []; const events = []; const stage = {}; let session = null; let blocked = false; let gateFailed = false; let turnFailed = false;
   const started = new Date().toISOString();
   for (let i = 0; i < sc.turns.length; i += 1) {
     log(`turn ${i + 1} start`);
@@ -255,6 +314,7 @@ async function runOnce(runtime, key, model, n, outDir, deps = {}) {
     if (!r) { turnFailed = true; log(`stopping: turn ${i + 1} returned no process result`); break; }
     session = r.session;
     fs.writeFileSync(path.join(rawDir, `${runId}.turn${i + 1}.jsonl`), r.raw.join('\n'));
+    for (const line of r.raw) { try { events.push(JSON.parse(line)); } catch { /* non-JSON line */ } }
     const text = `${r.err} ${JSON.stringify(r.result || {})} ${r.errors.join(' ')}`;
     blocked = blocked || /RESOURCE_EXHAUSTED|usage_limit_reached|quota/i.test(text);
     turns.push({ n: i + 1, durationS: Math.round(r.durationS * 10) / 10, timedOut: r.timedOut, exitCode: r.code, tokens: tokens(runtime, r.result),
@@ -279,6 +339,10 @@ async function runOnce(runtime, key, model, n, outDir, deps = {}) {
   }
   const final = testCounts(dir);
   const probes = (!gateFailed && !turnFailed && turns.length === sc.turns.length) ? probe(dir, key) : { skipped: gateFailed ? `approval gate failed: ${stage.approvalGate?.reason}` : 'run did not complete' };
+  const diff = diffStats(dir);
+  const refChanged = referenceSrcChange(key);
+  const srcChanged = diff ? diff.src.added + diff.src.deleted : null;
+  const methodology = { tdd: runtime === 'claude' ? analyzeTrace(events, dir) : null, diff, referenceSrcChangedLines: refChanged, srcRatio: srcChanged !== null && refChanged > 0 ? Math.round((srcChanged / refChanged) * 100) / 100 : null };
   const builds = key === 'C' ? npm(['run', 'build'], dir).status === 0 : null;
   const invoked = [...new Set(turns.flatMap((t) => t.agents))];
   const checks = {
@@ -303,7 +367,7 @@ async function runOnce(runtime, key, model, n, outDir, deps = {}) {
     scenario: key, profile: sc.profile, timeoutSecondsPerTurn: sc.timeoutSecondsPerTurn,
     totals: { durationS: Math.round(turns.reduce((a, t) => a + t.durationS, 0) * 10) / 10, nonCached: sum('nonCached'), processed: sum('processed'), input: sum('input'), output: sum('output'), cacheRead: sum('cacheRead'),
       costUsd: runtime === 'claude' ? Math.round(sum('costUsd') * 10000) / 10000 : null, agentsInvoked: invoked, toolInvocations: turns.reduce((a, t) => a + Object.values(t.toolCounts).reduce((x, y) => x + y, 0), 0), retries: turns.reduce((a, t) => a + t.retries, 0), permissionDenials: turns.reduce((a, t) => a + t.permissionDenials.length, 0) },
-    verification: { baselineTests: baseline, finalTests: final, probes, checks, stage },
+    verification: { baselineTests: baseline, finalTests: final, probes, checks, stage, methodology },
     turns,
   };
   fs.writeFileSync(path.join(outDir, `${runId}.json`), `${JSON.stringify(record, null, 2)}\n`);
@@ -326,7 +390,15 @@ function summarize(dir) {
       nonCached: { median: median(col((r) => r.totals.nonCached)), mean: mean(col((r) => r.totals.nonCached)) }, processed: { median: median(col((r) => r.totals.processed)), mean: mean(col((r) => r.totals.processed)) },
       cacheConditions: Object.fromEntries([...new Set(rs.map((r) => r.cacheCondition))].map((c) => [c, rs.filter((r) => r.cacheCondition === c).length])),
       cacheRead: { median: median(col((r) => r.totals.cacheRead)) }, costUsd: { median: median(col((r) => r.totals.costUsd)) },
-      agents: { median: median(col((r) => r.totals.agentsInvoked.length)) }, tools: { median: median(col((r) => r.totals.toolInvocations)) }, retries: col((r) => r.totals.retries).reduce((a, b) => a + b, 0) };
+      agents: { median: median(col((r) => r.totals.agentsInvoked.length)) }, tools: { median: median(col((r) => r.totals.toolInvocations)) }, retries: col((r) => r.totals.retries).reduce((a, b) => a + b, 0),
+      // Only runs that carry methodology evidence (records made before it was added are left out, not counted as failures).
+      methodology: (() => {
+        const m = done.map((r) => r.verification?.methodology).filter(Boolean);
+        const tdd = m.map((x) => x.tdd).filter(Boolean);
+        return m.length ? { runs: m.length, tddRedFirst: tdd.length ? `${tdd.filter((t) => t.redFirst === true).length}/${tdd.length}` : null,
+          tddGreenAfterLastEdit: tdd.length ? `${tdd.filter((t) => t.greenAfterLastEdit === true).length}/${tdd.length}` : null,
+          srcRatioMedian: median(m.map((x) => x.srcRatio).filter((v) => v != null)) } : null;
+      })() };
   });
   fs.writeFileSync(path.join(dir, 'summary.json'), `${JSON.stringify(rows, null, 2)}\n`);
   for (const r of rows) console.log(`${r.group}: n=${r.runs} pass=${r.pass} timeout=${r.timeout} blocked=${r.blocked} latency median=${r.latencyS.median}s mean=${r.latencyS.mean?.toFixed(1)}s processed median=${r.processed.median} nonCached median=${r.nonCached.median} cache=${JSON.stringify(r.cacheConditions)} agents median=${r.agents.median}`);
@@ -343,4 +415,4 @@ if (require.main === module) (async () => {
   }
 })();
 
-module.exports = { probe, summarize, validateApprovalGate, runOnce, claudeArgs, deniedTool, LIMITED_TOOLS, PERMISSIONS };
+module.exports = { analyzeTrace, diffStats, referenceSrcChange, probe, summarize, validateApprovalGate, runOnce, claudeArgs, deniedTool, LIMITED_TOOLS, PERMISSIONS };

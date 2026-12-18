@@ -134,6 +134,10 @@ Router findings (no contract change made):
 - The gate stops on any comma-separated or standalone requirement clause without an action verb (e.g. "It must return 404 …", "with 30 seconds of clock skew allowed"). That is the documented design, so the benchmark prompts were written as imperative clauses and a test pins each prompt to its expected profile. Whether such clauses should attach to the preceding action is a contract decision left to the maintainer.
 - Risk is vocabulary-driven: "JWT"/"authentication" gives `FULL/HIGH` with an approval gate, but "token check in src/auth.js" gives `QUICK/LOW`. The SKILL's post-discovery `--paths` reassessment is what is meant to cover this.
 
+### Methodology measurement (Superpowers / Ponytail) — `NOT RUN`
+
+The runner now records, per Claude Code run, whether a failing test preceded the first production edit and whether the last test run after the last edit passed, plus lines changed under `src/` and `test/` relative to the reference solution (`verification.methodology`, tested in `test/native-e2e-methodology.test.js`). No run has been made with it, so whether the agents follow test-first and keep diffs small is `NOT RUN`, not `PASS`; the rules in the agent files are instructions, not evidence.
+
 ### Post-fix native campaign — Claude Code `PASS` (N≥5 per profile); Antigravity `PARTIALLY VERIFIED` (N=1)
 
 Setup: Claude Code 2.1.331, `claude-sonnet-5-5`, project settings only, disposable fixture, router actually executed in every run, pass/fail from independent HTTP probes plus `npm test`/`npm run build`. Q ran at `38f1084`, C and F at `740ad53` (the commits between differ only in benchmark fixture/prompt text and CI). Every run was warm-cache. Records: `benchmark/results/native-e2e/*.json` (raw traces stay local in the OS temp dir). Statistics from `node benchmark/native-e2e/run.js summarize benchmark/results/native-e2e` (p95 is not reported below N=20).

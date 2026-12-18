@@ -1,0 +1,151 @@
+'use strict';
+// The benchmark records whether an agent worked test-first and how large its change was, read from the tool calls in the
+// trace and from git, never from the agent's own report. These tests pin that reading on synthetic traces.
+const test = require('node:test');
+const assert = require('node:assert/strict');
+const cp = require('node:child_process');
+const fs = require('node:fs');
+const os = require('node:os');
+const path = require('node:path');
+const { analyzeTrace, diffStats, referenceSrcChange, runOnce } = require('../benchmark/native-e2e/run.js');
+
+const DIR = path.join(os.tmpdir(), 'sf-meth-project');
+let n = 0;
+const edit = (file, name = 'Edit') => ({ type: 'assistant', message: { content: [{ type: 'tool_use', id: `e${n += 1}`, name, input: { file_path: file } }] } });
+const run = (command, failed, name = 'Bash') => {
+  const id = `t${n += 1}`;
+  return [{ type: 'assistant', message: { content: [{ type: 'tool_use', id, name, input: { command } }] } },
+    { type: 'user', message: { content: [{ type: 'tool_result', tool_use_id: id, is_error: failed, content: failed ? 'Exit code 1' : 'ok' }] } }];
+};
+const SRC = path.join(DIR, 'src', 'api', 'items.js');
+const TEST = path.join(DIR, 'test', 'app.test.js');
+
+test('red first: a test is written and fails before the first production edit', () => {
+  const t = analyzeTrace([edit(TEST), ...run('npm test', true), edit(SRC), ...run('npm test', false)], DIR);
+  assert.equal(t.redFirst, true);
+  assert.equal(t.greenAfterLastEdit, true);
+  assert.deepEqual([t.testRuns, t.failedRuns, t.srcEdits, t.testEdits], [2, 1, 1, 1]);
+});
+
+test('production code edited before any test is not test-first, even if tests fail afterwards', () => {
+  const t = analyzeTrace([edit(SRC), edit(TEST), ...run('npm test', true), edit(SRC), ...run('npm test', false)], DIR);
+  assert.equal(t.redFirst, false);
+});
+
+test('a test that never ran red before the production edit is not red-first', () => {
+  assert.equal(analyzeTrace([edit(TEST), ...run('npm test', false), edit(SRC)], DIR).redFirst, false);
+  assert.equal(analyzeTrace([edit(TEST), edit(SRC), ...run('npm test', true)], DIR).redFirst, false);
+});
+
+test('a failing run that came before the test was written does not count as red', () => {
+  assert.equal(analyzeTrace([...run('npm test', true), edit(TEST), edit(SRC), ...run('npm test', false)], DIR).redFirst, false);
+});
+
+test('no production edit: redFirst is null (not applicable), not false', () => {
+  const t = analyzeTrace([edit(TEST), ...run('npm test', true)], DIR);
+  assert.equal(t.redFirst, null);
+  assert.equal(t.greenAfterLastEdit, false);
+  assert.equal(analyzeTrace([], DIR).greenAfterLastEdit, null);
+});
+
+test('a pass that precedes the last edit is stale, not fresh evidence', () => {
+  assert.equal(analyzeTrace([edit(TEST), edit(SRC), ...run('npm test', false), edit(SRC)], DIR).greenAfterLastEdit, false);
+  assert.equal(analyzeTrace([edit(SRC), ...run('node --test', false), edit(TEST), ...run('npm run test', true)], DIR).greenAfterLastEdit, false);
+});
+
+test('the last test run decides: a pass followed by a failure is not green', () => {
+  assert.equal(analyzeTrace([edit(TEST), edit(SRC), ...run('npm test', false), ...run('npm test', true)], DIR).greenAfterLastEdit, false);
+  assert.equal(analyzeTrace([edit(TEST), edit(SRC), ...run('npm test', true), ...run('npm test', false)], DIR).greenAfterLastEdit, true);
+});
+
+test('only test commands count: other shell commands and docs edits are ignored', () => {
+  const t = analyzeTrace([edit(path.join(DIR, 'docs', 'task-contract.md'), 'Write'), ...run('git status', true), ...run('npm run build', true), ...run('node --test', true, 'PowerShell')], DIR);
+  assert.deepEqual([t.testRuns, t.srcEdits, t.testEdits], [1, 0, 0]);
+});
+
+test('paths: Windows separators and files outside the project are classified correctly', () => {
+  const t = analyzeTrace([edit('test\\app.test.js'), edit('src\\a.js'), edit(path.join(os.tmpdir(), 'elsewhere', 'src', 'x.js'), 'Write'), edit('C:/x/y/z.txt')], DIR);
+  assert.deepEqual([t.testEdits, t.srcEdits], [1, 1]);
+});
+
+test('malformed events are skipped, not thrown', () => {
+  assert.doesNotThrow(() => analyzeTrace([null, {}, { type: 'assistant' }, { type: 'user', message: { content: 'text' } }], DIR));
+});
+
+const gitIn = (d, ...a) => cp.spawnSync('git', ['-c', 'user.name=t', '-c', 'user.email=t@example.invalid', ...a], { cwd: d, encoding: 'utf8' });
+function repo() {
+  const d = fs.mkdtempSync(path.join(os.tmpdir(), 'sf-meth-'));
+  fs.mkdirSync(path.join(d, 'src')); fs.mkdirSync(path.join(d, 'test')); fs.mkdirSync(path.join(d, '.claude'));
+  fs.writeFileSync(path.join(d, 'src', 'a.js'), 'one\ntwo\nthree\n');
+  fs.writeFileSync(path.join(d, 'test', 'a.test.js'), 't1\n');
+  fs.writeFileSync(path.join(d, '.claude', 'skill.md'), 'x\n');
+  fs.writeFileSync(path.join(d, 'package.json'), JSON.stringify({ name: 'm', version: '1.0.0', scripts: { test: 'node -e "console.log(\'# tests 0\')"' } }));
+  gitIn(d, 'init', '-q'); gitIn(d, 'add', '-A'); gitIn(d, 'commit', '-qm', 'base');
+  return d;
+}
+
+test('diffStats counts only src/ and test/, including new untracked files and deletions', () => {
+  const d = repo();
+  try {
+    assert.deepEqual(diffStats(d), { src: { files: 0, added: 0, deleted: 0 }, test: { files: 0, added: 0, deleted: 0 } });
+    fs.writeFileSync(path.join(d, 'src', 'a.js'), 'one\nTWO\nthree\nfour\n'); // +2 -1
+    fs.writeFileSync(path.join(d, 'src', 'b.js'), 'new\nfile\n'); // +2, untracked
+    fs.writeFileSync(path.join(d, 'test', 'b.test.js'), 'x\ny\nz\n'); // +3
+    fs.mkdirSync(path.join(d, 'docs')); fs.writeFileSync(path.join(d, 'docs', 'task-contract.md'), 'ignored\n');
+    fs.writeFileSync(path.join(d, '.claude', 'skill.md'), 'changed\n');
+    assert.deepEqual(diffStats(d), { src: { files: 2, added: 4, deleted: 1 }, test: { files: 1, added: 3, deleted: 0 } });
+  } finally { fs.rmSync(d, { recursive: true, force: true }); }
+});
+
+test('diffStats is null outside a git repository instead of a fake zero', () => {
+  const d = fs.mkdtempSync(path.join(os.tmpdir(), 'sf-meth-nogit-'));
+  try { assert.equal(diffStats(d), null); } finally { fs.rmSync(d, { recursive: true, force: true }); }
+});
+
+test('reference solutions have a measurable size, and QUICK is smaller than COORDINATED', () => {
+  const [q, c, f] = ['Q', 'C', 'F'].map(referenceSrcChange);
+  assert.ok(q > 0 && c > 0 && f > 0, `${q} ${c} ${f}`);
+  assert.ok(q < c, `${q} < ${c}`);
+});
+
+const turn = (raw) => ({ code: 0, timedOut: false, durationS: 1, err: '', agents: [], tools: {}, steps: {}, sample: {}, retries: 0, errors: [], timeline: [], result: null, session: 's', raw });
+
+test('runOnce records TDD evidence and diff size from the trace and git, without changing the status', async () => {
+  const out = fs.mkdtempSync(path.join(os.tmpdir(), 'sf-meth-out-'));
+  const raw = fs.mkdtempSync(path.join(os.tmpdir(), 'sf-meth-raw-'));
+  let project;
+  try {
+    const record = await runOnce('claude', 'Q', 'test-model', 1, out, {
+      rawDir: raw,
+      setup: () => { project = repo(); return project; },
+      runTurn: async ({ dir }) => {
+        fs.writeFileSync(path.join(dir, 'test', 'new.test.js'), 'a\nb\n');
+        fs.writeFileSync(path.join(dir, 'src', 'a.js'), 'one\ntwo\nthree\nfour\n');
+        const events = [edit(path.join(dir, 'test', 'new.test.js'), 'Write'), ...run('npm test', true), edit(path.join(dir, 'src', 'a.js')), ...run('npm test', false)];
+        return turn(events.map((e) => JSON.stringify(e)));
+      },
+    });
+    const m = record.verification.methodology;
+    assert.equal(m.tdd.redFirst, true);
+    assert.equal(m.tdd.greenAfterLastEdit, true);
+    assert.deepEqual(m.diff, { src: { files: 1, added: 1, deleted: 0 }, test: { files: 1, added: 2, deleted: 0 } });
+    assert.equal(m.referenceSrcChangedLines, referenceSrcChange('Q'));
+    assert.equal(m.srcRatio, Math.round((1 / m.referenceSrcChangedLines) * 100) / 100);
+    assert.equal('tdd' in record.verification.checks, false, 'methodology is a measurement, not a pass/fail check');
+  } finally { for (const x of [out, raw, project]) if (x) fs.rmSync(x, { recursive: true, force: true }); }
+});
+
+test('Antigravity records say TDD evidence is not available instead of guessing', async () => {
+  const out = fs.mkdtempSync(path.join(os.tmpdir(), 'sf-meth-out-'));
+  const raw = fs.mkdtempSync(path.join(os.tmpdir(), 'sf-meth-raw-'));
+  let project;
+  try {
+    const record = await runOnce('agy', 'Q', 'test-model', 1, out, {
+      rawDir: raw,
+      setup: () => { project = repo(); return project; },
+      runTurn: async () => turn([]),
+    });
+    assert.equal(record.verification.methodology.tdd, null);
+    assert.ok(record.verification.methodology.diff);
+  } finally { for (const x of [out, raw, project]) if (x) fs.rmSync(x, { recursive: true, force: true }); }
+});
