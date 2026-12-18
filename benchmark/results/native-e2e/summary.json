@@ -1,75 +1,87 @@
 [
   {
     "group": "claude | claude-sonnet-5-5 | Q (QUICK)",
-    "runs": 5,
-    "pass": 5,
+    "runs": 10,
+    "pass": 10,
     "blocked": 0,
     "timeout": 0,
     "latencyS": {
-      "median": 23.3,
-      "mean": 22.86,
+      "median": 27.35,
+      "mean": 26.929999999999996,
       "p95": null
     },
     "nonCached": {
-      "median": 2678,
-      "mean": 2684.6
+      "median": 2690,
+      "mean": 2701
     },
     "processed": {
-      "median": 84281,
-      "mean": 84371.6
+      "median": 86922.5,
+      "mean": 86884.4
     },
     "cacheConditions": {
-      "warm": 5
+      "warm": 10
     },
     "cacheRead": {
-      "median": 81603
+      "median": 84122.5
     },
     "costUsd": {
-      "median": 0.1558
+      "median": 0.1622
     },
     "agents": {
       "median": 1
     },
     "tools": {
-      "median": 9
+      "median": 9.5
     },
-    "retries": 0
+    "retries": 0,
+    "methodology": {
+      "runs": 5,
+      "tddRedFirst": "2/5",
+      "tddGreenAfterLastEdit": "5/5",
+      "srcRatioMedian": 3
+    }
   },
   {
     "group": "claude | claude-sonnet-5-5 | C (COORDINATED)",
-    "runs": 5,
-    "pass": 5,
+    "runs": 10,
+    "pass": 10,
     "blocked": 0,
     "timeout": 0,
     "latencyS": {
-      "median": 45.8,
-      "mean": 47.339999999999996,
+      "median": 59.25,
+      "mean": 58.7,
       "p95": null
     },
     "nonCached": {
-      "median": 4504,
-      "mean": 4433
+      "median": 4782.5,
+      "mean": 4707.2
     },
     "processed": {
-      "median": 97126,
-      "mean": 96413.2
+      "median": 99102.5,
+      "mean": 99480.2
     },
     "cacheConditions": {
-      "warm": 5
+      "warm": 10
     },
     "cacheRead": {
-      "median": 92032
+      "median": 94370
     },
     "costUsd": {
-      "median": 0.2826
+      "median": 0.2998
     },
     "agents": {
       "median": 2
     },
     "tools": {
-      "median": 14
+      "median": 20
     },
-    "retries": 0
+    "retries": 0,
+    "methodology": {
+      "runs": 5,
+      "tddRedFirst": "4/5",
+      "tddGreenAfterLastEdit": "5/5",
+      "srcRatioMedian": 1.05
+    }
   },
   {
     "group": "claude | claude-sonnet-5-5 | F (FULL)",
@@ -105,7 +117,8 @@
     "tools": {
       "median": 54
     },
-    "retries": 0
+    "retries": 0,
+    "methodology": null
   },
   {
     "group": "agy | gemini-4-carbon-medium | C (COORDINATED)",
@@ -141,6 +154,7 @@
     "tools": {
       "median": 36
     },
-    "retries": 0
+    "retries": 0,
+    "methodology": null
   }
 ]

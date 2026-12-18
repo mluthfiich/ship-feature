@@ -134,9 +134,23 @@ Router findings (no contract change made):
 - The gate stops on any comma-separated or standalone requirement clause without an action verb (e.g. "It must return 404 …", "with 30 seconds of clock skew allowed"). That is the documented design, so the benchmark prompts were written as imperative clauses and a test pins each prompt to its expected profile. Whether such clauses should attach to the preceding action is a contract decision left to the maintainer.
 - Risk is vocabulary-driven: "JWT"/"authentication" gives `FULL/HIGH` with an approval gate, but "token check in src/auth.js" gives `QUICK/LOW`. The SKILL's post-discovery `--paths` reassessment is what is meant to cover this.
 
-### Methodology measurement (Superpowers / Ponytail) — `NOT RUN`
+### Methodology measurement (Superpowers / Ponytail) — `PARTIALLY VERIFIED` (Claude Code N=5 per profile)
 
-The runner now records, per Claude Code run, whether a failing test preceded the first production edit and whether the last test run after the last edit passed, plus lines changed under `src/` and `test/` relative to the reference solution (`verification.methodology`, tested in `test/native-e2e-methodology.test.js`). No run has been made with it, so whether the agents follow test-first and keep diffs small is `NOT RUN`, not `PASS`; the rules in the agent files are instructions, not evidence.
+Each Claude Code run record now carries `verification.methodology` (`test/native-e2e-methodology.test.js`): whether a failing test run preceded the first production edit (`redFirst`), whether the last test run after the last edit passed (`greenAfterLastEdit`), and lines changed under `src/` and `test/` against the committed fixture, as a ratio to the reference solution (`srcRatio`). All of it is read from the tool-call trace and git, not from the agent's report. It is a measurement; PASS/FAIL is unchanged. Commit `5ec27ac`, `claude-sonnet-5-5`, warm cache, limited permissions, 10 runs, all `PASS`.
+
+| Profile | `redFirst` | `greenAfterLastEdit` | `src/` lines changed | reference | test lines added | latency median | `processed` median | cost median |
+|---|---:|---:|---|---:|---|---:|---:|---:|
+| QUICK (N=5) | 2/5 | 5/5 | 3 in every run | 1 | 8–9 | 30.9 s | 89,192 | $0.167 |
+| COORDINATED (N=5) | 4/5 | 5/5 | 58–63 (median 62) | 59 | 79–126 | 61.4 s | 102,932 | $0.324 |
+
+Reading it:
+- **Fresh green evidence:** 10/10. Every run ended with a test run after its last edit that passed.
+- **Small diffs:** COORDINATED changed 58–63 `src/` lines against a 59-line reference (ratio 0.98–1.07), so no run inflated the change. QUICK changed 3 lines where the reference changes 1 (a guard with an explicit early return); with a 1-line reference the ratio is not informative, read the absolute count.
+- **Test-first is only partly evidenced:** `redFirst` false means *no failing test run is visible in the trace before the first production edit*, not that the agent did not do it. In at least one QUICK run the agent ran `npm test 2>&1 | grep -E "^# |not ok|expected|actual" | head -20`; the current Node reporter prefixes lines with `ℹ`/`✖`, so the filter returned nothing and the failure never reached the trace. The two readings (agent skipped RED, agent hid it) cannot be told apart from the trace, so 2/5 and 4/5 are lower bounds on test-first behavior.
+- **Cost is not shown to be lower, and may be higher:** against the earlier campaign (§ below; Q 23.3 s / 84,281 / $0.156, C 45.8 s / 97,126 / $0.283) latency, tokens and cost are higher in these runs (Q +33% latency, +6% `processed`, +7% cost; C +34%, +6%, +14%). The two campaigns differ by the Superpowers/Ponytail text added to the agent files and by extra test runs (COORDINATED made 5–11 test runs), but nothing here isolates that cause, and N=5 each. No token or time saving is claimed.
+- **Not measured:** no no-skill baseline, no FULL profile with this measurement, no Antigravity (`tdd: null`: its edit tool names are unknown), no edits made through shell commands.
+
+Reader defect found and fixed during this campaign: the first version treated a test run as failed only when the command exited non-zero, but agents run `npm test 2>&1 | tail -30`, whose exit status is `tail`'s. It recorded `redFirst` 1/10; the raw traces showed 8/10. The ten records are kept unedited in `benchmark/results/native-e2e/superseded-methodology-parser/`; the reader now also detects failures in the output (`fail N`, `not ok`, `✖`), a test fails without that change, and the runs above were repeated at `5ec27ac`.
 
 ### Post-fix native campaign — Claude Code `PASS` (N≥5 per profile); Antigravity `PARTIALLY VERIFIED` (N=1)
 

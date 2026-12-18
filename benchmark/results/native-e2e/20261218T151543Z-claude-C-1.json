@@ -1,0 +1,140 @@
+{
+  "schema_version": 1,
+  "run_id": "20261218T151543Z-claude-C-1",
+  "status": "PASS",
+  "started": "2026-12-18T15:15:44.158Z",
+  "finished": "2026-12-18T15:16:42.257Z",
+  "cacheCondition": "warm",
+  "repo": {
+    "head": "5ec27ac11a96b86a0abc8c90db6ab8aec343e237",
+    "dirty": false
+  },
+  "runtime": {
+    "name": "claude",
+    "version": "2.1.331 (Claude Code)"
+  },
+  "permissions": "limited",
+  "model": "claude-sonnet-5-5",
+  "scenario": "C",
+  "profile": "COORDINATED",
+  "timeoutSecondsPerTurn": 1200,
+  "totals": {
+    "durationS": 57.7,
+    "nonCached": 3517,
+    "processed": 100904,
+    "input": 4,
+    "output": 726,
+    "cacheRead": 97387,
+    "costUsd": 0.3153,
+    "agentsInvoked": [
+      "backend-engineer",
+      "frontend-engineer"
+    ],
+    "toolInvocations": 24,
+    "retries": 0,
+    "permissionDenials": 1
+  },
+  "verification": {
+    "baselineTests": {
+      "exit": 0,
+      "tests": 4,
+      "pass": 4,
+      "fail": 0
+    },
+    "finalTests": {
+      "exit": 0,
+      "tests": 27,
+      "pass": 27,
+      "fail": 0
+    },
+    "probes": {
+      "page2Items": true,
+      "defaultPage10": true,
+      "invalid400": true,
+      "uiPaged": true
+    },
+    "checks": {
+      "completed": true,
+      "probesAllTrue": true,
+      "testsPass": true,
+      "newTests": true,
+      "expectedAgents": true,
+      "noForbiddenAgents": true,
+      "buildPasses": true
+    },
+    "stage": {},
+    "methodology": {
+      "tdd": {
+        "testRuns": 7,
+        "failedRuns": 2,
+        "srcEdits": 5,
+        "testEdits": 2,
+        "redFirst": true,
+        "greenAfterLastEdit": true
+      },
+      "diff": {
+        "src": {
+          "files": 3,
+          "added": 52,
+          "deleted": 6
+        },
+        "test": {
+          "files": 2,
+          "added": 99,
+          "deleted": 0
+        }
+      },
+      "referenceSrcChangedLines": 59,
+      "srcRatio": 0.98
+    }
+  },
+  "turns": [
+    {
+      "n": 1,
+      "durationS": 57.7,
+      "timedOut": false,
+      "exitCode": 0,
+      "tokens": {
+        "input": 4,
+        "output": 726,
+        "cacheCreation": 2787,
+        "cacheRead": 97387,
+        "nonCached": 3517,
+        "processed": 100904,
+        "costUsd": 0.3152547
+      },
+      "permissionDenials": [
+        "Bash"
+      ],
+      "toolCounts": {
+        "Bash": 10,
+        "Agent": 2,
+        "Read": 4,
+        "Glob": 1,
+        "Write": 2,
+        "Edit": 5
+      },
+      "stepCounts": {},
+      "stepSamples": {},
+      "agents": [
+        "backend-engineer",
+        "frontend-engineer"
+      ],
+      "retries": 0,
+      "errors": [],
+      "stderrTail": "",
+      "timeline": [
+        {
+          "t": 17.1,
+          "kind": "agent",
+          "name": "backend-engineer"
+        },
+        {
+          "t": 20.5,
+          "kind": "agent",
+          "name": "frontend-engineer"
+        }
+      ]
+    }
+  ]
+}
