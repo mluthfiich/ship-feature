@@ -2,10 +2,12 @@
 
 **Status: pilot, descriptive only. No efficiency or saving claim.** Runtime Claude Code 2.1.352, model claude-sonnet-5-5, fixture scenario Q, limited permissions, working tree `0a78587` plus uncommitted runner changes (`--arm direct`). Arms alternated direct, skill, direct, skill, direct, skill, plus one replacement skill run (below). Medians over PASS runs only.
 
+**Token fields in these records were re-derived from the retained raw result streams on 2026-12-19** after a parser fix (`usage` on the last result event to the `modelUsage` aggregate; see the [N=10 campaign README](../native-e2e-efficiency-n10-C-20261219/README.md#token-accounting-correction-applied-after-these-runs)). Statuses, durations, costs, verification fields and patches were not changed. Before the fix the skill arm's token counts came from one event's own `usage` and were severely undercounted; cost was already `total_cost_usd` and is unchanged. The direct arm also includes a small auxiliary `claude-haiku-5-5` call (~1.3k tokens) in its token totals now, matching the billed cost.
+
 | arm | runs | PASS | latency s | cost USD | processed | nonCached | cacheRead/processed | src lines changed |
 |---|---:|---:|---:|---:|---:|---:|---:|---:|
-| direct | 3 | 3 | 15.2 | 0.0857 | 164790 | 15901 | 0.904 | 3 |
-| skill | 4 | 3 | 30.3 | 0.1755 | 89597 | 3044 | 0.966 | 3 |
+| direct | 3 | 3 | 15.2 | 0.0857 | 166070 | 17181 | 0.897 | 3 |
+| skill | 4 | 3 | 30.3 | 0.1755 | 292637 | 35908 | 0.875 | 3 |
 
 **Non-PASS records kept, not edited:**
 - `20261219T021434Z-claude-Q-1` (skill) FAIL: turn 1 exit 1 after 0.4 s, stderr: `error: Failed to start HTTP Client thread: The paging file is too small for this operation to complete. (os error 1455)`

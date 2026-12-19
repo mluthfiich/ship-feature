@@ -1,0 +1,432 @@
+{
+  "schema_version": 2,
+  "arm": "direct",
+  "run_id": "20261219T032230Z-claude-C-1",
+  "status": "PASS",
+  "started": "2026-12-19T03:22:36.332Z",
+  "finished": "2026-12-19T03:23:08.951Z",
+  "cache": {
+    "controlled": true,
+    "method": "warm-up turn in the same directory immediately before the measured turns",
+    "warmup": {
+      "exitCode": 0,
+      "timedOut": false,
+      "durationS": 3.5,
+      "tokens": {
+        "input": 2,
+        "output": 4,
+        "cacheCreation": 9682,
+        "cacheRead": 19622,
+        "nonCached": 9688,
+        "processed": 29310,
+        "costUsd": 0.040863
+      }
+    },
+    "firstTurnNonCached": 21687,
+    "readShareOfProcessed": 0.845,
+    "experiment": "warm"
+  },
+  "repo": {
+    "head": "70d6bb49c2ce8d14535b0fc4e4696b1bbf3fb2f4",
+    "dirty": true
+  },
+  "runtime": {
+    "name": "claude",
+    "version": "2.1.352 (Claude Code)"
+  },
+  "permissions": "limited",
+  "model": "claude-sonnet-5-5",
+  "scenario": "C",
+  "profile": "COORDINATED",
+  "timeoutSecondsPerTurn": 1200,
+  "totals": {
+    "durationS": 29.3,
+    "nonCached": 21687,
+    "processed": 139559,
+    "input": 1319,
+    "output": 4325,
+    "cacheRead": 117872,
+    "thinking": null,
+    "costUsd": 0.1192,
+    "agentsInvoked": [],
+    "toolInvocations": 12,
+    "retries": 0,
+    "permissionDenials": 0
+  },
+  "artifacts": {
+    "patch": "20261219T032230Z-claude-C-1.patch"
+  },
+  "verification": {
+    "baselineTests": {
+      "exit": 0,
+      "tests": 4,
+      "pass": 4,
+      "fail": 0
+    },
+    "finalTests": {
+      "exit": 0,
+      "tests": 8,
+      "pass": 8,
+      "fail": 0
+    },
+    "probes": {
+      "page2Items": true,
+      "defaultPage10": true,
+      "invalid400": true,
+      "uiPaged": true
+    },
+    "checks": {
+      "completed": true,
+      "probesAllTrue": true,
+      "testsPass": true,
+      "newTests": true,
+      "expectedAgents": true,
+      "noForbiddenAgents": true,
+      "buildPasses": true
+    },
+    "stage": {},
+    "methodology": {
+      "tdd": {
+        "testRuns": 1,
+        "failedRuns": 0,
+        "srcEdits": 4,
+        "testEdits": 1,
+        "redFirst": false,
+        "greenAfterLastEdit": true
+      },
+      "diff": {
+        "src": {
+          "files": 3,
+          "added": 59,
+          "deleted": 6
+        },
+        "test": {
+          "files": 1,
+          "added": 40,
+          "deleted": 0
+        }
+      },
+      "referenceSrcChangedLines": 59,
+      "srcRatio": 1.1
+    }
+  },
+  "turns": [
+    {
+      "n": 1,
+      "durationS": 29.3,
+      "timedOut": false,
+      "exitCode": 0,
+      "tokens": {
+        "input": 1319,
+        "output": 4325,
+        "cacheCreation": 16043,
+        "cacheRead": 117872,
+        "nonCached": 21687,
+        "processed": 139559,
+        "costUsd": 0.1191853
+      },
+      "permissionDenials": [],
+      "toolCounts": {
+        "Glob": 1,
+        "Read": 5,
+        "Write": 2,
+        "Edit": 3,
+        "PowerShell": 1
+      },
+      "stepCounts": {},
+      "stepSamples": {},
+      "agents": [],
+      "retries": 0,
+      "errors": [],
+      "stderrTail": "",
+      "timeline": [],
+      "accounting": {
+        "scope": "whole-tree",
+        "runtime": "claude",
+        "turnCount": 1,
+        "sessionId": "a216b502-50b5-4ff9-ac7b-9197dd1f31c3",
+        "sessionIds": [
+          "a216b502-50b5-4ff9-ac7b-9197dd1f31c3"
+        ],
+        "sessionIdentity": "COMPLETE",
+        "accountingStatus": "COMPLETE",
+        "wholeTreeStatus": "COMPLETE",
+        "agentAllocationStatus": "PARTIAL",
+        "schemaValidity": "VALID",
+        "accountingValidity": "VALID",
+        "aggregationCompleteness": "COMPLETE",
+        "provenance": {
+          "tokens": "result.modelUsage[model] summed across all models (whole-tree CLI aggregate)",
+          "split": "assistant.message.usage deduped by session + parent_tool_use_id + message.id (observed; not guaranteed complete)",
+          "cost": "result.total_cost_usd",
+          "dedupeKeys": [
+            "assistant: session_id + parent_tool_use_id + message.id",
+            "result: canonical snapshot of modelUsage + total_cost_usd"
+          ],
+          "resultUsage": "not used for whole-tree totals; result.usage covers only that result event's own calls"
+        },
+        "mainAgentUsage": {
+          "inputTokens": 8,
+          "outputTokens": 449,
+          "cacheCreationInputTokens": 16043,
+          "cacheReadInputTokens": 117872,
+          "nonCached": 16500,
+          "processed": 134372,
+          "messages": 4,
+          "model": "claude-sonnet-5-5",
+          "completeness": "COMPLETE"
+        },
+        "mainAgent": {
+          "agentId": "main",
+          "inputTokens": 8,
+          "outputTokens": 449,
+          "cacheCreationInputTokens": 16043,
+          "cacheReadInputTokens": 117872,
+          "nonCached": 16500,
+          "processed": 134372,
+          "messages": 4,
+          "model": "claude-sonnet-5-5",
+          "completeness": "COMPLETE",
+          "provenance": "assistant.message.usage (observed, deduped by session + message.id)"
+        },
+        "subagents": [],
+        "subagentUsage": {
+          "inputTokens": null,
+          "outputTokens": null,
+          "cacheCreationInputTokens": null,
+          "cacheReadInputTokens": null,
+          "nonCached": null,
+          "processed": null
+        },
+        "wholeTreeUsage": {
+          "inputTokens": 1319,
+          "outputTokens": 4325,
+          "cacheCreationInputTokens": 16043,
+          "cacheReadInputTokens": 117872,
+          "nonCached": 21687,
+          "processed": 139559,
+          "totalCostUsd": 0.1191853
+        },
+        "totalCostUsd": 0.1191853,
+        "perModelUsage": {
+          "claude-haiku-5-5": {
+            "inputTokens": 1311,
+            "outputTokens": 18,
+            "cacheCreationInputTokens": 0,
+            "cacheReadInputTokens": 0,
+            "nonCached": 1329,
+            "processed": 1329,
+            "costUSD": 0.00014010000000000002,
+            "provider": "firstParty",
+            "costBasis": "list",
+            "canonicalModel": "claude-haiku-5-5"
+          },
+          "claude-sonnet-5-5": {
+            "inputTokens": 8,
+            "outputTokens": 4307,
+            "cacheCreationInputTokens": 16043,
+            "cacheReadInputTokens": 117872,
+            "nonCached": 20358,
+            "processed": 138230,
+            "costUSD": 0.1190452,
+            "provider": "firstParty",
+            "costBasis": "list",
+            "canonicalModel": "claude-sonnet-5-5"
+          }
+        },
+        "unallocatedUsage": {
+          "inputTokens": 1311,
+          "outputTokens": 3876,
+          "cacheCreationInputTokens": 0,
+          "cacheReadInputTokens": 0,
+          "nonCached": 5187,
+          "processed": 5187,
+          "basis": "wholeTreeUsage - (observed mainAgentUsage + observed subagentUsage)"
+        },
+        "cost": {
+          "providerReportedCost": 0.1191853,
+          "estimatedCost": null,
+          "costScope": "single-cli-invocation",
+          "costAccountingStatus": "COMPLETE",
+          "costAccountingMethod": "result.total_cost_usd reconciled with sum(result.modelUsage[].costUSD)",
+          "costSource": "result.total_cost_usd",
+          "currency": "USD",
+          "reasons": []
+        },
+        "dedupe": {
+          "assistantEvents": 14,
+          "uniqueAssistantMessages": 4,
+          "duplicateAssistantEvents": 10,
+          "unidentifiedAssistantEvents": 0,
+          "assistantUsageGaps": 0,
+          "assistantConflicts": 0,
+          "outOfScopeAssistantEvents": 0,
+          "untaggedAssistantEvents": 0,
+          "resultEvents": 1,
+          "aggregateResultEvents": 1,
+          "duplicateResultSnapshots": 0,
+          "conflictingResultSnapshots": 0,
+          "distinctResultSnapshots": 1,
+          "taskStartedSubagents": 0
+        },
+        "reasons": [
+          "agent allocation partial: observed main/sub split is not certified; unallocated outputTokens=3876, inputTokens=1311; no subagent events observed (subagent usage not claimed zero)"
+        ]
+      }
+    }
+  ],
+  "accounting": {
+    "scope": "whole-tree",
+    "runtime": "claude",
+    "turnCount": 1,
+    "sessionId": "a216b502-50b5-4ff9-ac7b-9197dd1f31c3",
+    "sessionIds": [
+      "a216b502-50b5-4ff9-ac7b-9197dd1f31c3"
+    ],
+    "sessionIdentity": "COMPLETE",
+    "accountingStatus": "COMPLETE",
+    "wholeTreeStatus": "COMPLETE",
+    "agentAllocationStatus": "PARTIAL",
+    "schemaValidity": "VALID",
+    "accountingValidity": "VALID",
+    "aggregationCompleteness": "COMPLETE",
+    "provenance": {
+      "tokens": "result.modelUsage[model] summed across all models (whole-tree CLI aggregate)",
+      "split": "assistant.message.usage deduped by session + parent_tool_use_id + message.id (observed; not guaranteed complete)",
+      "cost": "result.total_cost_usd",
+      "dedupeKeys": [
+        "assistant: session_id + parent_tool_use_id + message.id",
+        "result: canonical snapshot of modelUsage + total_cost_usd"
+      ],
+      "resultUsage": "not used for whole-tree totals; result.usage covers only that result event's own calls"
+    },
+    "mainAgentUsage": {
+      "inputTokens": 8,
+      "outputTokens": 449,
+      "cacheCreationInputTokens": 16043,
+      "cacheReadInputTokens": 117872,
+      "nonCached": 16500,
+      "processed": 134372,
+      "messages": 4,
+      "model": "claude-sonnet-5-5",
+      "completeness": "COMPLETE"
+    },
+    "mainAgent": {
+      "agentId": "main",
+      "inputTokens": 8,
+      "outputTokens": 449,
+      "cacheCreationInputTokens": 16043,
+      "cacheReadInputTokens": 117872,
+      "nonCached": 16500,
+      "processed": 134372,
+      "messages": 4,
+      "model": "claude-sonnet-5-5",
+      "completeness": "COMPLETE",
+      "provenance": "assistant.message.usage (observed, deduped by session + message.id)"
+    },
+    "subagents": [],
+    "subagentUsage": {
+      "inputTokens": null,
+      "outputTokens": null,
+      "cacheCreationInputTokens": null,
+      "cacheReadInputTokens": null,
+      "nonCached": null,
+      "processed": null
+    },
+    "wholeTreeUsage": {
+      "inputTokens": 1319,
+      "outputTokens": 4325,
+      "cacheCreationInputTokens": 16043,
+      "cacheReadInputTokens": 117872,
+      "nonCached": 21687,
+      "processed": 139559,
+      "totalCostUsd": 0.1191853
+    },
+    "totalCostUsd": 0.1191853,
+    "perModelUsage": {
+      "claude-haiku-5-5": {
+        "inputTokens": 1311,
+        "outputTokens": 18,
+        "cacheCreationInputTokens": 0,
+        "cacheReadInputTokens": 0,
+        "nonCached": 1329,
+        "processed": 1329,
+        "costUSD": 0.00014010000000000002,
+        "provider": "firstParty",
+        "costBasis": "list",
+        "canonicalModel": "claude-haiku-5-5"
+      },
+      "claude-sonnet-5-5": {
+        "inputTokens": 8,
+        "outputTokens": 4307,
+        "cacheCreationInputTokens": 16043,
+        "cacheReadInputTokens": 117872,
+        "nonCached": 20358,
+        "processed": 138230,
+        "costUSD": 0.1190452,
+        "provider": "firstParty",
+        "costBasis": "list",
+        "canonicalModel": "claude-sonnet-5-5"
+      }
+    },
+    "unallocatedUsage": {
+      "inputTokens": 1311,
+      "outputTokens": 3876,
+      "cacheCreationInputTokens": 0,
+      "cacheReadInputTokens": 0,
+      "nonCached": 5187,
+      "processed": 5187,
+      "basis": "wholeTreeUsage - (observed mainAgentUsage + observed subagentUsage)"
+    },
+    "cost": {
+      "providerReportedCost": 0.1191853,
+      "estimatedCost": null,
+      "costScope": "single-cli-invocation",
+      "costAccountingStatus": "COMPLETE",
+      "costAccountingMethod": "result.total_cost_usd reconciled with sum(result.modelUsage[].costUSD)",
+      "costSource": "result.total_cost_usd",
+      "currency": "USD",
+      "reasons": []
+    },
+    "dedupe": {
+      "assistantEvents": 14,
+      "uniqueAssistantMessages": 4,
+      "duplicateAssistantEvents": 10,
+      "unidentifiedAssistantEvents": 0,
+      "assistantUsageGaps": 0,
+      "assistantConflicts": 0,
+      "outOfScopeAssistantEvents": 0,
+      "untaggedAssistantEvents": 0,
+      "resultEvents": 1,
+      "aggregateResultEvents": 1,
+      "duplicateResultSnapshots": 0,
+      "conflictingResultSnapshots": 0,
+      "distinctResultSnapshots": 1,
+      "taskStartedSubagents": 0
+    },
+    "reasons": [
+      "agent allocation partial: observed main/sub split is not certified; unallocated outputTokens=3876, inputTokens=1311; no subagent events observed (subagent usage not claimed zero)"
+    ]
+  },
+  "acceptance": {
+    "policy": "automated-scenario-checks",
+    "scenarioPass": true,
+    "acceptedTask": true,
+    "requiredChecks": [
+      "completed",
+      "probesAllTrue",
+      "testsPass",
+      "newTests",
+      "expectedAgents",
+      "noForbiddenAgents",
+      "buildPasses"
+    ],
+    "reviewPass": null,
+    "reviewStatus": "NOT_EVALUATED",
+    "reviewRequired": false,
+    "qaPass": null,
+    "qaStatus": "NOT_EVALUATED",
+    "qaRequired": false,
+    "basis": "acceptedTask means every automated scenario check passed (status PASS: completed, probes, tests, new tests, agent constraints, build); independent reviewer and QA verdicts are not evaluated by this harness"
+  }
+}

@@ -47,6 +47,15 @@ test('SKILL.md frontmatter and size limits', () => {
   assert.ok(body.includes('$ARGUMENTS'));
 });
 
+test('SKILL.md routes context efficiency without weakening safeguards', () => {
+  const src = text(skillDir, 'SKILL.md');
+  assert.match(src, /Context efficiency \(no guardrail weakening\)/);
+  assert.match(src, /one brief\/context pack per task or wave/);
+  assert.match(src, /Route once per task/);
+  assert.match(src, /run only affected targeted tests; run the full suite once at integration and once in isolated QA/);
+  assert.match(src, /Never drop required reviewers, isolated QA, approval gates, security checks, or tests to reduce tokens/);
+});
+
 test('every reference SKILL.md names exists, and no reference is orphaned', () => {
   const src = text(skillDir, 'SKILL.md');
   const named = new Set([...src.matchAll(/references\/([\w.-]+\.md)/g)].map((m) => m[1]));

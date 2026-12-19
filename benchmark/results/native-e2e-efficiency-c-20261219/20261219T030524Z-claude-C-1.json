@@ -22,8 +22,8 @@
         "costUsd": 0.040858
       }
     },
-    "firstTurnNonCached": 21657,
-    "readShareOfProcessed": 0.879
+    "firstTurnNonCached": 22986,
+    "readShareOfProcessed": 0.873
   },
   "repo": {
     "head": "f6aae223dab7375b1b739841ca65b5f0459d9ee0",
@@ -40,10 +40,10 @@
   "timeoutSecondsPerTurn": 1200,
   "totals": {
     "durationS": 29.4,
-    "nonCached": 21657,
-    "processed": 179564,
-    "input": 10,
-    "output": 4227,
+    "nonCached": 22986,
+    "processed": 180893,
+    "input": 1321,
+    "output": 4245,
     "cacheRead": 157907,
     "thinking": null,
     "costUsd": 0.1279,
@@ -113,12 +113,12 @@
       "timedOut": false,
       "exitCode": 0,
       "tokens": {
-        "input": 10,
-        "output": 4227,
+        "input": 1321,
+        "output": 4245,
         "cacheCreation": 17420,
         "cacheRead": 157907,
-        "nonCached": 21657,
-        "processed": 179564,
+        "nonCached": 22986,
+        "processed": 180893,
         "costUsd": 0.1279008
       },
       "permissionDenials": [],

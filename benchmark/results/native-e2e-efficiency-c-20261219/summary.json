@@ -1,6 +1,6 @@
 [
   {
-    "group": "claude | claude-sonnet-5-5 | C (COORDINATED) [direct] | f6aae22+dirty",
+    "group": "claude | claude-sonnet-5-5 | C (COORDINATED) [direct] | f6aae22+dirty | cache:warm",
     "campaign": {
       "commit": "f6aae223dab7375b1b739841ca65b5f0459d9ee0",
       "dirty": true
@@ -21,26 +21,101 @@
       "p95": null
     },
     "nonCached": {
-      "median": 21361,
-      "mean": 21398,
+      "median": 22690,
+      "mean": 22727,
       "range": {
-        "min": 21176,
-        "max": 21657
+        "min": 22505,
+        "max": 22986
       }
     },
     "processed": {
-      "median": 178991,
-      "mean": 178717
+      "median": 180320,
+      "mean": 180046
     },
     "perPass": {
       "passes": 3,
       "costUsd": 0.1267,
-      "nonCached": 21398
+      "nonCached": 22727
+    },
+    "acceptance": {
+      "scenarioPass": 3,
+      "acceptedTask": 3,
+      "reviewPass": null,
+      "reviewEvaluated": 0,
+      "qaPass": null,
+      "qaEvaluated": 0,
+      "basis": "legacy record: status PASS treated as automated scenario pass; no acceptance object"
+    },
+    "costPerAcceptedTaskUsd": 0.1267,
+    "totalAttemptsCostUsd": 0.38,
+    "costPerAcceptedTaskBasis": "legacy: totals.costUsd (provider-reported total_cost_usd) of all attempts / accepted tasks; no accounting object on these records",
+    "accounting": {
+      "recordsWithAccounting": 0,
+      "legacyRecords": 3,
+      "statuses": {
+        "COMPLETE": 0,
+        "PARTIAL": 0,
+        "NONE": 0,
+        "INVALID": 0,
+        "UNKNOWN": 0
+      },
+      "wholeTreeCompleteRecords": 0,
+      "completeRecords": 0,
+      "wholeTree": {
+        "records": 0,
+        "inputTokens": null,
+        "outputTokens": null,
+        "cacheCreationInputTokens": null,
+        "cacheReadInputTokens": null,
+        "nonCached": null,
+        "processed": null
+      },
+      "mainAgentObserved": {
+        "records": 0,
+        "inputTokens": null,
+        "outputTokens": null,
+        "cacheCreationInputTokens": null,
+        "cacheReadInputTokens": null,
+        "nonCached": null,
+        "processed": null
+      },
+      "subagentObserved": {
+        "records": 0,
+        "inputTokens": null,
+        "outputTokens": null,
+        "cacheCreationInputTokens": null,
+        "cacheReadInputTokens": null,
+        "nonCached": null,
+        "processed": null
+      },
+      "unallocatedObserved": {
+        "records": 0,
+        "inputTokens": null,
+        "outputTokens": null,
+        "cacheCreationInputTokens": null,
+        "cacheReadInputTokens": null,
+        "nonCached": null,
+        "processed": null
+      },
+      "agentAllocation": {
+        "COMPLETE": 0,
+        "PARTIAL": 0,
+        "INVALID": 0,
+        "NONE": 0,
+        "UNKNOWN": 0
+      },
+      "perModel": {},
+      "cost": {
+        "providerReportedRecords": 0,
+        "completeRecords": 0,
+        "estimatedCostRecords": 0
+      }
     },
     "cache": {
       "controlled": true,
+      "experiment": "warm",
       "readShareOfProcessed": {
-        "median": 0.881
+        "median": 0.874
       }
     },
     "quality": {
@@ -70,7 +145,7 @@
     }
   },
   {
-    "group": "claude | claude-sonnet-5-5 | C (COORDINATED) | f6aae22+dirty",
+    "group": "claude | claude-sonnet-5-5 | C (COORDINATED) | f6aae22+dirty | cache:warm",
     "campaign": {
       "commit": "f6aae223dab7375b1b739841ca65b5f0459d9ee0",
       "dirty": true
@@ -91,26 +166,101 @@
       "p95": null
     },
     "nonCached": {
-      "median": 6266,
-      "mean": 14674,
+      "median": 66034,
+      "mean": 66369.33333333333,
       "range": {
-        "min": 3934,
-        "max": 33822
+        "min": 57950,
+        "max": 75124
       }
     },
     "processed": {
-      "median": 157894,
-      "mean": 193365
+      "median": 652422,
+      "mean": 634151
     },
     "perPass": {
       "passes": 3,
       "costUsd": 0.3534,
-      "nonCached": 14674
+      "nonCached": 66369
+    },
+    "acceptance": {
+      "scenarioPass": 3,
+      "acceptedTask": 3,
+      "reviewPass": null,
+      "reviewEvaluated": 0,
+      "qaPass": null,
+      "qaEvaluated": 0,
+      "basis": "legacy record: status PASS treated as automated scenario pass; no acceptance object"
+    },
+    "costPerAcceptedTaskUsd": 0.3534,
+    "totalAttemptsCostUsd": 1.0601,
+    "costPerAcceptedTaskBasis": "legacy: totals.costUsd (provider-reported total_cost_usd) of all attempts / accepted tasks; no accounting object on these records",
+    "accounting": {
+      "recordsWithAccounting": 0,
+      "legacyRecords": 3,
+      "statuses": {
+        "COMPLETE": 0,
+        "PARTIAL": 0,
+        "NONE": 0,
+        "INVALID": 0,
+        "UNKNOWN": 0
+      },
+      "wholeTreeCompleteRecords": 0,
+      "completeRecords": 0,
+      "wholeTree": {
+        "records": 0,
+        "inputTokens": null,
+        "outputTokens": null,
+        "cacheCreationInputTokens": null,
+        "cacheReadInputTokens": null,
+        "nonCached": null,
+        "processed": null
+      },
+      "mainAgentObserved": {
+        "records": 0,
+        "inputTokens": null,
+        "outputTokens": null,
+        "cacheCreationInputTokens": null,
+        "cacheReadInputTokens": null,
+        "nonCached": null,
+        "processed": null
+      },
+      "subagentObserved": {
+        "records": 0,
+        "inputTokens": null,
+        "outputTokens": null,
+        "cacheCreationInputTokens": null,
+        "cacheReadInputTokens": null,
+        "nonCached": null,
+        "processed": null
+      },
+      "unallocatedObserved": {
+        "records": 0,
+        "inputTokens": null,
+        "outputTokens": null,
+        "cacheCreationInputTokens": null,
+        "cacheReadInputTokens": null,
+        "nonCached": null,
+        "processed": null
+      },
+      "agentAllocation": {
+        "COMPLETE": 0,
+        "PARTIAL": 0,
+        "INVALID": 0,
+        "NONE": 0,
+        "UNKNOWN": 0
+      },
+      "perModel": {},
+      "cost": {
+        "providerReportedRecords": 0,
+        "completeRecords": 0,
+        "estimatedCostRecords": 0
+      }
     },
     "cache": {
       "controlled": true,
+      "experiment": "warm",
       "readShareOfProcessed": {
-        "median": 0.96
+        "median": 0.887
       }
     },
     "quality": {
@@ -120,7 +270,7 @@
       "buildChecked": 3
     },
     "cacheRead": {
-      "median": 151628
+      "median": 591339
     },
     "costUsd": {
       "median": 0.3523

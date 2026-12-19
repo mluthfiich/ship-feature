@@ -1,0 +1,450 @@
+[
+  {
+    "group": "claude | claude-sonnet-5-5 | C (COORDINATED) [direct] | 70d6bb4+dirty | cache:warm",
+    "campaign": {
+      "commit": "70d6bb49c2ce8d14535b0fc4e4696b1bbf3fb2f4",
+      "dirty": true
+    },
+    "runs": 10,
+    "pass": 10,
+    "fail": 0,
+    "blocked": 0,
+    "error": 0,
+    "timeout": 0,
+    "latencyS": {
+      "median": 31.7,
+      "mean": 31.169999999999998,
+      "range": {
+        "min": 29,
+        "max": 33.2
+      },
+      "p95": null
+    },
+    "nonCached": {
+      "median": 22769.5,
+      "mean": 22624.8,
+      "range": {
+        "min": 21687,
+        "max": 24049
+      }
+    },
+    "processed": {
+      "median": 178733,
+      "mean": 171519.7
+    },
+    "perPass": {
+      "passes": 10,
+      "costUsd": 0.1263,
+      "nonCached": 22625
+    },
+    "acceptance": {
+      "scenarioPass": 10,
+      "acceptedTask": 10,
+      "reviewPass": null,
+      "reviewEvaluated": 0,
+      "qaPass": null,
+      "qaEvaluated": 0,
+      "basis": "acceptedTask means every automated scenario check passed (status PASS: completed, probes, tests, new tests, agent constraints, build); independent reviewer and QA verdicts are not evaluated by this harness"
+    },
+    "costPerAcceptedTaskUsd": 0.1263,
+    "totalAttemptsCostUsd": 1.2626,
+    "costPerAcceptedTaskBasis": "accounting: provider-reported cost (result.total_cost_usd reconciled with result.modelUsage) of all attempts / accepted tasks",
+    "accounting": {
+      "recordsWithAccounting": 10,
+      "legacyRecords": 0,
+      "statuses": {
+        "COMPLETE": 10,
+        "PARTIAL": 0,
+        "NONE": 0,
+        "INVALID": 0,
+        "UNKNOWN": 0
+      },
+      "wholeTreeCompleteRecords": 10,
+      "completeRecords": 10,
+      "wholeTree": {
+        "records": 10,
+        "inputTokens": 1321,
+        "outputTokens": 4334,
+        "cacheCreationInputTokens": 17037,
+        "cacheReadInputTokens": 156365,
+        "nonCached": 22769.5,
+        "processed": 178733
+      },
+      "mainAgentObserved": {
+        "records": 10,
+        "inputTokens": 10,
+        "outputTokens": 501.5,
+        "cacheCreationInputTokens": 17037,
+        "cacheReadInputTokens": 156365,
+        "nonCached": 17532.5,
+        "processed": 173737
+      },
+      "subagentObserved": {
+        "records": 0,
+        "inputTokens": null,
+        "outputTokens": null,
+        "cacheCreationInputTokens": null,
+        "cacheReadInputTokens": null,
+        "nonCached": null,
+        "processed": null
+      },
+      "unallocatedObserved": {
+        "records": 10,
+        "inputTokens": 1311,
+        "outputTokens": 3843.5,
+        "cacheCreationInputTokens": 0,
+        "cacheReadInputTokens": 0,
+        "nonCached": 5154.5,
+        "processed": 5154.5
+      },
+      "agentAllocation": {
+        "COMPLETE": 0,
+        "PARTIAL": 10,
+        "INVALID": 0,
+        "NONE": 0,
+        "UNKNOWN": 0
+      },
+      "perModel": {
+        "claude-haiku-5-5": {
+          "records": 10,
+          "inputTokens": {
+            "median": 1311,
+            "range": {
+              "min": 1311,
+              "max": 1311
+            }
+          },
+          "outputTokens": {
+            "median": 18,
+            "range": {
+              "min": 18,
+              "max": 18
+            }
+          },
+          "cacheCreationInputTokens": {
+            "median": 0,
+            "range": {
+              "min": 0,
+              "max": 0
+            }
+          },
+          "cacheReadInputTokens": {
+            "median": 0,
+            "range": {
+              "min": 0,
+              "max": 0
+            }
+          },
+          "nonCached": {
+            "median": 1329,
+            "range": {
+              "min": 1329,
+              "max": 1329
+            }
+          },
+          "processed": {
+            "median": 1329,
+            "range": {
+              "min": 1329,
+              "max": 1329
+            }
+          },
+          "costUSD": {
+            "median": 0.00014010000000000002,
+            "range": {
+              "min": 0.00014010000000000002,
+              "max": 0.00014010000000000002
+            }
+          }
+        },
+        "claude-sonnet-5-5": {
+          "records": 10,
+          "inputTokens": {
+            "median": 10,
+            "range": {
+              "min": 8,
+              "max": 12
+            }
+          },
+          "outputTokens": {
+            "median": 4316,
+            "range": {
+              "min": 4114,
+              "max": 4681
+            }
+          },
+          "cacheCreationInputTokens": {
+            "median": 17037,
+            "range": {
+              "min": 16043,
+              "max": 18221
+            }
+          },
+          "cacheReadInputTokens": {
+            "median": 156365,
+            "range": {
+              "min": 117858,
+              "max": 193994
+            }
+          },
+          "nonCached": {
+            "median": 21440.5,
+            "range": {
+              "min": 20358,
+              "max": 22720
+            }
+          },
+          "processed": {
+            "median": 177404,
+            "range": {
+              "min": 138230,
+              "max": 215757
+            }
+          },
+          "costUSD": {
+            "median": 0.1257052,
+            "range": {
+              "min": 0.1190452,
+              "max": 0.1335626
+            }
+          }
+        }
+      },
+      "cost": {
+        "providerReportedRecords": 10,
+        "completeRecords": 10,
+        "estimatedCostRecords": 0
+      }
+    },
+    "cache": {
+      "controlled": true,
+      "experiment": "warm",
+      "readShareOfProcessed": {
+        "median": 0.87
+      }
+    },
+    "quality": {
+      "probesPassRate": 1,
+      "newTestsMedian": 4,
+      "buildPasses": 10,
+      "buildChecked": 10
+    },
+    "cacheRead": {
+      "median": 156365
+    },
+    "costUsd": {
+      "median": 0.12585000000000002
+    },
+    "agents": {
+      "median": 0
+    },
+    "tools": {
+      "median": 13
+    },
+    "retries": 0,
+    "methodology": {
+      "runs": 10,
+      "tddRedFirst": "0/10",
+      "tddGreenAfterLastEdit": "10/10",
+      "srcRatioMedian": 1.02
+    }
+  },
+  {
+    "group": "claude | claude-sonnet-5-5 | C (COORDINATED) | 70d6bb4+dirty | cache:warm",
+    "campaign": {
+      "commit": "70d6bb49c2ce8d14535b0fc4e4696b1bbf3fb2f4",
+      "dirty": true
+    },
+    "runs": 10,
+    "pass": 8,
+    "fail": 1,
+    "blocked": 1,
+    "error": 0,
+    "timeout": 0,
+    "latencyS": {
+      "median": 76.3,
+      "mean": 94.76666666666665,
+      "range": {
+        "min": 11.5,
+        "max": 217.2
+      },
+      "p95": null
+    },
+    "nonCached": {
+      "median": 62478,
+      "mean": 58038,
+      "range": {
+        "min": 22129,
+        "max": 70559
+      }
+    },
+    "processed": {
+      "median": 559520,
+      "mean": 570976
+    },
+    "perPass": {
+      "passes": 8,
+      "costUsd": 0.3566,
+      "nonCached": 65293
+    },
+    "acceptance": {
+      "scenarioPass": 8,
+      "acceptedTask": 8,
+      "reviewPass": null,
+      "reviewEvaluated": 0,
+      "qaPass": null,
+      "qaEvaluated": 0,
+      "basis": "acceptedTask means every automated scenario check passed (status PASS: completed, probes, tests, new tests, agent constraints, build); independent reviewer and QA verdicts are not evaluated by this harness"
+    },
+    "costPerAcceptedTaskUsd": 0.3917,
+    "totalAttemptsCostUsd": 3.1339,
+    "costPerAcceptedTaskBasis": "accounting: provider-reported cost (result.total_cost_usd reconciled with result.modelUsage) of all attempts / accepted tasks",
+    "accounting": {
+      "recordsWithAccounting": 10,
+      "legacyRecords": 0,
+      "statuses": {
+        "COMPLETE": 10,
+        "PARTIAL": 0,
+        "NONE": 0,
+        "INVALID": 0,
+        "UNKNOWN": 0
+      },
+      "wholeTreeCompleteRecords": 9,
+      "completeRecords": 9,
+      "wholeTree": {
+        "records": 9,
+        "inputTokens": 36,
+        "outputTokens": 10740,
+        "cacheCreationInputTokens": 50623,
+        "cacheReadInputTokens": 497042,
+        "nonCached": 62478,
+        "processed": 559520
+      },
+      "mainAgentObserved": {
+        "records": 9,
+        "inputTokens": 16,
+        "outputTokens": 853,
+        "cacheCreationInputTokens": 30833,
+        "cacheReadInputTokens": 350369,
+        "nonCached": 31815,
+        "processed": 384247
+      },
+      "subagentObserved": {
+        "records": 8,
+        "inputTokens": 20,
+        "outputTokens": 1744.5,
+        "cacheCreationInputTokens": 18079,
+        "cacheReadInputTokens": 138576,
+        "nonCached": 19801.5,
+        "processed": 162199
+      },
+      "unallocatedObserved": {
+        "records": 9,
+        "inputTokens": 0,
+        "outputTokens": 8488,
+        "cacheCreationInputTokens": 0,
+        "cacheReadInputTokens": 0,
+        "nonCached": 8488,
+        "processed": 8488
+      },
+      "agentAllocation": {
+        "COMPLETE": 0,
+        "PARTIAL": 9,
+        "INVALID": 0,
+        "NONE": 0,
+        "UNKNOWN": 0
+      },
+      "perModel": {
+        "claude-sonnet-5-5": {
+          "records": 9,
+          "inputTokens": {
+            "median": 36,
+            "range": {
+              "min": 6,
+              "max": 48
+            }
+          },
+          "outputTokens": {
+            "median": 10740,
+            "range": {
+              "min": 1042,
+              "max": 11919
+            }
+          },
+          "cacheCreationInputTokens": {
+            "median": 50623,
+            "range": {
+              "min": 21081,
+              "max": 59910
+            }
+          },
+          "cacheReadInputTokens": {
+            "median": 497042,
+            "range": {
+              "min": 104111,
+              "max": 751218
+            }
+          },
+          "nonCached": {
+            "median": 62478,
+            "range": {
+              "min": 22129,
+              "max": 70559
+            }
+          },
+          "processed": {
+            "median": 559520,
+            "range": {
+              "min": 126240,
+              "max": 814893
+            }
+          },
+          "costUSD": {
+            "median": 0.3341564,
+            "range": {
+              "min": 0.10516710000000001,
+              "max": 0.37332879999999996
+            }
+          }
+        }
+      },
+      "cost": {
+        "providerReportedRecords": 9,
+        "completeRecords": 9,
+        "estimatedCostRecords": 0
+      }
+    },
+    "cache": {
+      "controlled": true,
+      "experiment": "warm",
+      "readShareOfProcessed": {
+        "median": 0.8905000000000001
+      }
+    },
+    "quality": {
+      "probesPassRate": 0.8888888888888888,
+      "newTestsMedian": 19,
+      "buildPasses": 9,
+      "buildChecked": 9
+    },
+    "cacheRead": {
+      "median": 497042
+    },
+    "costUsd": {
+      "median": 0.3342
+    },
+    "agents": {
+      "median": 2
+    },
+    "tools": {
+      "median": 30
+    },
+    "retries": 0,
+    "methodology": {
+      "runs": 9,
+      "tddRedFirst": "8/9",
+      "tddGreenAfterLastEdit": "8/9",
+      "srcRatioMedian": 0.95
+    }
+  }
+]

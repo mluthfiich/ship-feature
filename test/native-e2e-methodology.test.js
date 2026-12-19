@@ -233,3 +233,64 @@ test('a warm-up turn controls cache before the measured turns and its usage stay
     assert.equal(cold.cache.warmup, null);
   } finally { for (const x of [out, raw, project]) if (x) fs.rmSync(x, { recursive: true, force: true }); }
 });
+
+test('runOnce records whole-tree accounting from raw stream events and keeps acceptance separate', async () => {
+  const out = fs.mkdtempSync(path.join(os.tmpdir(), 'sf-meth-out-'));
+  const raw = fs.mkdtempSync(path.join(os.tmpdir(), 'sf-meth-raw-'));
+  let project;
+  const events = [
+    { type: 'system', subtype: 'task_started', session_id: 's1', tool_use_id: 'tu1', subagent_type: 'backend-engineer', task_id: 't1' },
+    { type: 'assistant', session_id: 's1', parent_tool_use_id: null, message: { id: 'm1', model: 'claude-sonnet-5-5', usage: { input_tokens: 10, output_tokens: 100, cache_creation_input_tokens: 500, cache_read_input_tokens: 2000 } } },
+    { type: 'assistant', session_id: 's1', parent_tool_use_id: 'tu1', message: { id: 'm2', model: 'claude-sonnet-5-5', usage: { input_tokens: 5, output_tokens: 50, cache_creation_input_tokens: 100, cache_read_input_tokens: 500 } } },
+    { type: 'result', subtype: 'success', session_id: 's1', total_cost_usd: 0.05, modelUsage: { 'claude-sonnet-5-5': { inputTokens: 15, outputTokens: 200, cacheCreationInputTokens: 600, cacheReadInputTokens: 2500, costUSD: 0.05 } }, usage: { input_tokens: 15, output_tokens: 150, cache_creation_input_tokens: 600, cache_read_input_tokens: 2500 } },
+  ];
+  try {
+    const record = await runOnce('claude', 'Q', 'test-model', 1, out, {
+      rawDir: raw,
+      setup: () => { project = repo(); return project; },
+      runTurn: async () => ({ ...turn(events.map((e) => JSON.stringify(e))), session: 's1' }),
+    });
+    assert.equal(record.status, 'FAIL');
+    assert.equal(record.accounting.accountingStatus, 'COMPLETE');
+    assert.equal(record.accounting.wholeTreeStatus, 'COMPLETE');
+    assert.equal(record.accounting.agentAllocationStatus, 'PARTIAL', 'observed split leaves 50 output tokens unallocated');
+    assert.equal(record.totals.input, 15);
+    assert.equal(record.totals.output, 200);
+    assert.equal(record.totals.cacheCreation, 600);
+    assert.equal(record.totals.cacheRead, 2500);
+    assert.equal(record.totals.processed, 3315);
+    assert.equal(record.totals.costUsd, 0.05);
+    assert.equal(record.accounting.mainAgentUsage.outputTokens, 100);
+    assert.equal(record.accounting.subagents.length, 1);
+    assert.equal(record.accounting.subagents[0].agentId, 'backend-engineer');
+    assert.equal(record.accounting.unallocatedUsage.outputTokens, 50);
+    assert.equal(record.turns[0].accounting.accountingStatus, 'COMPLETE', 'per-turn accounting is kept');
+    assert.equal(record.accounting.cost.providerReportedCost, 0.05);
+    assert.equal(record.accounting.cost.estimatedCost, null);
+    assert.equal(record.acceptance.scenarioPass, false);
+    assert.equal(record.acceptance.acceptedTask, false);
+    assert.equal(record.acceptance.reviewPass, null);
+    assert.equal(record.acceptance.qaPass, null);
+    assert.equal(record.acceptance.reviewStatus, 'NOT_EVALUATED');
+    assert.equal(record.acceptance.qaStatus, 'NOT_EVALUATED');
+    assert.match(record.acceptance.basis, /independent reviewer and QA verdicts are not evaluated/);
+    assert.equal(record.cache.experiment, 'uncontrolled');
+  } finally { for (const x of [out, raw, project]) if (x) fs.rmSync(x, { recursive: true, force: true }); }
+});
+
+test('the final src and test change is saved next to the run record', async () => {
+  const out = fs.mkdtempSync(path.join(os.tmpdir(), 'sf-meth-out-'));
+  const raw = fs.mkdtempSync(path.join(os.tmpdir(), 'sf-meth-raw-'));
+  let project;
+  try {
+    const record = await runOnce('claude', 'Q', 'test-model', 1, out, {
+      rawDir: raw,
+      setup: () => { project = repo(); return project; },
+      runTurn: async ({ dir }) => { fs.writeFileSync(path.join(dir, 'src', 'a.js'), 'one\ntwo\nthree\nfour\n'); return turn([]); },
+    });
+    assert.equal(record.artifacts.patch, `${record.run_id}.patch`);
+    const patch = fs.readFileSync(path.join(out, record.artifacts.patch), 'utf8');
+    assert.match(patch, /\+\+\+ b\/src\/a\.js/);
+    assert.match(patch, /\+four/);
+  } finally { for (const x of [out, raw, project]) if (x) fs.rmSync(x, { recursive: true, force: true }); }
+});

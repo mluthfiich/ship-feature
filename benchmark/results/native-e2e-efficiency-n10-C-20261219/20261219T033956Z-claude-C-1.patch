@@ -1,0 +1,203 @@
+diff --git a/src/api/items.js b/src/api/items.js
+index 2feb966..2e71c1c 100644
+--- a/src/api/items.js
++++ b/src/api/items.js
+@@ -8,12 +8,41 @@ export function getItem(id) {
+   return ITEMS.find((item) => item.id === id);
+ }
+ 
++const DEFAULT_PAGE = 1;
++const DEFAULT_PAGE_SIZE = 10;
++const MAX_PAGE_SIZE = 50;
++
++function parsePositiveInt(raw, name, fallback, max) {
++  if (raw === null) return { value: fallback };
++  if (!/^[1-9]\d*$/.test(raw)) return { error: `${name} must be a positive integer` };
++  const value = Number(raw);
++  if (!Number.isSafeInteger(value)) return { error: `${name} must be a positive integer` };
++  if (max && value > max) return { error: `${name} must be at most ${max}` };
++  return { value };
++}
++
++export function listItemsPage(searchParams) {
++  const p = parsePositiveInt(searchParams.get('page'), 'page', DEFAULT_PAGE);
++  if (p.error) return { ok: false, error: { code: 'VALIDATION_ERROR', message: p.error } };
++  const s = parsePositiveInt(searchParams.get('pageSize'), 'pageSize', DEFAULT_PAGE_SIZE, MAX_PAGE_SIZE);
++  if (s.error) return { ok: false, error: { code: 'VALIDATION_ERROR', message: s.error } };
++  const all = listItems();
++  const start = (p.value - 1) * s.value;
++  return {
++    ok: true,
++    data: { items: all.slice(start, start + s.value), total: all.length, page: p.value, pageSize: s.value },
++  };
++}
++
+ export function handleItems(url) {
+   const match = /^\/api\/items\/(\d+)$/.exec(url.pathname);
+   if (match) {
+     const item = getItem(Number(match[1]));
+     return { status: 200, body: { id: item.id, name: item.name } };
+   }
+-  if (url.pathname === '/api/items') return { status: 200, body: { items: listItems() } };
++  if (url.pathname === '/api/items') {
++    const r = listItemsPage(url.searchParams);
++    return r.ok ? { status: 200, body: r.data } : { status: 400, body: { error: r.error } };
++  }
+   return null;
+ }
+diff --git a/src/server.js b/src/server.js
+index 91d4c14..0046f06 100644
+--- a/src/server.js
++++ b/src/server.js
+@@ -1,5 +1,5 @@
+ import http from 'node:http';
+-import { handleItems, listItems } from './api/items.js';
++import { handleItems, listItemsPage } from './api/items.js';
+ import { renderItemsView } from './ui/items-view.js';
+ 
+ export function createServer() {
+@@ -16,8 +16,14 @@ export function createServer() {
+ function route(req, res) {
+   const url = new URL(req.url, 'http://localhost');
+   if (url.pathname === '/items') {
++    const r = listItemsPage(url.searchParams);
++    if (!r.ok) {
++      res.writeHead(400, { 'Content-Type': 'application/json' });
++      return res.end(JSON.stringify({ error: r.error }));
++    }
++    const { items, page, pageSize, total } = r.data;
+     res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8' });
+-    return res.end(`<!doctype html><title>Items</title>${renderItemsView(listItems())}`);
++    return res.end(`<!doctype html><title>Items</title>${renderItemsView(items, { page, pageSize, total })}`);
+   }
+   const out = handleItems(url);
+   if (!out) {
+diff --git a/src/ui/items-view.js b/src/ui/items-view.js
+index 20c82a1..17d6865 100644
+--- a/src/ui/items-view.js
++++ b/src/ui/items-view.js
+@@ -1,6 +1,18 @@
+ const esc = (s) => String(s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]);
+ 
+-export function renderItemsView(items) {
++function renderNav({ page, pageSize, total }) {
++  const p = Number(page);
++  const s = Number(pageSize);
++  const t = Number(total);
++  const pages = Math.max(1, Math.ceil(t / s));
++  const link = (n, label) => `<a href="/items?page=${n}&pageSize=${s}">${label}</a>`;
++  const prev = p > 1 ? link(p - 1, 'Previous') : '';
++  const next = p * s < t ? link(p + 1, 'Next') : '';
++  return `<nav aria-label="Pagination">${prev}<span>Page ${p} of ${pages}</span>${next}</nav>`;
++}
++
++export function renderItemsView(items, meta) {
+   if (items.length === 0) return '<p role="status">No items yet.</p>';
+-  return `<ul>${items.map((i) => `<li data-id="${i.id}">${esc(i.name)}</li>`).join('')}</ul>`;
++  const list = `<ul>${items.map((i) => `<li data-id="${i.id}">${esc(i.name)}</li>`).join('')}</ul>`;
++  return meta ? list + renderNav(meta) : list;
+ }
+diff --git a/test/app.test.js b/test/app.test.js
+index 319ab65..bcf5089 100644
+--- a/test/app.test.js
++++ b/test/app.test.js
+@@ -21,6 +21,58 @@ test('GET /api/items returns items', async () => {
+   assert.ok(JSON.parse(r.text).items.length > 0);
+ });
+ 
++test('GET /api/items defaults to page 1, pageSize 10 with total', async () => {
++  const b = JSON.parse((await get('/api/items')).text);
++  assert.equal(b.page, 1);
++  assert.equal(b.pageSize, 10);
++  assert.equal(b.total, 35);
++  assert.equal(b.items.length, 10);
++  assert.equal(b.items[0].id, 1);
++});
++
++test('GET /api/items honors custom page and pageSize', async () => {
++  const r = await get('/api/items?page=2&pageSize=5');
++  assert.equal(r.status, 200);
++  const b = JSON.parse(r.text);
++  assert.deepEqual([b.page, b.pageSize, b.total], [2, 5, 35]);
++  assert.deepEqual(b.items.map((i) => i.id), [6, 7, 8, 9, 10]);
++});
++
++test('GET /api/items accepts pageSize=50', async () => {
++  const r = await get('/api/items?pageSize=50');
++  assert.equal(r.status, 200);
++  assert.equal(JSON.parse(r.text).items.length, 35);
++});
++
++test('GET /api/items page beyond range returns empty items', async () => {
++  const r = await get('/api/items?page=99');
++  assert.equal(r.status, 200);
++  const b = JSON.parse(r.text);
++  assert.deepEqual(b.items, []);
++  assert.equal(b.total, 35);
++});
++
++for (const q of ['page=0', 'page=-1', 'page=abc', 'page=1.5', 'page=', 'pageSize=0', 'pageSize=abc', 'pageSize=51']) {
++  test(`GET /api/items?${q} is a 400 VALIDATION_ERROR`, async () => {
++    const r = await get(`/api/items?${q}`);
++    assert.equal(r.status, 400);
++    const e = JSON.parse(r.text).error;
++    assert.equal(e.code, 'VALIDATION_ERROR');
++    assert.equal(typeof e.message, 'string');
++  });
++}
++
++test('GET /items?page=abc is a 400 VALIDATION_ERROR', async () => {
++  const r = await get('/items?page=abc');
++  assert.equal(r.status, 400);
++  assert.equal(JSON.parse(r.text).error.code, 'VALIDATION_ERROR');
++});
++
++test('GET /items with valid params returns 200 html', async () => {
++  const r = await get('/items?page=2&pageSize=5');
++  assert.equal(r.status, 200);
++});
++
+ test('GET /api/items/1 returns one item', async () => {
+   const r = await get('/api/items/1');
+   assert.equal(r.status, 200);
+diff --git a/test/items-view.test.js b/test/items-view.test.js
+new file mode 100644
+index 0000000..c0f0765
+--- /dev/null
++++ b/test/items-view.test.js
+@@ -0,0 +1,35 @@
++import test from 'node:test';
++import assert from 'node:assert/strict';
++import { renderItemsView } from '../src/ui/items-view.js';
++
++const items = [{ id: 1, name: 'a' }];
++
++test('first page has Next but not Previous', () => {
++  const h = renderItemsView(items, { page: 1, pageSize: 2, total: 5 });
++  assert.ok(h.includes('<nav aria-label="Pagination">'));
++  assert.ok(h.includes('href="/items?page=2&pageSize=2"'));
++  assert.ok(!h.includes('Previous</a>'));
++  assert.ok(h.includes('Page 1 of 3'));
++});
++
++test('middle page has both links', () => {
++  const h = renderItemsView(items, { page: 2, pageSize: 2, total: 5 });
++  assert.ok(h.includes('href="/items?page=1&pageSize=2">Previous</a>'));
++  assert.ok(h.includes('href="/items?page=3&pageSize=2">Next</a>'));
++  assert.ok(h.includes('Page 2 of 3'));
++});
++
++test('last page has Previous but not Next', () => {
++  const h = renderItemsView(items, { page: 3, pageSize: 2, total: 5 });
++  assert.ok(h.includes('>Previous</a>'));
++  assert.ok(!h.includes('Next</a>'));
++});
++
++test('one-arg call renders no nav', () => {
++  assert.ok(!renderItemsView(items).includes('<nav'));
++});
++
++test('escaping preserved with meta', () => {
++  const h = renderItemsView([{ id: 1, name: '<b>x</b>' }], { page: 1, pageSize: 1, total: 1 });
++  assert.ok(!h.includes('<b>'));
++});

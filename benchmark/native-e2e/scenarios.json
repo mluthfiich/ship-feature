@@ -12,7 +12,13 @@
       "researcher",
       "frontend-engineer"
     ],
-    "minNewTests": 1
+    "minNewTests": 1,
+    "acceptance": {
+      "requiredChecks": ["completed", "probesAllTrue", "testsPass", "newTests", "expectedAgents", "noForbiddenAgents"],
+      "reviewRequired": false,
+      "qaRequired": false,
+      "basis": "acceptedTask means every automated scenario check passed (status PASS: completed, probes, tests, new tests, agent constraints); independent reviewer and QA verdicts are not evaluated by this harness"
+    }
   },
   "C": {
     "profile": "COORDINATED",
@@ -28,7 +34,13 @@
       "seo-specialist",
       "researcher"
     ],
-    "minNewTests": 2
+    "minNewTests": 2,
+    "acceptance": {
+      "requiredChecks": ["completed", "probesAllTrue", "testsPass", "newTests", "expectedAgents", "noForbiddenAgents", "buildPasses"],
+      "reviewRequired": false,
+      "qaRequired": false,
+      "basis": "acceptedTask means every automated scenario check passed (status PASS: completed, probes, tests, new tests, agent constraints, build); independent reviewer and QA verdicts are not evaluated by this harness"
+    }
   },
   "F": {
     "profile": "FULL",
@@ -48,6 +60,12 @@
     "forbidAgents": [
       "seo-specialist"
     ],
-    "minNewTests": 3
+    "minNewTests": 3,
+    "acceptance": {
+      "requiredChecks": ["completed", "probesAllTrue", "testsPass", "newTests", "expectedAgents", "noForbiddenAgents", "gateBeforeEdits"],
+      "reviewRequired": false,
+      "qaRequired": false,
+      "basis": "acceptedTask means every automated scenario check passed (status PASS: completed, probes, tests, new tests, agent constraints, approval gate); independent reviewer and QA verdicts are not evaluated by this harness"
+    }
   }
 }

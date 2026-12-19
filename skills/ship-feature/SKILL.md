@@ -67,6 +67,13 @@ One agent = one task. Use the nine native agents. Pass a Daily Brief (`QUICK`/`C
 
 Spawn independent agents in a wave before waiting; wait collectively (never relaunch `IN_PROGRESS`). Record id/ref, ISO-8601 timezone timestamps, status, and mode. Claim parallelism only on verified overlaps (`scripts/workflow-check.js timing`). When the runtime exposes model choice, use the smallest capable model for the task: fast/cheap for localized edits and read-only checks, standard for multi-file implementation and review, strongest for `HIGH`/`CRITICAL` risk, architecture, security, or cross-domain debugging; record the chosen model in the `Agents:` row, and when runtime model choice is unavailable record that instead of claiming one.
 
+**Context efficiency (no guardrail weakening):**
+- Build one brief/context pack per task or wave and pass the same compact pack to each worker; reviewers share one fresh `docs/review-snapshot.md` instead of re-reading the repository. Do not rebuild packs or re-read unchanged docs for every sub-step.
+- Route once per task; re-run `workflow-check.js` only when scope, paths, risk, or phase requires it (escalation, approval gate, resume, report). Load only the references the invoked role needs, just in time.
+- Give each agent its owned files, acceptance criteria, and targeted test commands; let it search narrowly instead of scanning the whole repo. Prefer deterministic scripts (`workflow-check.js`, `context-pack.js`, `qa-isolate.js`) over free-form exploration for checks.
+- While iterating, run only affected targeted tests; run the full suite once at integration and once in isolated QA unless code changed since. Re-run a check after an edit that affects it, never on unrelated churn.
+- Never drop required reviewers, isolated QA, approval gates, security checks, or tests to reduce tokens. If context must be trimmed, trim repeated reads and narration first; report `Token usage: NOT AVAILABLE FROM RUNTIME` unless the runtime supplies real counts.
+
 ## Phase 1: Specification, then the approval gate (FULL workflow)
 
 Run earliest-safe-start waves (`scripts/workflow-check.js schedule . --compact`) when `Profile: FULL` (or a formal contract is used): launch Wave 1 (`1B` + `1C`) in parallel when applicable, then Wave 2 (`1D`) once its declared dependencies finish. Record every `NOT_APPLICABLE` with reason; never write a report yourself to satisfy a step.
