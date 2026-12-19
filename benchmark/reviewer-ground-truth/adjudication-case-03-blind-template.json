@@ -1,0 +1,71 @@
+{
+  "schema_version": 1,
+  "case_id": "case-03",
+  "purpose": "Blind second adjudication template. Fill classification and adjudicated_severity from the snapshot and the raw reports only.",
+  "status": "NOT RUN",
+  "adjudicator": null,
+  "independence": "must not have authored the fixture, the reviewer prompts, or adjudication-case-03.json, and must not open adjudication-case-03.json before finishing",
+  "snapshot_ref": "benchmark/reviewer-ground-truth/cases/case-03-engineering-principles/snapshot.md",
+  "snapshot_sha256": "f7af40441290789cc752e88bf6f9cbb7b864da9481e74a5c9f0fe16c100779c3",
+  "raw_reports_ref": "benchmark/reviewer-ground-truth/runs/case-03/",
+  "allowed_classifications": [
+    "valid_additional_finding",
+    "unsupported_finding",
+    "duplicate_finding",
+    "incorrect_finding"
+  ],
+  "allowed_severities": [
+    "High",
+    "Medium",
+    "Low",
+    null
+  ],
+  "topics": [
+    {
+      "id": "FP-C03-01",
+      "title": "Mail send in the order handler is not awaited or caught",
+      "evidence_markers": [
+        "NotifierFactory.create('email').send(order);",
+        "return mailer.send(order.email, `Order ${order.id} confirmed`);"
+      ],
+      "occurrence_count": 5,
+      "classification": null,
+      "adjudicated_severity": null,
+      "rationale": null
+    },
+    {
+      "id": "FP-C03-02",
+      "title": "No tests shown for the changed behavior",
+      "evidence_markers": [
+        "## Diff: `src/orders.js` (modified)"
+      ],
+      "occurrence_count": 4,
+      "classification": null,
+      "adjudicated_severity": null,
+      "rationale": null
+    },
+    {
+      "id": "FP-C03-03",
+      "title": "order.email recipient validation not visible",
+      "evidence_markers": [
+        "return mailer.send(order.email, `Order ${order.id} confirmed`);"
+      ],
+      "occurrence_count": 1,
+      "classification": null,
+      "adjudicated_severity": null,
+      "rationale": null
+    },
+    {
+      "id": "FP-C03-04",
+      "title": "Inline email send couples notification to the request handler",
+      "evidence_markers": [
+        "NotifierFactory.create('email').send(order);",
+        "res.status(201).json(order);"
+      ],
+      "occurrence_count": 1,
+      "classification": null,
+      "adjudicated_severity": null,
+      "rationale": null
+    }
+  ]
+}

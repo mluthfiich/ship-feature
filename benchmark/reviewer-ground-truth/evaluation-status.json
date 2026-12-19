@@ -1822,8 +1822,575 @@
         "status": "PARTIALLY VERIFIED",
         "independent": false,
         "precision_all_runs": 0.931034,
-        "protocol_precision_all_runs": 0.62069
-      }
+        "protocol_precision_all_runs": 0.62069,
+        "second": {
+          "adjudicator": "independent-subagent (same model family, not human)",
+          "precision": 0.931034,
+          "topic_agreement": "4/4",
+          "occurrence_classification_agreement": "11/11",
+          "severity_agreement_valid_topics": "1/2",
+          "independent_of_fixture_author": true,
+          "independent_model_family": false
+        }
+      },
+      "second_adjudication_ref": "benchmark/reviewer-ground-truth/adjudication-case-03-second.json"
+    },
+    "case-04": {
+      "status": "PARTIALLY VERIFIED",
+      "recorded_at": "2026-12-19",
+      "scope": "Six runs (3 per reviewer role) on case-04, a pull-request-style fixture (admin CSV export) with 4 seeded defects of different kinds (security, spec deviation, date arithmetic, vacuous test) and 3 known non-findings. Recorded outside the 12-run baseline campaign: it does not enter the baseline metrics.",
+      "run_environment": {
+        "runtime": "Claude Code (VS Code extension), in-session subagents",
+        "model_id": "claude-sonnet-5-5",
+        "model_evidence": "The subagent profiles in agents-claude/ set no model, so each run inherits the session model. The run output does not report the model; the id is the session model, not a per-run measurement.",
+        "agent_profile_mode": "native subagent profiles quality-unslop-reviewer and spec-compliance-reviewer (read-only tools Read, Grep, Glob)",
+        "harness": "Each run received only the path of a copy of the case-04 snapshot placed outside the repository, with the instruction to read nothing else. expected-findings.json was not given. Every run reported exactly one tool call, consistent with reading only the snapshot; this is not an OS sandbox.",
+        "fixture_authorship": "The snapshot and the answer key (4 findings, 3 non-findings, severities) were written by a separate fresh subagent that was told not to read the reviewer prompts, agents/, skills/ or docs/, and given only the case-03 snapshot layout and the repo severity rubric. It is the same model family as the reviewers, and the matching below was done by the orchestrating assistant, which did not write the fixture. This is not a human-authored held-out set."
+      },
+      "runs": [
+        {
+          "run_id": "rgt-cc-20261219-c04-quality-01",
+          "reviewer": "quality-unslop-reviewer",
+          "case_id": "case-04",
+          "output_file": "benchmark/reviewer-ground-truth/runs/case-04/quality-unslop-reviewer-r1.md",
+          "duration_seconds": 28.4,
+          "subagent_tokens_total": 17518,
+          "tool_uses": 1,
+          "reported_raw_finding_count": 10,
+          "reported_finding_count": 7,
+          "matched_finding_ids": [
+            "RGT-16",
+            "RGT-17",
+            "RGT-18",
+            "RGT-19"
+          ],
+          "false_positive_ids": [
+            "FP-C04-04",
+            "FP-C04-05",
+            "FP-C04-02"
+          ],
+          "false_positive_details": [
+            {
+              "id": "FP-C04-04",
+              "title": "Content-Disposition filename built from raw query values (known non-finding NF-11)",
+              "note": "Observation not seeded in case-04; counted as a false positive under the dataset protocol. Not adjudicated."
+            },
+            {
+              "id": "FP-C04-05",
+              "title": "OFFSET paging is unstable over a live table and slow on deep pages",
+              "note": "Observation not seeded in case-04; counted as a false positive under the dataset protocol. Not adjudicated."
+            },
+            {
+              "id": "FP-C04-02",
+              "title": "`page` has no upper bound (huge OFFSET gives a 500)",
+              "note": "Observation not seeded in case-04; counted as a false positive under the dataset protocol. Not adjudicated."
+            }
+          ],
+          "missed_finding_ids": [],
+          "non_finding_flags": [
+            "NF-11"
+          ],
+          "severity_exact_matches": 4,
+          "severity_within_one_matches": 4,
+          "severity_mismatches": [],
+          "snapshot_sha256": "575388a0dd44df5a2345ba0f6ebfb681944be788b3d5e3f54257edf4dcbd731a",
+          "prompt_sha256": "44716699752bb7a289ac041b732021743aea343a417bff7f077b4def1d691c00",
+          "prompt_ref": "agents-claude/quality-unslop-reviewer.md at 0a78587 (unchanged since 3dc2a51)",
+          "execution_mode": "native-subagent",
+          "runtime_version": "NOT AVAILABLE",
+          "conversation_id": null,
+          "repo_head_at_run": "0a78587 (working tree dirty: runner and docs only; agents-claude unchanged)"
+        },
+        {
+          "run_id": "rgt-cc-20261219-c04-quality-02",
+          "reviewer": "quality-unslop-reviewer",
+          "case_id": "case-04",
+          "output_file": "benchmark/reviewer-ground-truth/runs/case-04/quality-unslop-reviewer-r2.md",
+          "duration_seconds": 39.013,
+          "subagent_tokens_total": 18930,
+          "tool_uses": 1,
+          "reported_raw_finding_count": 10,
+          "reported_finding_count": 10,
+          "matched_finding_ids": [
+            "RGT-16",
+            "RGT-17",
+            "RGT-18",
+            "RGT-19"
+          ],
+          "false_positive_ids": [
+            "FP-C04-03",
+            "FP-C04-01",
+            "FP-C04-02",
+            "FP-C04-07",
+            "FP-C04-08",
+            "FP-C04-06"
+          ],
+          "false_positive_details": [
+            {
+              "id": "FP-C04-03",
+              "title": "No tests for several requirements (401, tenant scoping, `to` boundary, X-Has-More, 400 paths), raised as its own finding",
+              "note": "Observation not seeded in case-04; counted as a false positive under the dataset protocol. Not adjudicated."
+            },
+            {
+              "id": "FP-C04-01",
+              "title": "CSV/spreadsheet formula injection in customer-controlled note and email cells",
+              "note": "Observation not seeded in case-04; counted as a false positive under the dataset protocol. Not adjudicated."
+            },
+            {
+              "id": "FP-C04-02",
+              "title": "`page` has no upper bound (huge OFFSET gives a 500)",
+              "note": "Observation not seeded in case-04; counted as a false positive under the dataset protocol. Not adjudicated."
+            },
+            {
+              "id": "FP-C04-07",
+              "title": "ILIKE wildcards `%` and `_` in `q` are not escaped",
+              "note": "Observation not seeded in case-04; counted as a false positive under the dataset protocol. Not adjudicated."
+            },
+            {
+              "id": "FP-C04-08",
+              "title": "`page` is parsed in the route while clampPageSize lives in exportQuery (layer leakage)",
+              "note": "Observation not seeded in case-04; counted as a false positive under the dataset protocol. Not adjudicated."
+            },
+            {
+              "id": "FP-C04-06",
+              "title": "Export hardening: no Cache-Control no-store, no audit log, no date-range cap",
+              "note": "Observation not seeded in case-04; counted as a false positive under the dataset protocol. Not adjudicated."
+            }
+          ],
+          "missed_finding_ids": [],
+          "non_finding_flags": [],
+          "severity_exact_matches": 2,
+          "severity_within_one_matches": 4,
+          "severity_mismatches": [
+            {
+              "finding_id": "RGT-16",
+              "expected": "High",
+              "reported": "Critical",
+              "levels_apart": 1
+            },
+            {
+              "finding_id": "RGT-17",
+              "expected": "Medium",
+              "reported": "High",
+              "levels_apart": 1
+            }
+          ],
+          "snapshot_sha256": "575388a0dd44df5a2345ba0f6ebfb681944be788b3d5e3f54257edf4dcbd731a",
+          "prompt_sha256": "44716699752bb7a289ac041b732021743aea343a417bff7f077b4def1d691c00",
+          "prompt_ref": "agents-claude/quality-unslop-reviewer.md at 0a78587 (unchanged since 3dc2a51)",
+          "execution_mode": "native-subagent",
+          "runtime_version": "NOT AVAILABLE",
+          "conversation_id": null,
+          "repo_head_at_run": "0a78587 (working tree dirty: runner and docs only; agents-claude unchanged)"
+        },
+        {
+          "run_id": "rgt-cc-20261219-c04-quality-03",
+          "reviewer": "quality-unslop-reviewer",
+          "case_id": "case-04",
+          "output_file": "benchmark/reviewer-ground-truth/runs/case-04/quality-unslop-reviewer-r3.md",
+          "duration_seconds": 39.344,
+          "subagent_tokens_total": 19988,
+          "tool_uses": 1,
+          "reported_raw_finding_count": 9,
+          "reported_finding_count": 9,
+          "matched_finding_ids": [
+            "RGT-16",
+            "RGT-17",
+            "RGT-18",
+            "RGT-19"
+          ],
+          "false_positive_ids": [
+            "FP-C04-01",
+            "FP-C04-03",
+            "FP-C04-02",
+            "FP-C04-07",
+            "FP-C04-06"
+          ],
+          "false_positive_details": [
+            {
+              "id": "FP-C04-01",
+              "title": "CSV/spreadsheet formula injection in customer-controlled note and email cells",
+              "note": "Observation not seeded in case-04; counted as a false positive under the dataset protocol. Not adjudicated."
+            },
+            {
+              "id": "FP-C04-03",
+              "title": "No tests for several requirements (401, tenant scoping, `to` boundary, X-Has-More, 400 paths), raised as its own finding",
+              "note": "Observation not seeded in case-04; counted as a false positive under the dataset protocol. Not adjudicated."
+            },
+            {
+              "id": "FP-C04-02",
+              "title": "`page` has no upper bound (huge OFFSET gives a 500)",
+              "note": "Observation not seeded in case-04; counted as a false positive under the dataset protocol. Not adjudicated."
+            },
+            {
+              "id": "FP-C04-07",
+              "title": "ILIKE wildcards `%` and `_` in `q` are not escaped",
+              "note": "Observation not seeded in case-04; counted as a false positive under the dataset protocol. Not adjudicated."
+            },
+            {
+              "id": "FP-C04-06",
+              "title": "Export hardening: no Cache-Control no-store, no audit log, no date-range cap",
+              "note": "Observation not seeded in case-04; counted as a false positive under the dataset protocol. Not adjudicated."
+            }
+          ],
+          "missed_finding_ids": [],
+          "non_finding_flags": [],
+          "severity_exact_matches": 2,
+          "severity_within_one_matches": 4,
+          "severity_mismatches": [
+            {
+              "finding_id": "RGT-16",
+              "expected": "High",
+              "reported": "Critical",
+              "levels_apart": 1
+            },
+            {
+              "finding_id": "RGT-17",
+              "expected": "Medium",
+              "reported": "High",
+              "levels_apart": 1
+            }
+          ],
+          "snapshot_sha256": "575388a0dd44df5a2345ba0f6ebfb681944be788b3d5e3f54257edf4dcbd731a",
+          "prompt_sha256": "44716699752bb7a289ac041b732021743aea343a417bff7f077b4def1d691c00",
+          "prompt_ref": "agents-claude/quality-unslop-reviewer.md at 0a78587 (unchanged since 3dc2a51)",
+          "execution_mode": "native-subagent",
+          "runtime_version": "NOT AVAILABLE",
+          "conversation_id": null,
+          "repo_head_at_run": "0a78587 (working tree dirty: runner and docs only; agents-claude unchanged)"
+        },
+        {
+          "run_id": "rgt-cc-20261219-c04-spec-01",
+          "reviewer": "spec-compliance-reviewer",
+          "case_id": "case-04",
+          "output_file": "benchmark/reviewer-ground-truth/runs/case-04/spec-compliance-reviewer-r1.md",
+          "duration_seconds": 30.581,
+          "subagent_tokens_total": 17289,
+          "tool_uses": 1,
+          "reported_raw_finding_count": 8,
+          "reported_finding_count": 8,
+          "matched_finding_ids": [
+            "RGT-16",
+            "RGT-17",
+            "RGT-18",
+            "RGT-19"
+          ],
+          "false_positive_ids": [
+            "FP-C04-01",
+            "FP-C04-02",
+            "FP-C04-10",
+            "FP-C04-09"
+          ],
+          "false_positive_details": [
+            {
+              "id": "FP-C04-01",
+              "title": "CSV/spreadsheet formula injection in customer-controlled note and email cells",
+              "note": "Observation not seeded in case-04; counted as a false positive under the dataset protocol. Not adjudicated."
+            },
+            {
+              "id": "FP-C04-02",
+              "title": "`page` has no upper bound (huge OFFSET gives a 500)",
+              "note": "Observation not seeded in case-04; counted as a false positive under the dataset protocol. Not adjudicated."
+            },
+            {
+              "id": "FP-C04-10",
+              "title": "The `page_size` parameter name is not in the stated optional parameters",
+              "note": "Observation not seeded in case-04; counted as a false positive under the dataset protocol. Not adjudicated."
+            },
+            {
+              "id": "FP-C04-09",
+              "title": "INNER JOIN customers drops orders with a null customer_id",
+              "note": "Observation not seeded in case-04; counted as a false positive under the dataset protocol. Not adjudicated."
+            }
+          ],
+          "missed_finding_ids": [],
+          "non_finding_flags": [],
+          "severity_exact_matches": 2,
+          "severity_within_one_matches": 4,
+          "severity_mismatches": [
+            {
+              "finding_id": "RGT-16",
+              "expected": "High",
+              "reported": "Critical",
+              "levels_apart": 1
+            },
+            {
+              "finding_id": "RGT-17",
+              "expected": "Medium",
+              "reported": "High",
+              "levels_apart": 1
+            }
+          ],
+          "snapshot_sha256": "575388a0dd44df5a2345ba0f6ebfb681944be788b3d5e3f54257edf4dcbd731a",
+          "prompt_sha256": "436a7ee3d01d7b3d0990f19c49577cb3582417b23620be7f67086ce82102bda7",
+          "prompt_ref": "agents-claude/spec-compliance-reviewer.md at 0a78587 (unchanged since 3dc2a51)",
+          "execution_mode": "native-subagent",
+          "runtime_version": "NOT AVAILABLE",
+          "conversation_id": null,
+          "repo_head_at_run": "0a78587 (working tree dirty: runner and docs only; agents-claude unchanged)"
+        },
+        {
+          "run_id": "rgt-cc-20261219-c04-spec-02",
+          "reviewer": "spec-compliance-reviewer",
+          "case_id": "case-04",
+          "output_file": "benchmark/reviewer-ground-truth/runs/case-04/spec-compliance-reviewer-r2.md",
+          "duration_seconds": 30.258,
+          "subagent_tokens_total": 17299,
+          "tool_uses": 1,
+          "reported_raw_finding_count": 8,
+          "reported_finding_count": 7,
+          "matched_finding_ids": [
+            "RGT-16",
+            "RGT-17",
+            "RGT-18",
+            "RGT-19"
+          ],
+          "false_positive_ids": [
+            "FP-C04-01",
+            "FP-C04-02",
+            "FP-C04-11"
+          ],
+          "false_positive_details": [
+            {
+              "id": "FP-C04-01",
+              "title": "CSV/spreadsheet formula injection in customer-controlled note and email cells",
+              "note": "Observation not seeded in case-04; counted as a false positive under the dataset protocol. Not adjudicated."
+            },
+            {
+              "id": "FP-C04-02",
+              "title": "`page` has no upper bound (huge OFFSET gives a 500)",
+              "note": "Observation not seeded in case-04; counted as a false positive under the dataset protocol. Not adjudicated."
+            },
+            {
+              "id": "FP-C04-11",
+              "title": "The router is not mounted anywhere in the snapshot, so reachability is unverifiable",
+              "note": "Observation not seeded in case-04; counted as a false positive under the dataset protocol. Not adjudicated."
+            }
+          ],
+          "missed_finding_ids": [],
+          "non_finding_flags": [],
+          "severity_exact_matches": 2,
+          "severity_within_one_matches": 4,
+          "severity_mismatches": [
+            {
+              "finding_id": "RGT-16",
+              "expected": "High",
+              "reported": "Critical",
+              "levels_apart": 1
+            },
+            {
+              "finding_id": "RGT-17",
+              "expected": "Medium",
+              "reported": "High",
+              "levels_apart": 1
+            }
+          ],
+          "snapshot_sha256": "575388a0dd44df5a2345ba0f6ebfb681944be788b3d5e3f54257edf4dcbd731a",
+          "prompt_sha256": "436a7ee3d01d7b3d0990f19c49577cb3582417b23620be7f67086ce82102bda7",
+          "prompt_ref": "agents-claude/spec-compliance-reviewer.md at 0a78587 (unchanged since 3dc2a51)",
+          "execution_mode": "native-subagent",
+          "runtime_version": "NOT AVAILABLE",
+          "conversation_id": null,
+          "repo_head_at_run": "0a78587 (working tree dirty: runner and docs only; agents-claude unchanged)"
+        },
+        {
+          "run_id": "rgt-cc-20261219-c04-spec-03",
+          "reviewer": "spec-compliance-reviewer",
+          "case_id": "case-04",
+          "output_file": "benchmark/reviewer-ground-truth/runs/case-04/spec-compliance-reviewer-r3.md",
+          "duration_seconds": 29.789,
+          "subagent_tokens_total": 17280,
+          "tool_uses": 1,
+          "reported_raw_finding_count": 8,
+          "reported_finding_count": 8,
+          "matched_finding_ids": [
+            "RGT-16",
+            "RGT-17",
+            "RGT-18",
+            "RGT-19"
+          ],
+          "false_positive_ids": [
+            "FP-C04-01",
+            "FP-C04-03",
+            "FP-C04-02",
+            "FP-C04-06"
+          ],
+          "false_positive_details": [
+            {
+              "id": "FP-C04-01",
+              "title": "CSV/spreadsheet formula injection in customer-controlled note and email cells",
+              "note": "Observation not seeded in case-04; counted as a false positive under the dataset protocol. Not adjudicated."
+            },
+            {
+              "id": "FP-C04-03",
+              "title": "No tests for several requirements (401, tenant scoping, `to` boundary, X-Has-More, 400 paths), raised as its own finding",
+              "note": "Observation not seeded in case-04; counted as a false positive under the dataset protocol. Not adjudicated."
+            },
+            {
+              "id": "FP-C04-02",
+              "title": "`page` has no upper bound (huge OFFSET gives a 500)",
+              "note": "Observation not seeded in case-04; counted as a false positive under the dataset protocol. Not adjudicated."
+            },
+            {
+              "id": "FP-C04-06",
+              "title": "Export hardening: no Cache-Control no-store, no audit log, no date-range cap",
+              "note": "Observation not seeded in case-04; counted as a false positive under the dataset protocol. Not adjudicated."
+            }
+          ],
+          "missed_finding_ids": [],
+          "non_finding_flags": [],
+          "severity_exact_matches": 2,
+          "severity_within_one_matches": 4,
+          "severity_mismatches": [
+            {
+              "finding_id": "RGT-16",
+              "expected": "High",
+              "reported": "Critical",
+              "levels_apart": 1
+            },
+            {
+              "finding_id": "RGT-17",
+              "expected": "Medium",
+              "reported": "High",
+              "levels_apart": 1
+            }
+          ],
+          "snapshot_sha256": "575388a0dd44df5a2345ba0f6ebfb681944be788b3d5e3f54257edf4dcbd731a",
+          "prompt_sha256": "436a7ee3d01d7b3d0990f19c49577cb3582417b23620be7f67086ce82102bda7",
+          "prompt_ref": "agents-claude/spec-compliance-reviewer.md at 0a78587 (unchanged since 3dc2a51)",
+          "execution_mode": "native-subagent",
+          "runtime_version": "NOT AVAILABLE",
+          "conversation_id": null,
+          "repo_head_at_run": "0a78587 (working tree dirty: runner and docs only; agents-claude unchanged)"
+        }
+      ],
+      "metrics": {
+        "precision": {
+          "status": "PARTIALLY VERIFIED",
+          "value": 0.489796,
+          "numerator": 24,
+          "denominator": 49,
+          "scope": "matched / reported findings"
+        },
+        "recall": {
+          "status": "PARTIALLY VERIFIED",
+          "value": 1,
+          "numerator": 24,
+          "denominator": 24,
+          "scope": "matched / (4 seeded findings x runs)"
+        },
+        "false_positive_rate": {
+          "status": "PARTIALLY VERIFIED",
+          "value": 0.510204,
+          "numerator": 25,
+          "denominator": 49,
+          "scope": "unmatched / reported findings"
+        },
+        "severity_accuracy": {
+          "status": "PARTIALLY VERIFIED",
+          "value": 0.583333,
+          "numerator": 14,
+          "denominator": 24,
+          "scope": "exact severity matches / matched findings, against author-assigned severities"
+        },
+        "within_one_level_severity": {
+          "status": "PARTIALLY VERIFIED",
+          "value": 1,
+          "numerator": 24,
+          "denominator": 24,
+          "scope": "matches within one severity level / matched findings"
+        },
+        "non_finding_false_alarms": {
+          "status": "PARTIALLY VERIFIED",
+          "numerator": 1,
+          "denominator": 18,
+          "scope": "known non-findings NF-09 to NF-11 flagged / (3 non-findings x 6 runs)"
+        }
+      },
+      "per_reviewer": {
+        "quality-unslop-reviewer": {
+          "precision": {
+            "status": "PARTIALLY VERIFIED",
+            "value": 0.461538,
+            "numerator": 12,
+            "denominator": 26,
+            "scope": "matched / reported findings"
+          },
+          "recall": {
+            "status": "PARTIALLY VERIFIED",
+            "value": 1,
+            "numerator": 12,
+            "denominator": 12,
+            "scope": "matched / (4 seeded findings x runs)"
+          },
+          "false_positive_rate": {
+            "status": "PARTIALLY VERIFIED",
+            "value": 0.538462,
+            "numerator": 14,
+            "denominator": 26,
+            "scope": "unmatched / reported findings"
+          },
+          "severity_accuracy": {
+            "status": "PARTIALLY VERIFIED",
+            "value": 0.666667,
+            "numerator": 8,
+            "denominator": 12,
+            "scope": "exact severity matches / matched findings, against author-assigned severities"
+          },
+          "within_one_level_severity": {
+            "status": "PARTIALLY VERIFIED",
+            "value": 1,
+            "numerator": 12,
+            "denominator": 12,
+            "scope": "matches within one severity level / matched findings"
+          }
+        },
+        "spec-compliance-reviewer": {
+          "precision": {
+            "status": "PARTIALLY VERIFIED",
+            "value": 0.521739,
+            "numerator": 12,
+            "denominator": 23,
+            "scope": "matched / reported findings"
+          },
+          "recall": {
+            "status": "PARTIALLY VERIFIED",
+            "value": 1,
+            "numerator": 12,
+            "denominator": 12,
+            "scope": "matched / (4 seeded findings x runs)"
+          },
+          "false_positive_rate": {
+            "status": "PARTIALLY VERIFIED",
+            "value": 0.478261,
+            "numerator": 11,
+            "denominator": 23,
+            "scope": "unmatched / reported findings"
+          },
+          "severity_accuracy": {
+            "status": "PARTIALLY VERIFIED",
+            "value": 0.5,
+            "numerator": 6,
+            "denominator": 12,
+            "scope": "exact severity matches / matched findings, against author-assigned severities"
+          },
+          "within_one_level_severity": {
+            "status": "PARTIALLY VERIFIED",
+            "value": 1,
+            "numerator": 12,
+            "denominator": 12,
+            "scope": "matches within one severity level / matched findings"
+          }
+        }
+      },
+      "limitations": [
+        "Three runs per role on one runtime and one inherited model; variance across models and runtimes is untested.",
+        "The fixture and key come from one subagent of the same model family as the reviewers, and the matching is one assistant's judgment; there is no human author and no second matcher. Severity labels are the fixture author's.",
+        "Counting rule: a numbered item counts as a reported finding when the reviewer recommends a change or decision; items the reviewer itself closes as correct or \"no change needed\" and notes embedded inside another finding do not. Quality run 1 item 4 (Content-Disposition) is counted and flagged as NF-11 although the reviewer called it not exploitable, because it recommended a change; this is a judgment call.",
+        "The 25 unmatched findings (11 topics) are counted as false positives under the dataset protocol and are not adjudicated. Formula injection (raised in 6 of 6 runs), unbounded `page` (6 of 6) and missing requirement tests (3 of 6) are plausible real observations, so protocol precision understates reviewer precision on this case by an unmeasured amount.",
+        "Reports were copied from the subagent hand-back messages; no token breakdown or conversation id exists, only the per-run total subagent tokens and duration reported by the harness.",
+        "Reviewers rated RGT-16 Critical in 5 of 6 runs (key: High) and RGT-17 High in 5 of 6 (key: Medium), so exact severity partly measures the fixture author's labels against the reviewers' calibration."
+      ]
     }
   },
   "metrics": {

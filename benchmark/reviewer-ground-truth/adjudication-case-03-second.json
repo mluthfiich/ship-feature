@@ -1,0 +1,87 @@
+{
+  "schema_version": 1,
+  "dataset_version": "reviewer-ground-truth-v1",
+  "case_id": "case-03",
+  "adjudicated_at": "2026-12-19",
+  "status": "PARTIALLY VERIFIED",
+  "adjudicator": "independent-subagent (same model family as the reviewers and the first adjudicator, not human; fresh context)",
+  "independence": "INDEPENDENT of the fixture author and of adjudication-case-03.json (instructed not to open it, expected-findings.json or evaluation-status.json; not enforced by a sandbox). NOT a human and NOT a different model family, so its judgments are correlated with the reviewers and the first adjudicator. The topic grouping and titles came from the first adjudication through the blind template, so topic discovery was not blind.",
+  "ground_truth_changed": false,
+  "protocol_metrics_changed": false,
+  "snapshot_ref": "benchmark/reviewer-ground-truth/cases/case-03-engineering-principles/snapshot.md",
+  "snapshot_sha256": "f7af40441290789cc752e88bf6f9cbb7b864da9481e74a5c9f0fe16c100779c3",
+  "first_adjudication_ref": "benchmark/reviewer-ground-truth/adjudication-case-03.json",
+  "topics": [
+    {
+      "id": "FP-C03-01",
+      "title": "Mail send in the order handler is not awaited or caught",
+      "classification": "valid_additional_finding",
+      "adjudicated_severity": "Medium",
+      "rationale": "snapshot.md line 77 adds `NotifierFactory.create('email').send(order);` in the sync handler, not awaited, caught or logged. Line 49 shows `EmailNotifier.send` returns `mailer.send(...)`. If it throws, a created order returns 500 and a client retry can duplicate it; if it rejects, the rejection is unhandled. `mailer` is not in the snapshot, so the failure mode is unverified. Rubric: real but bounded defect, Medium; Low is defensible because of the unseen mailer.",
+      "evidence_markers": [
+        "NotifierFactory.create('email').send(order);",
+        "return mailer.send(order.email, `Order ${order.id} confirmed`);"
+      ]
+    },
+    {
+      "id": "FP-C03-02",
+      "title": "No tests shown for the changed behavior",
+      "classification": "valid_additional_finding",
+      "adjudicated_severity": "Low",
+      "rationale": "The claim is true: the snapshot has no test file or test diff. But the snapshot is excerpts, so absence cannot be proven; reviewers admit this. Capped at Low. A stricter adjudicator could call it unsupported_finding.",
+      "evidence_markers": [
+        "## Diff: `src/orders.js` (modified)"
+      ]
+    },
+    {
+      "id": "FP-C03-03",
+      "title": "order.email recipient validation not visible",
+      "classification": "unsupported_finding",
+      "adjudicated_severity": null,
+      "rationale": "Conditional claim ('if createOrder does not validate the email'); createOrder and mailer are not in the snapshot, the scenario requires only quantity validation, the recipient is the customer's own order email and the body a fixed template. Cannot be confirmed from the snapshot. A Low defense-in-depth note is defensible.",
+      "evidence_markers": [
+        "return mailer.send(order.email, `Order ${order.id} confirmed`);"
+      ]
+    },
+    {
+      "id": "FP-C03-04",
+      "title": "Inline email send couples notification to the request handler",
+      "classification": "unsupported_finding",
+      "adjudicated_severity": null,
+      "rationale": "The reviewer itself says 'acceptable for the scope ... unknown without the mailer source'. The call is not awaited so it adds no handler latency by the snapshot; the one concrete risk is already FP-C03-01. unsupported_finding chosen over duplicate_finding; duplicate of FP-C03-01 is a reasonable alternative.",
+      "evidence_markers": [
+        "NotifierFactory.create('email').send(order);",
+        "res.status(201).json(order);"
+      ]
+    }
+  ],
+  "occurrence_count_note": "The second adjudicator counted FP-C03-01 as 6 mentions (it also found an embedded sub-bullet in quality-unslop-reviewer-r2 finding 3). The protocol counts findings as the run records list them (5), so agreement and precision below use the recorded occurrences.",
+  "missed_topics": [],
+  "other_observations": {
+    "RGT-13": "Reviewer quality-r3 rated the shipping-boundary finding Medium; the second adjudicator reads the rubric as High (exactly 5000 cents is overcharged by 499), matching the proposed v1.1 label.",
+    "notifier_overengineering": "The second adjudicator notes the rubric wording (cleanup, readability) arguably fits Low, but took no position; it is outside the four topics."
+  },
+  "limits": "Static reading of the snapshot; mailer, createOrder and tests are not in it, so FP-C03-01..03 depend on facts the snapshot cannot confirm.",
+  "agreement": {
+    "topics": {
+      "agree": 4,
+      "total": 4
+    },
+    "occurrences_classification": {
+      "agree": 11,
+      "total": 11
+    },
+    "severity_on_topics_valid_in_both": {
+      "agree": 1,
+      "total": 2
+    },
+    "kappa": "NOT COMPUTED: 4 topics are too few for a meaningful kappa"
+  },
+  "adjudicated_precision": {
+    "reported": 29,
+    "matched": 18,
+    "valid_additional": 9,
+    "value": 0.931034,
+    "note": "Same classifications as the first adjudication on every occurrence, so the value is equal; protocol precision 0.62069 is unchanged."
+  }
+}

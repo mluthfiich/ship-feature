@@ -1,0 +1,128 @@
+[
+  {
+    "group": "claude | claude-sonnet-5-5 | Q (QUICK) [direct] | 0a78587+dirty",
+    "campaign": {
+      "commit": "0a78587207e57f166b7b9fbd44dd9110f35c7398",
+      "dirty": true
+    },
+    "runs": 3,
+    "pass": 3,
+    "fail": 0,
+    "blocked": 0,
+    "timeout": 0,
+    "latencyS": {
+      "median": 15.2,
+      "mean": 15.533333333333333,
+      "range": {
+        "min": 14.1,
+        "max": 17.3
+      },
+      "p95": null
+    },
+    "nonCached": {
+      "median": 15901,
+      "mean": 16050,
+      "range": {
+        "min": 15868,
+        "max": 16381
+      }
+    },
+    "processed": {
+      "median": 164790,
+      "mean": 165197.33333333334
+    },
+    "perPass": {
+      "passes": 3,
+      "costUsd": 0.0867,
+      "nonCached": 16050
+    },
+    "cache": {
+      "controlled": false,
+      "readShareOfProcessed": {
+        "median": 0.904
+      }
+    },
+    "cacheRead": {
+      "median": 148889
+    },
+    "costUsd": {
+      "median": 0.0857
+    },
+    "agents": {
+      "median": 0
+    },
+    "tools": {
+      "median": 7
+    },
+    "retries": 0,
+    "methodology": {
+      "runs": 3,
+      "tddRedFirst": "0/3",
+      "tddGreenAfterLastEdit": "3/3",
+      "srcRatioMedian": 3
+    }
+  },
+  {
+    "group": "claude | claude-sonnet-5-5 | Q (QUICK) | 0a78587+dirty",
+    "campaign": {
+      "commit": "0a78587207e57f166b7b9fbd44dd9110f35c7398",
+      "dirty": true
+    },
+    "runs": 4,
+    "pass": 3,
+    "fail": 1,
+    "blocked": 0,
+    "timeout": 0,
+    "latencyS": {
+      "median": 28.85,
+      "mean": 23.950000000000003,
+      "range": {
+        "min": 0.4,
+        "max": 37.7
+      },
+      "p95": null
+    },
+    "nonCached": {
+      "median": 3044,
+      "mean": 3007,
+      "range": {
+        "min": 2931,
+        "max": 3046
+      }
+    },
+    "processed": {
+      "median": 89597,
+      "mean": 89452.33333333333
+    },
+    "perPass": {
+      "passes": 3,
+      "costUsd": null,
+      "nonCached": null
+    },
+    "cache": {
+      "controlled": false,
+      "readShareOfProcessed": {
+        "median": 0.966
+      }
+    },
+    "cacheRead": {
+      "median": 86553
+    },
+    "costUsd": {
+      "median": 0.1755
+    },
+    "agents": {
+      "median": 1
+    },
+    "tools": {
+      "median": 12
+    },
+    "retries": 0,
+    "methodology": {
+      "runs": 4,
+      "tddRedFirst": "3/4",
+      "tddGreenAfterLastEdit": "3/4",
+      "srcRatioMedian": 3
+    }
+  }
+]

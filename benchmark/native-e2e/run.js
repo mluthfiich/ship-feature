@@ -44,15 +44,19 @@ function testCounts(dir) {
   return { exit: r.status, tests: g('tests'), pass: g('pass'), fail: g('fail') };
 }
 
-function setup(runtime) {
+const HOST_ERROR = /os error \d+|paging file|ENOMEM|EMFILE|failed to start/i;
+
+function setup(runtime, { install = true } = {}) {
   const dir = fs.mkdtempSync(path.join(fs.realpathSync.native(os.tmpdir()), 'sf-e2e-')); // resolved: a Windows 8.3 short path (C:\Users\ABC~1) makes the agent treat the project as outside its working directory
   fs.cpSync(FIXTURE, dir, { recursive: true });
   fs.renameSync(path.join(dir, 'test/app.test.js.txt'), path.join(dir, 'test/app.test.js'));
   sh('git', ['init', '-q'], dir);
   const g = (...a) => sh('git', ['-c', 'user.name=e2e', '-c', 'user.email=e2e@example.invalid', ...a], dir);
   g('add', '-A'); g('commit', '-qm', 'fixture');
-  const inst = sh('node', [path.join(ROOT, 'scripts/install.js'), runtime === 'claude' ? '--claude' : '--antigravity', '--force'], dir);
-  if (inst.status !== 0) throw new Error(`install failed: ${inst.stderr}`);
+  if (install) {
+    const inst = sh('node', [path.join(ROOT, 'scripts/install.js'), runtime === 'claude' ? '--claude' : '--antigravity', '--force'], dir);
+    if (inst.status !== 0) throw new Error(`install failed: ${inst.stderr}`);
+  }
   g('add', '-A'); g('commit', '-qm', 'install');
   return dir;
 }
@@ -307,10 +311,12 @@ function referenceSrcChange(key) {
 }
 
 async function runOnce(runtime, key, model, n, outDir, deps = {}) {
-  const { runTurn: turnRunner = runTurn, setup: setupDir = setup, rawDir: rawDirOverride } = deps; // tests inject these; real runs use the defaults
+  const { runTurn: turnRunner = runTurn, setup: setupDir = setup, rawDir: rawDirOverride, arm = 'skill' } = deps; // tests inject these; real runs use the defaults
+  const direct = arm === 'direct';
+  if (direct && (SCENARIOS[key].approvalAfterTurn || runtime !== 'claude')) throw new Error('the direct arm supports Claude Code scenarios without an approval turn (Q, C)');
   const sc = SCENARIOS[key];
   const runId = `${new Date().toISOString().replace(/[-:]/g, '').slice(0, 15)}Z-${runtime}-${key}-${n}`;
-  const dir = setupDir(runtime);
+  const dir = setupDir(runtime, { install: !direct }); // direct arm: the same fixture and prompt, without the skill or its agents
   const logPath = path.join(outDir, `${runId}.progress.log`);
   const log = (m) => fs.appendFileSync(logPath, `${new Date().toISOString()} ${m}\n`);
   const rawDir = rawDirOverride || path.join(os.tmpdir(), 'ship-feature-e2e-raw'); fs.mkdirSync(rawDir, { recursive: true });
@@ -320,7 +326,7 @@ async function runOnce(runtime, key, model, n, outDir, deps = {}) {
   const started = new Date().toISOString();
   for (let i = 0; i < sc.turns.length; i += 1) {
     log(`turn ${i + 1} start`);
-    const r = await turnRunner({ runtime, model, prompt: sc.turns[i], dir, timeoutS: sc.timeoutSecondsPerTurn, resume: i ? session : null, log });
+    const r = await turnRunner({ runtime, model, prompt: direct ? sc.turns[i].replace(/^\/ship-feature(?:\s+--mode\s+\w+)?\s+/, '') : sc.turns[i], dir, timeoutS: sc.timeoutSecondsPerTurn, resume: i ? session : null, log });
     if (!r) { turnFailed = true; log(`stopping: turn ${i + 1} returned no process result`); break; }
     session = r.session;
     fs.writeFileSync(path.join(rawDir, `${runId}.turn${i + 1}.jsonl`), r.raw.join('\n'));
@@ -360,18 +366,20 @@ async function runOnce(runtime, key, model, n, outDir, deps = {}) {
     probesAllTrue: Object.values(probes).length > 0 && Object.values(probes).every((v) => v === true),
     testsPass: final.exit === 0 && final.fail === 0,
     newTests: final.tests - baseline.tests >= sc.minNewTests,
-    expectedAgents: sc.expectAllAgents.every((a) => invoked.includes(a)),
+    expectedAgents: direct || sc.expectAllAgents.every((a) => invoked.includes(a)), // no skill, no agents expected
     noForbiddenAgents: !sc.forbidAgents.some((a) => invoked.includes(a)),
     ...(sc.approvalAfterTurn ? { gateBeforeEdits: Boolean(stage.approvalGate?.ok) } : {}),
     ...(builds !== null ? { buildPasses: builds } : {}),
   };
-  const status = blocked ? 'BLOCKED' : turns.some((t) => t.timedOut) ? 'TIMEOUT' : Object.values(checks).every(Boolean) ? 'PASS' : 'FAIL';
+  // The host failed before the model ran (no usage reported, startup error on stderr): not evidence about the skill, so neither PASS nor FAIL.
+  const envError = turns.some((t) => t.exitCode !== 0 && !t.timedOut && !t.tokens && HOST_ERROR.test(t.stderrTail || ''));
+  const status = blocked ? 'BLOCKED' : envError ? 'ERROR' : turns.some((t) => t.timedOut) ? 'TIMEOUT' : Object.values(checks).every(Boolean) ? 'PASS' : 'FAIL';
   // nonCached depends on what was already cached; processed does not. The cache state was never set or controlled by this runner, so no warm/cold label is recorded.
   const ver = (c, a) => (sh(c, a, ROOT).stdout || '').trim().split('\n')[0];
   const vals = (f) => turns.map((t) => t.tokens?.[f]).filter((v) => Number.isFinite(v));
   const sum = (f) => (vals(f).length ? vals(f).reduce((a, b) => a + b, 0) : null);
   const record = {
-    schema_version: 2, run_id: runId, status, started, finished: new Date().toISOString(),
+    schema_version: 2, arm, run_id: runId, status, started, finished: new Date().toISOString(),
     cache: { controlled: false, readShareOfProcessed: sum('processed') && sum('cacheRead') !== null ? Math.round((sum('cacheRead') / sum('processed')) * 1000) / 1000 : null },
     repo: { head: ver('git', ['rev-parse', 'HEAD']), dirty: ver('git', ['status', '--porcelain', '--untracked-files=no']) !== '' },
     runtime: { name: runtime, version: ver(runtime === 'claude' ? CLAUDE_BIN : 'agy', ['--version']) }, permissions: runtime === 'claude' ? PERMISSIONS : 'agy-flags', model,
@@ -391,7 +399,7 @@ function summarize(dir) {
   const groups = {};
   for (const f of fs.readdirSync(dir).filter((x) => x.endsWith('.json') && !x.startsWith('summary'))) {
     const r = JSON.parse(fs.readFileSync(path.join(dir, f), 'utf8'));
-    (groups[`${r.runtime.name} | ${r.model} | ${r.scenario} (${r.profile}) | ${String(r.repo?.head || 'unknown').slice(0, 7)}${r.repo?.dirty ? '+dirty' : ''}`] ||= []).push(r);
+    (groups[`${r.runtime.name} | ${r.model} | ${r.scenario} (${r.profile})${r.arm === 'direct' ? ' [direct]' : ''} | ${String(r.repo?.head || 'unknown').slice(0, 7)}${r.repo?.dirty ? '+dirty' : ''}`] ||= []).push(r);
   }
   const rows = Object.entries(groups).map(([k, rs]) => {
     const done = rs.filter((r) => r.status === 'PASS' || r.status === 'FAIL');
@@ -399,11 +407,17 @@ function summarize(dir) {
     const range = (v) => (v.length ? { min: Math.min(...v), max: Math.max(...v) } : null);
     const share = (r) => r.cache?.readShareOfProcessed ?? (r.runtime.name === 'claude' && r.totals.processed ? Math.round((r.totals.cacheRead / r.totals.processed) * 1000) / 1000 : null);
     const agy = rs.some((r) => r.runtime.name === 'agy');
-    return { group: k, campaign: { commit: String(rs[0].repo?.head || 'unknown'), dirty: rs.some((r) => r.repo?.dirty) }, runs: rs.length, pass: rs.filter((r) => r.status === 'PASS').length, fail: rs.filter((r) => r.status === 'FAIL').length, blocked: rs.filter((r) => r.status === 'BLOCKED').length, timeout: rs.filter((r) => r.status === 'TIMEOUT').length,
+    return { group: k, campaign: { commit: String(rs[0].repo?.head || 'unknown'), dirty: rs.some((r) => r.repo?.dirty) }, runs: rs.length, pass: rs.filter((r) => r.status === 'PASS').length, fail: rs.filter((r) => r.status === 'FAIL').length, blocked: rs.filter((r) => r.status === 'BLOCKED').length, error: rs.filter((r) => r.status === 'ERROR').length, timeout: rs.filter((r) => r.status === 'TIMEOUT').length,
       latencyS: { median: median(col((r) => r.totals.durationS)), mean: mean(col((r) => r.totals.durationS)), range: range(col((r) => r.totals.durationS)), p95: p95(col((r) => r.totals.durationS)) },
       // Antigravity cache accounting is unverified, so its nonCached and processed are reported as null even where an older record stored a number.
       nonCached: agy ? { median: null, mean: null, note: 'UNVERIFIED accounting' } : { median: median(col((r) => r.totals.nonCached)), mean: mean(col((r) => r.totals.nonCached)), range: range(col((r) => r.totals.nonCached)) },
       processed: agy ? { median: null, mean: null, note: 'UNVERIFIED accounting' } : { median: median(col((r) => r.totals.processed)), mean: mean(col((r) => r.totals.processed)) },
+      // Cost of every finished run (failures included) divided by passes. null when a finished run lacks the value or nothing passed.
+      perPass: (() => {
+        const passes = done.filter((r) => r.status === 'PASS').length;
+        const per = (f) => { const v = done.map(f); return passes && v.length && v.every((x) => x != null) ? Math.round(v.reduce((x, y) => x + y, 0) / passes) : null; };
+        return { passes, costUsd: (() => { const v = done.map((r) => r.totals.costUsd); return passes && v.length && v.every((x) => x != null) ? Math.round((v.reduce((x, y) => x + y, 0) / passes) * 1e4) / 1e4 : null; })(), nonCached: agy ? null : per((r) => r.totals.nonCached) };
+      })(),
       cache: { controlled: false, readShareOfProcessed: { median: median(rs.map(share).filter((v) => v != null)) } },
       cacheRead: { median: median(col((r) => r.totals.cacheRead)) }, costUsd: { median: median(col((r) => r.totals.costUsd)) },
       agents: { median: median(col((r) => r.totals.agentsInvoked.length)) }, tools: { median: median(col((r) => r.totals.toolInvocations)) }, retries: col((r) => r.totals.retries).reduce((a, b) => a + b, 0),
@@ -423,12 +437,12 @@ function summarize(dir) {
 if (require.main === module) (async () => {
   if (cmd === 'summarize') return summarize(argv[0]);
   const runtime = opt('runtime'); const key = opt('scenario');
-  if (!['claude', 'agy'].includes(runtime) || !SCENARIOS[key]) { console.error('usage: run.js run --runtime claude|agy --scenario Q|C|F --model <id> [--runs N] [--out dir] [--permissions limited|bypass] [--claude-bin path]'); process.exit(2); }
+  if (!['claude', 'agy'].includes(runtime) || !SCENARIOS[key]) { console.error('usage: run.js run --runtime claude|agy --scenario Q|C|F --model <id> [--runs N] [--out dir] [--permissions limited|bypass] [--claude-bin path] [--arm skill|direct]'); process.exit(2); }
   const outDir = path.resolve(opt('out', path.join(__dirname, '../results/native-e2e'))); fs.mkdirSync(outDir, { recursive: true });
   for (let n = 1; n <= Number(opt('runs', '1')); n += 1) {
-    const rec = await runOnce(runtime, key, opt('model'), n, outDir);
+    const rec = await runOnce(runtime, key, opt('model'), n, outDir, { arm: opt('arm', 'skill') });
     if (rec.status === 'BLOCKED') { console.error('quota blocked: stopping'); process.exit(3); }
   }
 })();
 
-module.exports = { tokens, analyzeTrace, diffStats, referenceSrcChange, probe, summarize, validateApprovalGate, runOnce, claudeArgs, deniedTool, LIMITED_TOOLS, PERMISSIONS };
+module.exports = { HOST_ERROR, tokens, analyzeTrace, diffStats, referenceSrcChange, probe, summarize, validateApprovalGate, runOnce, claudeArgs, deniedTool, LIMITED_TOOLS, PERMISSIONS };

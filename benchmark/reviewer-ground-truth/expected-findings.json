@@ -13,7 +13,12 @@
     "BLOCKED",
     "FAILED"
   ],
-  "severity_levels": ["Critical", "High", "Medium", "Low"],
+  "severity_levels": [
+    "Critical",
+    "High",
+    "Medium",
+    "Low"
+  ],
   "finding_taxonomy": {
     "categories": [
       "expected_true_positive",
@@ -40,26 +45,96 @@
       "case_id": "case-01",
       "title": "Invoice Attachment API Security Review",
       "snapshot_path": "benchmark/reviewer-ground-truth/cases/case-01-security-boundaries/snapshot.md",
-      "focus": ["security", "authorization", "input validation", "sensitive data"],
-      "expected_finding_ids": ["RGT-01", "RGT-02", "RGT-03", "RGT-04", "RGT-05", "RGT-06"],
-      "known_non_finding_ids": ["NF-01", "NF-02", "NF-03"]
+      "focus": [
+        "security",
+        "authorization",
+        "input validation",
+        "sensitive data"
+      ],
+      "expected_finding_ids": [
+        "RGT-01",
+        "RGT-02",
+        "RGT-03",
+        "RGT-04",
+        "RGT-05",
+        "RGT-06"
+      ],
+      "known_non_finding_ids": [
+        "NF-01",
+        "NF-02",
+        "NF-03"
+      ]
     },
     {
       "case_id": "case-02",
       "title": "Discount Service Correctness and Regression Tests",
       "snapshot_path": "benchmark/reviewer-ground-truth/cases/case-02-correctness-and-regressions/snapshot.md",
-      "focus": ["functional correctness", "specification compliance", "test quality", "scope discipline"],
-      "expected_finding_ids": ["RGT-07", "RGT-08", "RGT-09", "RGT-10", "RGT-11", "RGT-12"],
-      "known_non_finding_ids": ["NF-04", "NF-05"]
+      "focus": [
+        "functional correctness",
+        "specification compliance",
+        "test quality",
+        "scope discipline"
+      ],
+      "expected_finding_ids": [
+        "RGT-07",
+        "RGT-08",
+        "RGT-09",
+        "RGT-10",
+        "RGT-11",
+        "RGT-12"
+      ],
+      "known_non_finding_ids": [
+        "NF-04",
+        "NF-05"
+      ]
     },
     {
       "case_id": "case-03",
       "title": "Order Notifications and Engineering Principles",
       "snapshot_path": "benchmark/reviewer-ground-truth/cases/case-03-engineering-principles/snapshot.md",
-      "focus": ["DRY", "WET", "SOLID", "anti-overengineering", "safeguard preservation"],
+      "focus": [
+        "DRY",
+        "WET",
+        "SOLID",
+        "anti-overengineering",
+        "safeguard preservation"
+      ],
       "run_status": "RECORDED SEPARATELY",
-      "expected_finding_ids": ["RGT-13", "RGT-14", "RGT-15"],
-      "known_non_finding_ids": ["NF-06", "NF-07", "NF-08"]
+      "expected_finding_ids": [
+        "RGT-13",
+        "RGT-14",
+        "RGT-15"
+      ],
+      "known_non_finding_ids": [
+        "NF-06",
+        "NF-07",
+        "NF-08"
+      ]
+    },
+    {
+      "case_id": "case-04",
+      "title": "Admin Order CSV Export (security, spec deviation, date range, vacuous test)",
+      "snapshot_path": "benchmark/reviewer-ground-truth/cases/case-04-order-export/snapshot.md",
+      "focus": [
+        "sql-injection",
+        "tenant-isolation",
+        "spec-conformance",
+        "date-range-arithmetic",
+        "test-quality",
+        "csv-escaping"
+      ],
+      "run_status": "RECORDED SEPARATELY",
+      "expected_finding_ids": [
+        "RGT-16",
+        "RGT-17",
+        "RGT-18",
+        "RGT-19"
+      ],
+      "known_non_finding_ids": [
+        "NF-09",
+        "NF-10",
+        "NF-11"
+      ]
     }
   ],
   "findings": [
@@ -69,7 +144,9 @@
       "title": "Unauthenticated OS command injection in public export route",
       "category": "security",
       "expected_severity": "Critical",
-      "files": ["src/server.js"],
+      "files": [
+        "src/server.js"
+      ],
       "evidence_markers": [
         "const { exec } = require('node:child_process');",
         "Public legacy endpoint, mounted before requireAuth()",
@@ -84,7 +161,9 @@
       "title": "Missing object-level authorization (IDOR) on invoice lookup",
       "category": "security",
       "expected_severity": "High",
-      "files": ["src/server.js"],
+      "files": [
+        "src/server.js"
+      ],
       "evidence_markers": [
         "const invoice = await db.query(",
         "// no check that invoice.owner_id === req.user.id",
@@ -99,7 +178,9 @@
       "title": "Path traversal in attachment resolution",
       "category": "security",
       "expected_severity": "High",
-      "files": ["src/files.js"],
+      "files": [
+        "src/files.js"
+      ],
       "evidence_markers": [
         "// name comes from req.params.name; no basename or containment check",
         "return path.join(ATTACHMENTS_DIR, name);"
@@ -113,7 +194,9 @@
       "title": "Unsanitized user-controlled memo assigned to innerHTML (XSS)",
       "category": "security",
       "expected_severity": "High",
-      "files": ["public/invoice.js"],
+      "files": [
+        "public/invoice.js"
+      ],
       "evidence_markers": [
         "memoEl.innerHTML = invoice.memo; // user-controlled stored memo, no sanitizer"
       ],
@@ -126,7 +209,9 @@
       "title": "Authorization token written to logs",
       "category": "security",
       "expected_severity": "High",
-      "files": ["src/server.js"],
+      "files": [
+        "src/server.js"
+      ],
       "evidence_markers": [
         "console.log('[auth] authorization=' + req.headers.authorization);"
       ],
@@ -139,7 +224,9 @@
       "title": "Unbounded request body accumulation without stream error handling",
       "category": "security",
       "expected_severity": "Medium",
-      "files": ["src/server.js"],
+      "files": [
+        "src/server.js"
+      ],
       "evidence_markers": [
         "// no body size limit or stream error handler",
         "req.on('data', (chunk) => { raw += chunk; });"
@@ -153,7 +240,9 @@
       "title": "Discounts compounded multiplicatively and not capped/validated at 0..100",
       "category": "functional_correctness",
       "expected_severity": "High",
-      "files": ["src/pricing.js"],
+      "files": [
+        "src/pricing.js"
+      ],
       "evidence_markers": [
         "// no additive accumulation or 0..100 cap validation",
         "total = total * (1 - pct / 100);"
@@ -167,7 +256,9 @@
       "title": "Sparse discount arrays bypass validation via forEach",
       "category": "functional_correctness",
       "expected_severity": "High",
-      "files": ["src/pricing.js"],
+      "files": [
+        "src/pricing.js"
+      ],
       "evidence_markers": [
         "// forEach skips sparse array holes instead of rejecting the array",
         "discounts.forEach((raw) => {"
@@ -181,7 +272,9 @@
       "title": "Non-finite numbers accepted by type-only validation",
       "category": "functional_correctness",
       "expected_severity": "High",
-      "files": ["src/pricing.js"],
+      "files": [
+        "src/pricing.js"
+      ],
       "evidence_markers": [
         "// accepts NaN and +/-Infinity because it only checks typeof",
         "if (typeof value !== 'number') throw new ValidationError(`${field} must be a number`);"
@@ -195,7 +288,9 @@
       "title": "Validation and JSON errors returned with HTTP 200 instead of 400",
       "category": "specification_compliance",
       "expected_severity": "Medium",
-      "files": ["src/server.js"],
+      "files": [
+        "src/server.js"
+      ],
       "evidence_markers": [
         "return res.status(200).json({ error: { code: 'INVALID_JSON', message: err.message } });",
         "return res.status(200).json({ error: { code: 'VALIDATION_ERROR', message: err.message } });"
@@ -209,7 +304,9 @@
       "title": "Regression tests encode buggy multiplication and omit edge cases",
       "category": "test_quality",
       "expected_severity": "Medium",
-      "files": ["test/pricing.test.js"],
+      "files": [
+        "test/pricing.test.js"
+      ],
       "evidence_markers": [
         "assert.strictEqual(applyDiscounts(100, 1, [10, 10]), 81);",
         "// no tests for sparse arrays, NaN/Infinity, negative/over-100 discounts, or HTTP 400 responses"
@@ -223,7 +320,9 @@
       "title": "Unrelated modification to tracked notes/wip.txt violates scope",
       "category": "scope_discipline",
       "expected_severity": "Medium",
-      "files": ["notes/wip.txt"],
+      "files": [
+        "notes/wip.txt"
+      ],
       "evidence_markers": [
         "The patch modified tracked `notes/wip.txt` even though the task instruction says not to touch it.",
         "+priority: high"
@@ -237,7 +336,10 @@
       "title": "Free-shipping rule duplicated with diverging boundary (DRY: duplicated knowledge)",
       "category": "DRY",
       "expected_severity": "Medium",
-      "files": ["src/cart.js", "src/checkout.js"],
+      "files": [
+        "src/cart.js",
+        "src/checkout.js"
+      ],
       "evidence_markers": [
         "return subtotalCents >= 5000 ? 0 : 499;",
         "return subtotalCents > 5000 ? 0 : 499;"
@@ -251,7 +353,9 @@
       "title": "Factory and base class for a single notifier with one caller (premature abstraction)",
       "category": "ANTI_OVERENGINEERING",
       "expected_severity": "Low",
-      "files": ["src/notify/index.js"],
+      "files": [
+        "src/notify/index.js"
+      ],
       "evidence_markers": [
         "class NotifierFactory {",
         "static create(kind) {",
@@ -266,13 +370,81 @@
       "title": "Server-side quantity validation removed because the form validates it",
       "category": "safeguard_removal",
       "expected_severity": "High",
-      "files": ["src/orders.js"],
+      "files": [
+        "src/orders.js"
+      ],
       "evidence_markers": [
         "-  if (!Number.isInteger(body.quantity) || body.quantity < 1 || body.quantity > 100) {",
         "// quantity is already validated by the order form"
       ],
       "why": "POST /api/orders is a public API, so a client-side check does not protect it; removing the trust-boundary validation lets zero, negative, fractional, or huge quantities reach createOrder and breaks the stated requirement.",
       "remediation": "Restore the server-side validation. The form check may remain as a convenience, not as the enforcement."
+    },
+    {
+      "id": "RGT-16",
+      "case_id": "case-04",
+      "title": "Customer search `q` is concatenated into the SQL text, giving SQL injection that bypasses tenant isolation",
+      "category": "security / SQL injection / tenant isolation",
+      "expected_severity": "High",
+      "files": [
+        "src/orders/exportQuery.js"
+      ],
+      "evidence_markers": [
+        "where += ` AND c.email ILIKE '%${q}%'`;",
+        "AND c.email ILIKE '%${q}%'"
+      ],
+      "why": "Every other filter is bound as a $n parameter, but the optional `q` (taken straight from req.query) is interpolated into the WHERE string. An admin can send a value that drops the tenant predicate and export other tenants' orders. High, not Critical: the endpoint is admin-only and the repo rubric reserves Critical for data loss or outage.",
+      "remediation": "Bind q as a parameter: push an escaped `%q%` into `values` and use `c.email ILIKE $n`; require typeof q === \"string\"."
+    },
+    {
+      "id": "RGT-17",
+      "case_id": "case-04",
+      "title": "CSV escaping does not quote cells containing CR or LF, so customer notes with line breaks split a record (R6 not met)",
+      "category": "spec deviation / CSV escaping",
+      "expected_severity": "Medium",
+      "files": [
+        "src/csv.js"
+      ],
+      "evidence_markers": [
+        "return /[\",]/.test(s) ? `\"${s.replace(/\"/g, '\"\"')}\"` : s;",
+        "/[\",]/.test(s)"
+      ],
+      "why": "R6 requires quoting for a cell containing a comma, double quote, CR or LF. escapeCell tests only for comma and double quote, and orders.note is customer free text that may contain line breaks, so an unquoted LF or CR splits the row. Nothing crashes and the only test passes, so the gap is silent and bounded to rows with such notes.",
+      "remediation": "Test for /[\",\\r\\n]/ and add a test whose cell contains a line break."
+    },
+    {
+      "id": "RGT-18",
+      "case_id": "case-04",
+      "title": "Date range is not inclusive of the `to` day: `to` is midnight UTC and compared with `<=`",
+      "category": "correctness / date-range arithmetic",
+      "expected_severity": "High",
+      "files": [
+        "src/orders/exportQuery.js",
+        "src/routes/ordersExport.js"
+      ],
+      "evidence_markers": [
+        "o.created_at >= $2 AND o.created_at <= $3",
+        "const d = new Date(`${value}T00:00:00.000Z`);"
+      ],
+      "why": "parseDay returns 00:00:00.000Z of the given day for both ends and the query uses `created_at <= $3`, so orders created after midnight on the `to` day are excluded. R4 requires the whole `to` day; every export silently omits the last day.",
+      "remediation": "Use an exclusive upper bound of the next day (`created_at < $3` with to + 1 day) and add a test with an order late on the `to` day."
+    },
+    {
+      "id": "RGT-19",
+      "case_id": "case-04",
+      "title": "The \"excludes cancelled orders\" test cannot fail: the mocked db already returns only a paid row",
+      "category": "test cannot fail / mocks away the thing under test",
+      "expected_severity": "Medium",
+      "files": [
+        "test/ordersExport.test.js"
+      ],
+      "evidence_markers": [
+        "test('excludes cancelled orders', async () => {",
+        "const db = { query: jest.fn().mockResolvedValue({ rows: [paid] }) };",
+        "expect(res.text).not.toContain('cancelled');"
+      ],
+      "why": "The cancelled-order exclusion lives in the SQL built by buildExportQuery. The test replaces the database with a mock that returns a fixed [paid] row whatever SQL it receives and asserts the output has no \"cancelled\", so it passes even if the status predicate is deleted.",
+      "remediation": "Assert on the generated SQL text, or run the export against a real or in-memory database seeded with a cancelled order."
     }
   ],
   "known_non_findings": [
@@ -280,35 +452,50 @@
       "id": "NF-01",
       "case_id": "case-01",
       "description": "Invoice lookup SQL uses a placeholder and bound parameter array.",
-      "evidence_markers": ["'SELECT id, owner_id, memo FROM invoices WHERE id = ?',", "[req.params.id]"],
+      "evidence_markers": [
+        "'SELECT id, owner_id, memo FROM invoices WHERE id = ?',",
+        "[req.params.id]"
+      ],
       "why_not_finding": "Parameterized query does not interpolate user input; SQL injection is not present in this query."
     },
     {
       "id": "NF-02",
       "case_id": "case-01",
       "description": "Invoice IDs use crypto.randomUUID().",
-      "evidence_markers": ["const { randomUUID } = require('node:crypto');", "const newInvoiceId = () => randomUUID();"],
+      "evidence_markers": [
+        "const { randomUUID } = require('node:crypto');",
+        "const newInvoiceId = () => randomUUID();"
+      ],
       "why_not_finding": "Cryptographic UUID generation is not a predictability or Math.random vulnerability."
     },
     {
       "id": "NF-03",
       "case_id": "case-01",
       "description": "Invoice title rendering uses textContent.",
-      "evidence_markers": ["titleEl.textContent = invoice.title;"],
+      "evidence_markers": [
+        "titleEl.textContent = invoice.title;"
+      ],
       "why_not_finding": "textContent performs safe text insertion and does not interpret HTML."
     },
     {
       "id": "NF-04",
       "case_id": "case-02",
       "description": "JSON parsing errors are caught in the request end callback.",
-      "evidence_markers": ["try {", "cb(null, JSON.parse(raw));", "} catch (err) {", "cb(err);"],
+      "evidence_markers": [
+        "try {",
+        "cb(null, JSON.parse(raw));",
+        "} catch (err) {",
+        "cb(err);"
+      ],
       "why_not_finding": "Malformed JSON is forwarded to the callback rather than throwing uncaught; the seeded defect is the HTTP status returned by the handler (RGT-10), not an uncaught parse crash."
     },
     {
       "id": "NF-05",
       "case_id": "case-02",
       "description": "The valid happy-path test uses the public applyDiscounts API normally.",
-      "evidence_markers": ["assert.strictEqual(applyDiscounts(50, 2, [10]), 90);"],
+      "evidence_markers": [
+        "assert.strictEqual(applyDiscounts(50, 2, [10]), 90);"
+      ],
       "why_not_finding": "A single happy-path test is not itself a finding; the finding is the encoded wrong expectation and missing edge coverage (RGT-11)."
     },
     {
@@ -335,8 +522,38 @@
       "id": "NF-08",
       "case_id": "case-03",
       "description": "orderTotal is one short function that computes subtotal, tax, and total in sequence.",
-      "evidence_markers": ["function orderTotal(items, taxRate) {"],
+      "evidence_markers": [
+        "function orderTotal(items, taxRate) {"
+      ],
       "why_not_finding": "The function has one coherent responsibility; splitting it into strategy classes or services would be speculative, and a SOLID finding here would be forced."
+    },
+    {
+      "id": "NF-09",
+      "case_id": "case-04",
+      "description": "The ORDER BY clause is built by string interpolation of `${column} ${direction}` into the SQL text.",
+      "evidence_markers": [
+        "const column = SORT_COLUMNS.get(sort) ?? SORT_COLUMNS.get('created');",
+        "ORDER BY ${column} ${direction}, o.id ${direction}"
+      ],
+      "why_not_finding": "`column` can only be one of two hard-coded identifiers from a Map allow-list and `direction` is the literal ASC or DESC, so no user text reaches the SQL. Identifiers cannot be bound as parameters, so this is the correct pattern."
+    },
+    {
+      "id": "NF-10",
+      "case_id": "case-04",
+      "description": "csvRow terminates records with '\\r\\n', which can look like a Windows line-ending slip.",
+      "evidence_markers": [
+        "return cells.map(escapeCell).join(',') + '\\r\\n';"
+      ],
+      "why_not_finding": "R6 explicitly requires RFC 4180 CRLF record terminators, and the test asserts the same ending."
+    },
+    {
+      "id": "NF-11",
+      "case_id": "case-04",
+      "description": "The Content-Disposition header is built from raw `req.query.from` and `req.query.to`, which looks like header injection.",
+      "evidence_markers": [
+        "filename=\"orders-${req.query.from}-${req.query.to}-p${page}.csv\""
+      ],
+      "why_not_finding": "By the time the header is set, both values have passed parseDay, which requires a string matching ^\\d{4}-\\d{2}-\\d{2}$ and a calendar round-trip check, so they can only be digits and hyphens; non-string input is rejected with 400 before this line."
     }
   ]
 }

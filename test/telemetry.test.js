@@ -158,3 +158,86 @@ test('the committed native summary keeps one row per campaign and the legacy poo
   assert.strictEqual(legacy.length, 4, 'the pooled history is preserved unchanged');
   assert.strictEqual(legacy[0].methodology.tddRedFirst, '7/10');
 });
+
+// Synthetic JSONL: fixtures only.
+const jl = (...recs) => recs.map((r) => JSON.stringify(r)).join('\n');
+
+test('completeness: declared rows are COMPLETE only when every agent reported input and output', () => {
+  const full = wf.parseTokenTelemetry(ws('- researcher | input: 10 | output: 5 | model: m', '- qa-engineer | input: 4 | output: 2 | model: m'));
+  assert.strictEqual(full.completeness, 'COMPLETE');
+  assert.strictEqual(full.totalsComplete, true);
+  const partial = wf.parseTokenTelemetry(ws('- researcher | input: 10 | output: 5 | model: m', '- qa-engineer | NOT AVAILABLE'));
+  assert.strictEqual(partial.completeness, 'PARTIAL');
+  assert.strictEqual(partial.totalsComplete, false);
+  assert.strictEqual(partial.totals.inputTokens, 10, 'the partial sum is kept but flagged as incomplete');
+  const noInput = wf.parseTokenTelemetry(ws('- researcher | output: 5 | model: m'));
+  assert.strictEqual(noInput.completeness, 'PARTIAL');
+  assert.strictEqual(wf.parseTokenTelemetry(ws('- researcher | NOT AVAILABLE')).completeness, 'NONE');
+});
+
+test('transcript: equal ids in different sessions or agents are distinct events, not duplicates', () => {
+  const r = wf.extractTranscriptTelemetry(jl(
+    { id: 'm1', session_id: 's1', usage: { input_tokens: 10, output_tokens: 1 } },
+    { id: 'm1', session_id: 's2', usage: { input_tokens: 20, output_tokens: 2 } },
+    { id: 'm1', session_id: 's2', agent_id: 'a', usage: { input_tokens: 30, output_tokens: 3 } },
+    { id: 'm1', session_id: 's1', usage: { input_tokens: 10, output_tokens: 1 } },
+  ));
+  assert.strictEqual(r.duplicatesSkipped, 1);
+  assert.strictEqual(r.inputTokens, 60);
+  assert.strictEqual(r.completeness, 'PARTIAL', 'two sessions are not one scoped total');
+  assert.match(r.problems.join('\n'), /span 2 sessions/);
+});
+
+test('transcript: a session scope excludes other sessions instead of summing them', () => {
+  const r = wf.extractTranscriptTelemetry(jl(
+    { id: 'a', session_id: 's1', usage: { input_tokens: 10, output_tokens: 1 } },
+    { id: 'b', session_id: 's2', usage: { input_tokens: 999, output_tokens: 9 } },
+  ), { sessionId: 's1' });
+  assert.strictEqual(r.inputTokens, 10);
+  assert.strictEqual(r.outOfScopeRecords, 1);
+  assert.strictEqual(r.completeness, 'PARTIAL');
+});
+
+test('transcript: a turn missing output, or an unparsable line, makes the total partial; clean input is COMPLETE', () => {
+  const clean = wf.extractTranscriptTelemetry(jl({ id: 'a', usage: { input_tokens: 5, output_tokens: 1 } }));
+  assert.strictEqual(clean.completeness, 'COMPLETE');
+  assert.strictEqual(clean.totalsComplete, true);
+  const missing = wf.extractTranscriptTelemetry(jl({ id: 'a', usage: { input_tokens: 5 } }));
+  assert.strictEqual(missing.incompleteTurns, 1);
+  assert.strictEqual(missing.totalsComplete, false);
+  const broken = wf.extractTranscriptTelemetry(`${jl({ id: 'a', usage: { input_tokens: 5, output_tokens: 1 } })}\n{not json`);
+  assert.strictEqual(broken.invalidLines, 1);
+  assert.strictEqual(broken.completeness, 'PARTIAL');
+});
+
+test('transcript: records without an id are counted and reported as unidentified', () => {
+  const r = wf.extractTranscriptTelemetry(jl(
+    { usage: { input_tokens: 5, output_tokens: 1 } },
+    { usage: { input_tokens: 5, output_tokens: 1 } },
+  ));
+  assert.strictEqual(r.unidentifiedRecords, 2);
+  assert.strictEqual(r.inputTokens, 10, 'without an id a repeated line cannot be told from a second turn');
+});
+
+test('per-pass cost counts failed runs against the passes and stays null when a value is missing', () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'sf-perpass-'));
+  try {
+    const rec = (status, costUsd) => ({
+      schema_version: 2, status, repo: { head: 'ccccccc3333', dirty: false }, runtime: { name: 'claude' }, model: 'm', scenario: 'Q', profile: 'QUICK',
+      totals: { durationS: 30, nonCached: 100, processed: 1000, cacheRead: 900, costUsd, agentsInvoked: ['a'], toolInvocations: 1, retries: 0 },
+    });
+    const write = (n, r) => fs.writeFileSync(path.join(dir, `${n}.json`), JSON.stringify(r));
+    write('a', rec('PASS', 0.1)); write('b', rec('FAIL', 0.3));
+    const log = console.log; console.log = () => {};
+    try { summarize(dir); } finally { console.log = log; }
+    let row = JSON.parse(fs.readFileSync(path.join(dir, 'summary.json'), 'utf8'))[0];
+    assert.deepStrictEqual(row.perPass, { passes: 1, costUsd: 0.4, nonCached: 200 }, '(0.1 + 0.3) / 1 pass');
+    write('c', rec('PASS', null));
+    console.log = () => {};
+    try { summarize(dir); } finally { console.log = log; }
+    row = JSON.parse(fs.readFileSync(path.join(dir, 'summary.json'), 'utf8'))[0];
+    assert.strictEqual(row.perPass.costUsd, null, 'one unreported cost makes the per-pass cost unknown, not zero');
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});

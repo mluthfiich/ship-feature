@@ -55,8 +55,8 @@ test('reviewer ground-truth checker rejects tampered metrics, adjudication, and 
     for (const run of baseline.runs) {
       run.output_file = `${copyRel}/runs/${path.basename(run.output_file)}`;
     }
-    for (const run of baseline.separate_case_runs['case-03'].runs) {
-      run.output_file = `${copyRel}/runs/case-03/${path.basename(run.output_file)}`;
+    for (const [cid, sep] of Object.entries(baseline.separate_case_runs)) {
+      for (const run of sep.runs) run.output_file = `${copyRel}/runs/${cid}/${path.basename(run.output_file)}`;
     }
 
     const writeStatus = (value) => fs.writeFileSync(copiedStatusPath, JSON.stringify(value, null, 2) + '\n');
@@ -205,6 +205,20 @@ test('case-03 records six runs outside the baseline, recomputed, with the baseli
   assert.deepStrictEqual(out.separate_case_runs['case-03'], { runs: 6, precision: 0.62069, recall: 1, non_finding_false_alarms: '0/18' });
 });
 
+test('case-04 records six runs outside the baseline, recomputed, with one known non-finding flagged', () => {
+  const expected = JSON.parse(fs.readFileSync(path.join(dataset, 'expected-findings.json'), 'utf8'));
+  const c = expected.cases.find((x) => x.case_id === 'case-04');
+  assert.ok(c && c.run_status === 'RECORDED SEPARATELY');
+  assert.deepStrictEqual(expected.findings.filter((f) => f.case_id === 'case-04').map((f) => f.id), ['RGT-16', 'RGT-17', 'RGT-18', 'RGT-19']);
+  assert.strictEqual(expected.known_non_findings.filter((f) => f.case_id === 'case-04').length, 3);
+  const res = runChecker(checker);
+  assert.strictEqual(res.status, 0, res.stderr);
+  const out = JSON.parse(res.stdout);
+  assert.strictEqual(out.runs, 12, 'baseline run count is unchanged');
+  assert.strictEqual(out.metrics.precision, 0.818182, 'baseline precision is unchanged');
+  assert.deepStrictEqual(out.separate_case_runs['case-04'], { runs: 6, precision: 0.489796, recall: 1, non_finding_false_alarms: '1/18' });
+});
+
 test('checker rejects a tampered case-03 record and a baseline run that targets case-03', () => {
   const copy = fs.mkdtempSync(path.join(repo, 'benchmark', 'reviewer-ground-truth-check-'));
   try {
@@ -213,7 +227,7 @@ test('checker rejects a tampered case-03 record and a baseline run that targets 
     const baseline = JSON.parse(fs.readFileSync(statusFile, 'utf8'));
     const copyRel = path.relative(repo, copy).split(path.sep).join('/');
     for (const run of baseline.runs) run.output_file = `${copyRel}/runs/${path.basename(run.output_file)}`;
-    for (const run of baseline.separate_case_runs['case-03'].runs) run.output_file = `${copyRel}/runs/case-03/${path.basename(run.output_file)}`;
+    for (const [cid, sep] of Object.entries(baseline.separate_case_runs)) for (const run of sep.runs) run.output_file = `${copyRel}/runs/${cid}/${path.basename(run.output_file)}`;
     const write = (v) => fs.writeFileSync(statusFile, JSON.stringify(v, null, 2) + '\n');
     write(baseline);
     assert.strictEqual(runChecker(path.join(copy, 'check-dataset.js')).status, 0, 'the untampered copy passes');
@@ -254,10 +268,11 @@ function mutate(fn) {
     const status = readJson('evaluation-status.json');
     const exp = readJson('expected-findings.json');
     const adj = readJson('adjudication-case-03.json');
+    const adj2 = readJson('adjudication-case-03-second.json');
     for (const run of status.runs) run.output_file = `${rel}/runs/${path.basename(run.output_file)}`;
-    for (const run of status.separate_case_runs['case-03'].runs) run.output_file = `${rel}/runs/case-03/${path.basename(run.output_file)}`;
-    fn({ status, exp, adj, copy, rel });
-    for (const [n, v] of [['evaluation-status.json', status], ['expected-findings.json', exp], ['adjudication-case-03.json', adj]]) {
+    for (const [cid, sep] of Object.entries(status.separate_case_runs)) for (const run of sep.runs) run.output_file = `${rel}/runs/${cid}/${path.basename(run.output_file)}`;
+    fn({ status, exp, adj, adj2, copy, rel });
+    for (const [n, v] of [['evaluation-status.json', status], ['expected-findings.json', exp], ['adjudication-case-03.json', adj], ['adjudication-case-03-second.json', adj2]]) {
       fs.writeFileSync(path.join(copy, n), JSON.stringify(v, null, 2) + '\n');
     }
     return runChecker(path.join(copy, 'check-dataset.js'));
@@ -288,9 +303,18 @@ const MUTATIONS = [
   ['an incorrect case-03 metric denominator', ({ status }) => { status.separate_case_runs['case-03'].metrics.precision.denominator = 30; }, 1, /metrics.precision/],
   ['a prompt revision that differs within one role', ({ status }) => { status.separate_case_runs['case-03'].runs[1].prompt_sha256 = 'f'.repeat(64); }, 1, /prompt_sha256 differs/],
   ['a missing baseline model provenance field', ({ status }) => { delete status.runs[0].model_id; }, 1, /model_id missing/],
+  ['a case-04 metric denominator that does not recompute', ({ status }) => { status.separate_case_runs['case-04'].metrics.precision.denominator = 50; }, 1, /metrics.precision/],
+  ['a case-04 run that flags a non-finding the metrics do not count', ({ status }) => { status.separate_case_runs['case-04'].runs[1].non_finding_flags = ['NF-09']; }, 1, /non_finding_false_alarms/],
+  ['a case-04 run linked to a case-03 finding', ({ status }) => { status.separate_case_runs['case-04'].runs[0].matched_finding_ids[0] = 'RGT-13'; }, 1, /matched ids must be unique seeded findings/],
+  ['a changed case-04 snapshot hash', ({ status }) => { status.separate_case_runs['case-04'].runs[2].snapshot_sha256 = 'b'.repeat(64); }, 1, /snapshot_sha256/],
   ['a NOT RUN case that still has run records', ({ exp }) => { exp.cases.find((c) => c.case_id === 'case-03').run_status = 'NOT RUN'; }, 1, /NOT RUN but has a separate run record/],
   ['a baseline run that targets case-03', ({ status }) => { status.runs[0].case_id = 'case-03'; }, 1, /targets case case-03/],
   ['a blocked campaign that still reports runs', ({ status, exp }) => { status.status = 'BLOCKED'; exp.native_reviewer_evaluation_status = 'BLOCKED'; }, 1, /cannot record 12 run/],
+  ['a second adjudication with a missing topic', ({ adj2 }) => { adj2.topics.pop(); }, 1, /topics do not match/],
+  ['a second adjudication whose agreement was inflated', ({ adj2 }) => { adj2.agreement.severity_on_topics_valid_in_both.agree = 2; }, 1, /agreement does not recompute/],
+  ['a second adjudication that flips a verdict but keeps the old agreement', ({ adj2 }) => { adj2.topics[2].classification = 'valid_additional_finding'; }, 1, /agreement does not recompute|precision does not recompute/],
+  ['a second adjudication by the first adjudicator', ({ adj, adj2 }) => { adj2.adjudicator = adj.adjudicator; }, 1, /independence statement missing or the adjudicator is the first one/],
+  ['a second adjudication with a different snapshot hash', ({ adj2 }) => { adj2.snapshot_sha256 = 'a'.repeat(64); }, 1, /second: case_id or snapshot_sha256 mismatch/],
 ];
 
 for (const [name, fn, code, pattern] of MUTATIONS) {

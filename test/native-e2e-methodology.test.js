@@ -171,3 +171,42 @@ test('Antigravity records say TDD evidence is not available instead of guessing'
     assert.ok(record.verification.methodology.diff);
   } finally { for (const x of [out, raw, project]) if (x) fs.rmSync(x, { recursive: true, force: true }); }
 });
+
+test('the direct arm sends the same task without the skill command, installs nothing, and is labelled', async () => {
+  const out = fs.mkdtempSync(path.join(os.tmpdir(), 'sf-meth-out-'));
+  const raw = fs.mkdtempSync(path.join(os.tmpdir(), 'sf-meth-raw-'));
+  let project; let installOpt; let prompt;
+  try {
+    const record = await runOnce('claude', 'Q', 'test-model', 1, out, {
+      rawDir: raw, arm: 'direct',
+      setup: (_rt, opts) => { installOpt = opts; project = repo(); return project; },
+      runTurn: async (a) => { prompt = a.prompt; return turn([]); },
+    });
+    assert.deepEqual(installOpt, { install: false });
+    assert.doesNotMatch(prompt, /ship-feature|--mode/);
+    assert.match(prompt, /^Fix GET \/api\/items\/:id/);
+    assert.equal(record.arm, 'direct');
+    assert.equal(record.verification.checks.expectedAgents, true, 'no agents are expected without the skill');
+    await assert.rejects(() => runOnce('claude', 'F', 'test-model', 1, out, { arm: 'direct', setup: () => repo(), runTurn: async () => turn([]) }), /direct arm supports/);
+  } finally { for (const x of [out, raw, project]) if (x) fs.rmSync(x, { recursive: true, force: true }); }
+});
+
+test('a host startup failure before any model usage is ERROR, not FAIL, and is not counted as a finished run', async () => {
+  const out = fs.mkdtempSync(path.join(os.tmpdir(), 'sf-meth-out-'));
+  const raw = fs.mkdtempSync(path.join(os.tmpdir(), 'sf-meth-raw-'));
+  let project;
+  try {
+    const hostFail = { ...turn([]), code: 1, err: 'error: Failed to start HTTP Client thread: The paging file is too small (os error 1455)\n' };
+    const record = await runOnce('claude', 'Q', 'test-model', 1, out, { rawDir: raw, setup: () => { project = repo(); return project; }, runTurn: async () => hostFail });
+    assert.equal(record.status, 'ERROR');
+    const { summarize } = require('../benchmark/native-e2e/run.js');
+    const log = console.log; console.log = () => {};
+    try { summarize(out); } finally { console.log = log; }
+    const [row] = JSON.parse(fs.readFileSync(path.join(out, 'summary.json'), 'utf8'));
+    assert.deepEqual([row.runs, row.pass, row.fail, row.error], [1, 0, 0, 1]);
+    // The same exit code with model usage (a real failed task) stays FAIL.
+    const withUsage = { ...hostFail, result: { usage: { input_tokens: 1, output_tokens: 1, cache_read_input_tokens: 0, cache_creation_input_tokens: 0 }, total_cost_usd: 0.01 } };
+    const rec2 = await runOnce('claude', 'Q', 'test-model', 2, out, { rawDir: raw, setup: () => { project = repo(); return project; }, runTurn: async () => withUsage });
+    assert.equal(rec2.status, 'FAIL');
+  } finally { for (const x of [out, raw, project]) if (x) fs.rmSync(x, { recursive: true, force: true }); }
+});

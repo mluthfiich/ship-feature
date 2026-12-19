@@ -31,6 +31,11 @@
       "median": 84281,
       "mean": 84371.6
     },
+    "perPass": {
+      "passes": 5,
+      "costUsd": 0.1546,
+      "nonCached": 2685
+    },
     "cache": {
       "controlled": false,
       "readShareOfProcessed": {
@@ -83,6 +88,11 @@
     "processed": {
       "median": 97126,
       "mean": 96413.2
+    },
+    "perPass": {
+      "passes": 5,
+      "costUsd": 0.2743,
+      "nonCached": 4433
     },
     "cache": {
       "controlled": false,
@@ -137,6 +147,11 @@
       "median": 251229.5,
       "mean": 249358
     },
+    "perPass": {
+      "passes": 5,
+      "costUsd": 1.343,
+      "nonCached": 20495
+    },
     "cache": {
       "controlled": false,
       "readShareOfProcessed": {
@@ -187,6 +202,11 @@
       "median": null,
       "mean": null,
       "note": "UNVERIFIED accounting"
+    },
+    "perPass": {
+      "passes": 1,
+      "costUsd": null,
+      "nonCached": null
     },
     "cache": {
       "controlled": false,
@@ -241,6 +261,11 @@
       "median": 400783,
       "mean": 569878.2
     },
+    "perPass": {
+      "passes": 5,
+      "costUsd": 1.4206,
+      "nonCached": 22404
+    },
     "cache": {
       "controlled": false,
       "readShareOfProcessed": {
@@ -293,6 +318,11 @@
     "processed": {
       "median": 89192,
       "mean": 89397.2
+    },
+    "perPass": {
+      "passes": 5,
+      "costUsd": 0.1681,
+      "nonCached": 2717
     },
     "cache": {
       "controlled": false,
@@ -352,6 +382,11 @@
       "median": 102932,
       "mean": 102547.2
     },
+    "perPass": {
+      "passes": 5,
+      "costUsd": 0.3306,
+      "nonCached": 4981
+    },
     "cache": {
       "controlled": false,
       "readShareOfProcessed": {
@@ -409,6 +444,11 @@
     "processed": {
       "median": 88918,
       "mean": 89336.6
+    },
+    "perPass": {
+      "passes": 5,
+      "costUsd": 0.1712,
+      "nonCached": 2672
     },
     "cache": {
       "controlled": false,
@@ -468,6 +508,11 @@
       "median": 103112,
       "mean": 102993.4
     },
+    "perPass": {
+      "passes": 5,
+      "costUsd": 0.3489,
+      "nonCached": 4388
+    },
     "cache": {
       "controlled": false,
       "readShareOfProcessed": {
@@ -525,6 +570,11 @@
     "processed": {
       "median": 1316500,
       "mean": 1392702.2
+    },
+    "perPass": {
+      "passes": 5,
+      "costUsd": 1.76,
+      "nonCached": 41423
     },
     "cache": {
       "controlled": false,

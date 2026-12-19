@@ -762,6 +762,36 @@ for (const c of expected.cases || []) {
   if (c.run_status === 'RECORDED SEPARATELY') check(has, `case ${c.case_id} is RECORDED SEPARATELY but has no record`);
 }
 const separateSummary = {};
+// A second adjudication must cover the same topics as the first and its agreement figures must recompute from the two files.
+function validateSecondAdjudication(caseId, rec, snapshotHash) {
+  const label = `adjudication-${caseId}-second`;
+  const file = path.join(root, `adjudication-${caseId}-second.json`);
+  check(rec.second_adjudication_ref === `benchmark/reviewer-ground-truth/adjudication-${caseId}-second.json` && fs.existsSync(file), `${label}: file missing or second_adjudication_ref wrong`);
+  if (!fs.existsSync(file)) return;
+  let b; let a;
+  try { b = JSON.parse(fs.readFileSync(file, 'utf8')); a = JSON.parse(fs.readFileSync(path.join(root, `adjudication-${caseId}.json`), 'utf8')); } catch (e) { errors.push(`${label}: invalid JSON: ${e.message}`); return; }
+  check(b.case_id === caseId && b.snapshot_sha256 === snapshotHash, `${label}: case_id or snapshot_sha256 mismatch`);
+  check(b.ground_truth_changed === false && b.protocol_metrics_changed === false, `${label}: must not change ground truth or protocol metrics`);
+  check(typeof b.independence === 'string' && b.independence.length > 0 && typeof b.adjudicator === 'string' && b.adjudicator !== a.adjudicator, `${label}: independence statement missing or the adjudicator is the first one`);
+  const taxonomy = new Set(expected.finding_taxonomy?.categories || []);
+  const first = new Map((a.topics || []).map((t) => [t.id, t]));
+  const second = b.topics || [];
+  check(second.length === first.size && second.every((t) => first.has(t.id)), `${label}: topics do not match the first adjudication`);
+  let ta = 0; let oa = 0; let ot = 0; let sa = 0; let sc = 0; let valid = 0;
+  for (const t of second) {
+    const f = first.get(t.id); if (!f) continue;
+    check(taxonomy.has(t.classification) && t.classification !== 'expected_true_positive', `${label}: ${t.id} has an invalid classification`);
+    check(typeof t.rationale === 'string' && t.rationale.length > 0, `${label}: ${t.id} has no rationale`);
+    const n = f.occurrences.length; ot += n;
+    if (t.classification === f.classification) { ta += 1; oa += n; }
+    if (t.classification === 'valid_additional_finding') valid += n;
+    if (t.classification === 'valid_additional_finding' && f.classification === 'valid_additional_finding') { sc += 1; if (t.adjudicated_severity === f.adjudicated_severity) sa += 1; }
+  }
+  const g = b.agreement || {};
+  check(g.topics?.agree === ta && g.topics?.total === second.length && g.occurrences_classification?.agree === oa && g.occurrences_classification?.total === ot && g.severity_on_topics_valid_in_both?.agree === sa && g.severity_on_topics_valid_in_both?.total === sc, `${label}: agreement does not recompute`);
+  const ap = b.adjudicated_precision || {};
+  check(ap.valid_additional === valid && ap.reported === a.adjudicated_metrics?.all_runs?.reported && ap.matched === a.adjudicated_metrics?.all_runs?.matched && ap.value === Math.round(((ap.matched + valid) / ap.reported) * 1e6) / 1e6, `${label}: adjudicated precision does not recompute`);
+}
 // Deterministic checks of an adjudication file for a separately recorded case: structure, references, and arithmetic.
 // The judgment itself (classification, severity) is one adjudicator's and is not validated here.
 function validateCaseAdjudication(caseId, rec, rs, snapshotHash, expIds) {
@@ -925,6 +955,7 @@ for (const [caseId, rec] of Object.entries(status.separate_case_runs || {})) {
     metricsFor(tally(rs.filter((r) => r.reviewer === reviewer)), `${label}.per_reviewer.${reviewer}`, rec.per_reviewer?.[reviewer] || {});
   }
   if (rec.adjudication_ref) validateCaseAdjudication(caseId, rec, rs, snapshotHash, expIds);
+  if (rec.second_adjudication_ref) validateSecondAdjudication(caseId, rec, snapshotHash);
   separateSummary[caseId] = { runs: rs.length, precision: rec.metrics?.precision?.value, recall: rec.metrics?.recall?.value, non_finding_false_alarms: `${all.flags}/${all.runs * nfIds.length}` };
 }
 
