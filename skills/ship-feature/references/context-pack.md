@@ -47,8 +47,11 @@ node scripts/context-pack.js build --role <role> --contract docs/task-contract.m
 - `--ac`: focus acceptance criteria. The pack fails if an ID is absent from contract sections 10 and 13.
 - `--objective`: optional one-line objective; defaults to contract section 1.
 - `--compact`: elides verbose `NOT_APPLICABLE` sections (never eliding sections 1, 13, or any AC definition), preserves fenced code blocks during whitespace normalization, and filters Section 12 `Task graph:` to the target worker's tasks plus full transitive dependencies (failing closed on unknown dependencies). Auto-enabled when `--mode lean` is passed or `Mode: lean` is inherited from Workflow State (override with `--no-compact`).
+- `--task <T1,T2>`: optional adaptive filter that keeps only the named tasks plus their full transitive dependencies, owned paths, and acceptance criteria; fails closed on task IDs absent from Section 12.
+- `--workspace <dir>`: verifies recorded `sha256:<short>` hashes of reusable artifacts against files on disk; missing files or hash mismatches are reported as stale and never reused.
+- `--cache-dir <dir>`: revision-keyed cache of identical pack inputs (role, contract text/path, objective, paths, refs, ACs, tasks, artifact hashes, mode, compact/budget); reuse only covers matching inputs, while stale artifacts force a fresh pack. Cache writes are best-effort and never block generation.
 - `--max-bytes <N>`: optional soft byte budget; reports `budgetExceeded` in `--json` output without truncating safety rules.
-- `--json`: optional structured JSON output (`ok`, `role`, `sections`, `focus`, UTF-8 `bytes`, `uncompactedBytes`, `bytesSaved`, `elidedSections`, `budgetExceeded`, deterministic `sha256`, `markdown`). Default remains Markdown-only stdout for backward compatibility. Never convert `bytes` into fabricated token counts.
+- `--json`: optional structured JSON output (`ok`, `role`, `sections`, `focus`, UTF-8 `bytes`, `uncompactedBytes`, `bytesSaved`, `elidedSections`, `budgetExceeded`, `cacheHit`, deterministic `sha256`, `markdown`). Default remains Markdown-only stdout for backward compatibility. Never convert `bytes` into fabricated token counts.
 
 ### Single-profile fallback extraction
 

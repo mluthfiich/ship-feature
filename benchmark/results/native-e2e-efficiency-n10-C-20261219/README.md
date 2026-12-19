@@ -9,7 +9,7 @@
 | direct | 10 | 10/10 | 10/10 | 10/10 | 4 / 4 / 13 | 29.0 / 31.7 / 33.2 | 0.119 / 0.126 / 0.134 | 139559 / 178733 / 217086 |
 | skill | 10 | 8/9 | 8/8 | 8/8 | 12 / 20 / 23 | 52.8 / 81.4 / 217.2 | 0.323 / 0.336 / 0.373 | 521583 / 569679 / 814893 |
 
-Cost per PASS run: skill median $0.336 against direct $0.126 (2.67 times). Including the failed run, the skill arm spent $2.853 for 8 passes.
+Cost per PASS run: skill median $0.336 against direct $0.126 (2.67 times). Finished-run cost (PASS + FAIL, excluding `BLOCKED`) was $2.8529302 for 8 passes ($0.3566 per pass); the blocked attempt's recorded cost estimate is $0.2809342, so all-attempt cost is $3.1338644 ($0.3917 per pass). See "Cost scope reconciliation" below.
 
 ## Findings
 
@@ -28,3 +28,21 @@ Cost per PASS run: skill median $0.336 against direct $0.126 (2.67 times). Inclu
 ## Records
 
 21 run records (10 direct PASS; skill: 8 PASS, 1 FAIL, 1 BLOCKED), their progress logs and patches, and `summary.json`. The blocked run's raw stream shows `api_error_status: 429` and `rate_limit_info.status: rejected`.
+
+## Cost scope reconciliation (historical v2 records, unchanged)
+
+The 20 raw run records and `summary.json` in this directory are historical v2 records and were **not rewritten**. Their `totals.costUsd` is rounded to 4 decimals; the unrounded runtime cost estimate is in `accounting.cost.providerReportedCost` and matches `turns[0].tokens.costUsd` in every record. Sums from those unrounded fields (USD):
+
+| Scope | Direct | Skill |
+|---|---:|---:|
+| All attempted runs (10 each) | $1.2625579 (`summary.json` $1.2626) | $3.1338644 (`summary.json` $3.1339) |
+| PASS runs | $1.2625579 | $2.7477631 |
+| FAIL runs | $0 | $0.1051671 |
+| BLOCKED runs | $0 | $0.2809342 |
+| Finished runs (PASS + FAIL) | $1.2625579 | $2.8529302 |
+| PASS count | 10 | 8 |
+
+- **All-attempt scope** (historical `costPerAcceptedTaskUsd`, v3 name `runtimeEstimatedCostPerScenarioAcceptedTaskUsd`): direct $1.2625579 / 10 = $0.1263; skill $3.1338644 / 8 = $0.3917. This includes the blocked run's recorded estimate because it is an attempted run.
+- **Finished-run scope** (`perPass.costUsd`): direct $0.1263; skill $2.8529302 / 8 = $0.3566. `perPass` excludes `BLOCKED`/`ERROR`/`TIMEOUT` from its numerator.
+- These are CLI runtime-estimated costs (`result.total_cost_usd` reconciled with `result.modelUsage[].costUSD`), not provider invoices; `providerInvoiceCostUsd` is always `null`.
+- Current `node benchmark/native-e2e/run.js summarize <copy>` reads these v2 records through its compatibility path (without touching the source directory), reports the same scopes under v3 names, keeps the records' historical statuses/accounting intact, and emits `NOT_EVALUATED` for reviewer/QA verdicts. No remote benchmark was re-run.

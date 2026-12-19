@@ -8,7 +8,7 @@ const os = require('node:os');
 const path = require('node:path');
 
 const wf = require('../skills/ship-feature/scripts/workflow-check.js');
-const { tokens, claudeAccounting, aggregateAccounting, incrementalTurnAccountings, evaluateAcceptance, summarize } = require('../benchmark/native-e2e/run.js');
+const { tokens, claudeAccounting, aggregateAccounting, incrementalTurnAccountings, verifyCumulativeResume, evaluateAcceptance, tokensFromAccounting, summarize } = require('../benchmark/native-e2e/run.js');
 
 const ws = (...rows) => ['### Workflow State', 'Token telemetry:', ...rows].join('\n');
 
@@ -110,10 +110,23 @@ test('native runner usage: Claude fields are disjoint and add up, a missing usag
   const t = tokens('claude', { usage: { input_tokens: 4, output_tokens: 500, cache_creation_input_tokens: 2000, cache_read_input_tokens: 80000 }, total_cost_usd: 0.17 });
   assert.strictEqual(t.nonCached, 2504, 'input + output + cache creation');
   assert.strictEqual(t.processed, 82504, 'plus cache reads');
-  assert.strictEqual(t.costUsd, 0.17);
-  assert.strictEqual(tokens('claude', { usage: { input_tokens: 4, output_tokens: 5, cache_creation_input_tokens: 0, cache_read_input_tokens: 0 } }).costUsd, null, 'missing cost is not 0');
+  assert.strictEqual(t.runtimeEstimatedCostUsd, 0.17);
+  assert.strictEqual(t.providerInvoiceCostUsd, null, 'client-side CLI estimate is not a provider invoice');
+  assert.strictEqual(t.costScope, 'single-cli-invocation');
+  assert.strictEqual(t.costSource, 'result.total_cost_usd');
+  assert.strictEqual(t.currency, 'USD');
+  assert.strictEqual(t.fieldProvenance.outputTokens, 'COMPLETE');
+  assert.strictEqual(t.fieldProvenance.cacheReadInputTokens, 'COMPLETE');
+  assert.strictEqual('costUsd' in t, false, 'legacy ambiguous cost name is not emitted on v3 token blocks');
+  const missingCost = tokens('claude', { usage: { input_tokens: 4, output_tokens: 5, cache_creation_input_tokens: 0, cache_read_input_tokens: 0 } });
+  assert.strictEqual(missingCost.runtimeEstimatedCostUsd, null, 'missing cost is not 0');
+  assert.strictEqual(missingCost.providerInvoiceCostUsd, null);
+  assert.strictEqual(missingCost.costSource, null);
   assert.strictEqual(tokens('claude', {}), null, 'missing usage is null, not zeros');
-  assert.strictEqual(tokens('claude', { usage: { input_tokens: 4 } }).processed, null, 'a missing component makes the derived total unknown');
+  const missingField = tokens('claude', { usage: { input_tokens: 4 } });
+  assert.strictEqual(missingField.processed, null, 'a missing component makes the derived total unknown');
+  assert.strictEqual(missingField.fieldProvenance.outputTokens, 'UNKNOWN');
+  assert.strictEqual(missingField.fieldProvenance.nonCached, 'UNKNOWN');
 });
 
 test('native runner usage: the result modelUsage aggregate wins over a partial last-event usage and sums every model', () => {
@@ -132,7 +145,9 @@ test('native runner usage: the result modelUsage aggregate wins over a partial l
   assert.strictEqual(t.cacheRead, 470290);
   assert.strictEqual(t.nonCached, 70761, '36+2 + 10613+200 + 59910+0');
   assert.strictEqual(t.processed, 541051, 'nonCached + cache reads');
-  assert.strictEqual(t.costUsd, 0.348902, 'cost stays the CLI total');
+  assert.strictEqual(t.runtimeEstimatedCostUsd, 0.348902, 'cost stays the CLI total estimate');
+  assert.strictEqual(t.providerInvoiceCostUsd, null);
+  assert.match(t.fieldProvenance.source, /modelUsage/);
   assert.strictEqual(tokens('claude', { total_cost_usd: 0.1, modelUsage: { m: { inputTokens: 1, outputTokens: 2, cacheCreationInputTokens: 3, cacheReadInputTokens: 4 } } }).processed, 10, 'modelUsage works without a usage block');
 });
 
@@ -150,7 +165,10 @@ test('native runner usage: Antigravity cache and thinking accounting is not asse
   assert.strictEqual(t.cacheRead, 641016, 'raw fields are kept');
   assert.strictEqual(t.nonCached, null);
   assert.strictEqual(t.processed, null);
+  assert.strictEqual(t.runtimeEstimatedCostUsd, null);
+  assert.strictEqual(t.providerInvoiceCostUsd, null);
   assert.strictEqual(t.accounting, 'UNVERIFIED');
+  assert.strictEqual(t.fieldProvenance.nonCached, 'UNKNOWN');
 });
 
 test('summaries are per campaign: the same runtime, model, and scenario at different commits are never pooled', () => {
@@ -260,7 +278,9 @@ test('per-pass cost counts failed runs against the passes and stays null when a 
     const log = console.log; console.log = () => {};
     try { summarize(dir); } finally { console.log = log; }
     let row = JSON.parse(fs.readFileSync(path.join(dir, 'summary.json'), 'utf8'))[0];
-    assert.deepStrictEqual(row.perPass, { passes: 1, costUsd: 0.4, nonCached: 200 }, '(0.1 + 0.3) / 1 pass');
+    assert.deepStrictEqual({ ...row.perPass, basis: undefined }, { passes: 1, finishedRuns: 2, costUsd: 0.4, nonCached: 200, basis: undefined }, '(0.1 + 0.3) / 1 pass from finished runs only');
+    assert.match(row.perPass.basis, /finished runs \(PASS\+FAIL only; BLOCKED\/ERROR\/TIMEOUT excluded from numerator\)/);
+    assert.strictEqual(row.runtimeEstimatedCostUsd.median, 0.2, 'legacy totals.costUsd is still summarized under the v3 name');
     write('c', rec('PASS', null));
     console.log = () => {};
     try { summarize(dir); } finally { console.log = log; }
@@ -341,16 +361,18 @@ test('gaps do not change the telemetry CLI exit code, invalid input still does',
   }
 });
 
-// ---- Whole-tree accounting, cost contract, acceptance and summary metrics (synthetic stream-json fixtures) ----
+// ---- Whole-tree v3 accounting, cost contract, snapshot verification, acceptance and summary metrics ----
+// Synthetic stream-json fixtures only; none of these is runtime evidence.
 const evAssistant = ({ id, session = 's1', parent = null, model = 'claude-sonnet-5-5', input = 0, output = 0, cc = 0, cr = 0, usage = true } = {}) => ({
   type: 'assistant', session_id: session, parent_tool_use_id: parent,
   message: { id, model, ...(usage ? { usage: { input_tokens: input, output_tokens: output, cache_creation_input_tokens: cc, cache_read_input_tokens: cr } } : {}) },
 });
+const evAssistantNoSession = (opts = {}) => { const e = evAssistant(opts); delete e.session_id; return e; };
 const evResult = ({ session = 's1', models, total, extra = {} }) => ({ type: 'result', subtype: 'success', session_id: session, total_cost_usd: total, modelUsage: models, ...extra });
 const evTask = ({ tool = 'tu1', type = 'backend-engineer', task = 'task-1', session = 's1' } = {}) => ({ type: 'system', subtype: 'task_started', session_id: session, tool_use_id: tool, subagent_type: type, task_id: task });
 const modelUsage = (input, output, cc, cr, cost) => ({ inputTokens: input, outputTokens: output, cacheCreationInputTokens: cc, cacheReadInputTokens: cr, costUSD: cost, provider: 'anthropic', costBasis: 'provider-reported', canonicalModel: 'claude-sonnet-5-5' });
 
-test('accounting: duplicate assistant messages and result snapshots are counted once; whole-tree comes from the aggregate', () => {
+test('accounting v3: duplicate assistant/result snapshots are counted once; observed blocks have null output and derived totals', () => {
   const events = [
     evTask({}),
     evAssistant({ id: 'm1', input: 16, output: 200, cc: 1000, cr: 5000 }),
@@ -367,40 +389,72 @@ test('accounting: duplicate assistant messages and result snapshots are counted 
   assert.strictEqual(a.schemaValidity, 'VALID');
   assert.strictEqual(a.accountingValidity, 'VALID');
   assert.strictEqual(a.aggregationCompleteness, 'COMPLETE');
-  assert.strictEqual(a.wholeTreeUsage.inputTokens, 21);
-  assert.strictEqual(a.wholeTreeUsage.outputTokens, 1000);
-  assert.strictEqual(a.wholeTreeUsage.cacheCreationInputTokens, 1100);
-  assert.strictEqual(a.wholeTreeUsage.cacheReadInputTokens, 7000);
-  assert.strictEqual(a.wholeTreeUsage.nonCached, 2121, 'input + output + cache creation');
-  assert.strictEqual(a.wholeTreeUsage.processed, 9121, 'nonCached + cache read');
-  assert.strictEqual(a.wholeTreeUsage.totalCostUsd, 0.1);
-  assert.strictEqual(a.totalCostUsd, 0.1);
-  assert.strictEqual(a.mainAgentUsage.inputTokens, 16);
-  assert.strictEqual(a.mainAgentUsage.outputTokens, 200);
-  assert.strictEqual(a.mainAgentUsage.messages, 1);
-  assert.deepStrictEqual(a.subagents.map((s) => s.agentId), ['backend-engineer', 'frontend-engineer']);
-  assert.strictEqual(a.subagentUsage.inputTokens, 5);
-  assert.strictEqual(a.subagentUsage.outputTokens, 300);
-  assert.strictEqual(a.subagents.reduce((n, s) => n + s.messages, 0), 2);
-  assert.strictEqual(a.unallocatedUsage.inputTokens, 0, '21 - (16 + 5)');
-  assert.strictEqual(a.unallocatedUsage.outputTokens, 500, '1000 - (200 + 300)');
-  assert.strictEqual(a.agentAllocationStatus, 'PARTIAL', 'whole-tree is complete but the observed split has unallocated output');
-  assert.match(a.reasons.join('\n'), /agent allocation partial/);
-  assert.strictEqual(a.cost.costAccountingStatus, 'COMPLETE');
-  assert.strictEqual(a.cost.providerReportedCost, 0.1);
-  assert.strictEqual(a.cost.estimatedCost, null, 'no estimated cost is invented');
-  assert.strictEqual(a.cost.costScope, 'single-cli-invocation');
-  assert.match(a.cost.costAccountingMethod, /reconciled/);
-  assert.deepStrictEqual(a.provenance.tokens.includes('modelUsage') || a.provenance.tokens.includes('result.modelUsage'), true);
+  assert.strictEqual(a.agentAllocationStatus, 'PARTIAL', 'observed split can never be COMPLETE because observed output is UNKNOWN');
+  assert.strictEqual(a.resultSnapshotVerification.status, 'VERIFIED');
+  assert.strictEqual(a.resultSnapshotVerification.snapshotCount, 1);
+  assert.strictEqual(a.resultSnapshotVerification.completeFields, true);
+  assert.strictEqual(a.resultSnapshotVerification.sameSession, true);
+  assert.strictEqual(a.resultSnapshotVerification.noDisappearingModels, true);
+  assert.strictEqual(a.resultSnapshotVerification.monotonicTokens, true);
+  assert.strictEqual(a.resultSnapshotVerification.monotonicCost, true);
+  assert.strictEqual(a.resultSnapshotVerification.usedSnapshot, true);
+  assert.deepStrictEqual(a.resultSnapshotVerification.reasons, []);
+  assert.strictEqual(a.dedupe.snapshotVerificationStatus, 'VERIFIED');
+  assert.strictEqual(a.dedupe.conflictingResultSnapshots, 0);
   assert.strictEqual(a.dedupe.duplicateAssistantEvents, 1);
+  assert.strictEqual(a.dedupe.assistantOutputPlaceholders, 0);
   assert.strictEqual(a.dedupe.duplicateResultSnapshots, 1);
   assert.strictEqual(a.dedupe.distinctResultSnapshots, 1);
   assert.strictEqual(a.dedupe.uniqueAssistantMessages, 3);
+  const wt = a.wholeTreeUsage;
+  assert.deepStrictEqual([wt.inputTokens, wt.outputTokens, wt.cacheCreationInputTokens, wt.cacheReadInputTokens, wt.nonCached, wt.processed],
+    [21, 1000, 1100, 7000, 2121, 9121]);
+  assert.strictEqual(wt.runtimeEstimatedCostUsd, 0.1);
+  assert.strictEqual(wt.fieldProvenance.processed, 'COMPLETE');
+  assert.strictEqual(wt.fieldProvenance.source, 'result.modelUsage[model] aggregate');
+  assert.strictEqual(a.runtimeEstimatedCostUsd, 0.1);
+  assert.strictEqual('totalCostUsd' in a, false);
+  const main = a.mainAgentUsage;
+  assert.deepStrictEqual([main.inputTokens, main.outputTokens, main.cacheCreationInputTokens, main.cacheReadInputTokens, main.nonCached, main.processed],
+    [16, null, 1000, 5000, null, null]);
+  assert.strictEqual(main.messages, 1);
+  assert.strictEqual(main.model, 'claude-sonnet-5-5');
+  assert.strictEqual(main.completeness, 'COMPLETE');
+  assert.strictEqual(main.fieldProvenance.outputTokens, 'UNKNOWN');
+  assert.strictEqual(main.fieldProvenance.inputTokens, 'COMPLETE');
+  assert.strictEqual(main.fieldProvenance.nonCached, 'UNKNOWN');
+  assert.strictEqual(a.mainAgent.agentId, 'main');
+  assert.deepStrictEqual(a.subagents.map((s) => s.agentId), ['backend-engineer', 'frontend-engineer']);
+  assert.ok(a.subagents.every((s) => s.outputTokens === null && s.nonCached === null && s.processed === null && s.fieldProvenance.outputTokens === 'UNKNOWN'));
+  const sub = a.subagentUsage;
+  assert.deepStrictEqual([sub.inputTokens, sub.outputTokens, sub.cacheCreationInputTokens, sub.cacheReadInputTokens, sub.nonCached, sub.processed],
+    [5, null, 100, 2000, null, null]);
+  assert.strictEqual(a.subagents.reduce((n, s) => n + s.messages, 0), 2);
+  const un = a.unallocatedUsage;
+  assert.deepStrictEqual([un.inputTokens, un.outputTokens, un.cacheCreationInputTokens, un.cacheReadInputTokens, un.nonCached, un.processed],
+    [0, null, 0, 0, null, null]);
+  assert.match(un.basis, /wholeTreeUsage - \(observed mainAgentUsage \+ observed subagentUsage\)/);
+  assert.match(a.reasons.join('\n'), /agent allocation partial/);
+  assert.match(a.reasons.join('\n'), /placeholder/);
+  const c = a.cost;
+  assert.strictEqual(c.runtimeEstimatedCostUsd, 0.1);
+  assert.strictEqual(c.providerInvoiceCostUsd, null);
+  assert.strictEqual(c.runtimeEstimateConsistency, 'RECONCILED');
+  assert.match(c.runtimeEstimateBasis, /reconciled with sum\(result\.modelUsage\[\]\.costUSD\) within 1e-6 USD/);
+  assert.strictEqual(c.runtimeEstimateSource, 'result.total_cost_usd + result.modelUsage[].costUSD');
+  assert.strictEqual(c.costScope, 'single-cli-invocation');
+  assert.strictEqual(c.currency, 'USD');
+  assert.deepStrictEqual(c.reasons, []);
+  assert.strictEqual('providerReportedCost' in c, false);
+  assert.strictEqual('estimatedCost' in c, false);
+  assert.strictEqual('costAccountingStatus' in c, false);
+  assert.match(a.provenance.tokens, /result\.modelUsage\[model\]/);
+  assert.match(a.provenance.split, /assistant\.message\.usage/);
   assert.strictEqual(a.perModelUsage['claude-sonnet-5-5'].processed, 9121);
   assert.strictEqual(a.perModelUsage['claude-sonnet-5-5'].costUSD, 0.1);
 });
 
-test('accounting: per-model usage keeps auxiliary models and cost scope stays provider-reported', () => {
+test('accounting v3: auxiliary models stay in per-model usage and unallocated input/cache split', () => {
   const a = claudeAccounting([
     evAssistant({ id: 'm1', input: 10, output: 100, cc: 500, cr: 2000 }),
     evResult({ models: {
@@ -409,98 +463,409 @@ test('accounting: per-model usage keeps auxiliary models and cost scope stays pr
     }, total: 0.102 }),
   ]);
   assert.strictEqual(a.accountingStatus, 'COMPLETE');
-  assert.strictEqual(a.wholeTreeUsage.inputTokens, 12);
-  assert.strictEqual(a.wholeTreeUsage.outputTokens, 120);
-  assert.strictEqual(a.wholeTreeUsage.processed, 2732);
+  assert.strictEqual(a.wholeTreeStatus, 'COMPLETE');
+  assert.deepStrictEqual([a.wholeTreeUsage.inputTokens, a.wholeTreeUsage.outputTokens, a.wholeTreeUsage.processed], [12, 120, 2732]);
+  assert.strictEqual(a.wholeTreeUsage.runtimeEstimatedCostUsd, 0.102);
   assert.deepStrictEqual(Object.keys(a.perModelUsage).sort(), ['claude-haiku-5-5', 'claude-sonnet-5-5']);
   assert.strictEqual(a.perModelUsage['claude-haiku-5-5'].processed, 122);
-  assert.strictEqual(a.cost.providerReportedCost, 0.102);
-  assert.strictEqual(a.cost.estimatedCost, null);
-  assert.strictEqual(a.unallocatedUsage.outputTokens, 20);
-  assert.strictEqual(a.unallocatedUsage.inputTokens, 2, 'the auxiliary model is unallocated, not silently dropped');
-  assert.strictEqual(a.unallocatedUsage.processed, 122);
+  assert.strictEqual(a.perModelUsage['claude-haiku-5-5'].costUSD, 0.002);
+  assert.strictEqual(a.cost.runtimeEstimatedCostUsd, 0.102);
+  assert.strictEqual(a.cost.providerInvoiceCostUsd, null);
+  assert.strictEqual(a.cost.runtimeEstimateConsistency, 'RECONCILED');
+  assert.deepStrictEqual([a.unallocatedUsage.inputTokens, a.unallocatedUsage.outputTokens, a.unallocatedUsage.cacheCreationInputTokens, a.unallocatedUsage.cacheReadInputTokens, a.unallocatedUsage.processed],
+    [2, null, 0, 100, null], 'auxiliary model usage is not silently dropped from the observed residual');
+  assert.strictEqual(a.subagentUsage.inputTokens, null, 'no subagent events is not claimed as zero usage');
+  assert.strictEqual(a.subagentUsage.processed, null);
+  assert.strictEqual(a.agentAllocationStatus, 'PARTIAL');
+  assert.match(a.reasons.join('\n'), /no subagent events observed \(subagent usage not claimed zero\)/);
 });
 
-test('accounting: invalid or missing numeric fields stay null and are never summed as zero', () => {
+test('accounting v3: invalid or missing numeric fields stay null and are never summed as zero', () => {
   const ev = (mu, total) => [evAssistant({ id: 'm1', input: 5, output: 5, cc: 0, cr: 0 }), evResult({ models: mu, total })];
   const invalid = claudeAccounting(ev({ m: { inputTokens: 5, outputTokens: '10', cacheCreationInputTokens: 0, cacheReadInputTokens: 0, costUSD: 0.01 } }, 0.01));
   assert.strictEqual(invalid.schemaValidity, 'INVALID');
   assert.strictEqual(invalid.wholeTreeStatus, 'INVALID');
+  assert.strictEqual(invalid.accountingStatus, 'INVALID');
+  assert.strictEqual(invalid.accountingValidity, 'INVALID');
+  assert.strictEqual(invalid.resultSnapshotVerification.status, 'INVALID');
+  assert.strictEqual(invalid.dedupe.snapshotVerificationStatus, 'INVALID');
   assert.strictEqual(invalid.wholeTreeUsage.inputTokens, 5, 'valid fields are kept');
   assert.strictEqual(invalid.wholeTreeUsage.outputTokens, null, 'an invalid value is null, not zero');
   assert.strictEqual(invalid.wholeTreeUsage.nonCached, null);
   assert.strictEqual(invalid.wholeTreeUsage.processed, null);
-  assert.notStrictEqual(invalid.accountingStatus, 'COMPLETE');
-  assert.match(invalid.reasons.join('\n'), /outputTokens is not a non-negative integer/);
+  assert.match(invalid.reasons.join('\n'), /modelUsage\[m\]\.outputTokens is not a non-negative integer/);
+  assert.strictEqual(invalid.cost.providerInvoiceCostUsd, null);
 
   const negative = claudeAccounting(ev({ m: { inputTokens: 5, outputTokens: -3, cacheCreationInputTokens: 0, cacheReadInputTokens: 0, costUSD: 0.01 } }, 0.01));
   assert.strictEqual(negative.wholeTreeUsage.outputTokens, null);
   assert.strictEqual(negative.wholeTreeStatus, 'INVALID');
+  assert.strictEqual(negative.accountingStatus, 'INVALID');
 
   const missing = claudeAccounting(ev({ m: { inputTokens: 5, outputTokens: 10, cacheCreationInputTokens: 0 } }, 0.01));
   assert.strictEqual(missing.schemaValidity, 'VALID');
   assert.strictEqual(missing.wholeTreeStatus, 'PARTIAL');
+  assert.strictEqual(missing.resultSnapshotVerification.status, 'PARTIAL');
+  assert.strictEqual(missing.resultSnapshotVerification.usedSnapshot, true);
+  assert.match(missing.resultSnapshotVerification.reasons.join('\n'), /missing token or cost fields/);
   assert.strictEqual(missing.wholeTreeUsage.inputTokens, 5);
   assert.strictEqual(missing.wholeTreeUsage.cacheReadInputTokens, null);
   assert.strictEqual(missing.wholeTreeUsage.nonCached, null);
   assert.strictEqual(missing.wholeTreeUsage.processed, null);
-  assert.strictEqual(missing.cost.costAccountingStatus, 'PARTIAL', 'model cost is incomplete so the provider total is unreconciled');
-  assert.notStrictEqual(missing.accountingStatus, 'COMPLETE');
+  assert.strictEqual(missing.cost.runtimeEstimateConsistency, 'PARTIAL');
+  assert.strictEqual(missing.cost.runtimeEstimatedCostUsd, 0.01);
+  assert.strictEqual(missing.cost.providerInvoiceCostUsd, null);
+  assert.strictEqual(missing.accountingStatus, 'PARTIAL');
   assert.match(missing.reasons.join('\n'), /missing token field/);
 
   const zero = claudeAccounting(ev({ m: { inputTokens: 0, outputTokens: 0, cacheCreationInputTokens: 0, cacheReadInputTokens: 0, costUSD: 0 } }, 0));
   assert.strictEqual(zero.accountingStatus, 'COMPLETE', 'a reported zero is a value');
   assert.strictEqual(zero.wholeTreeUsage.processed, 0);
-  assert.strictEqual(zero.totalCostUsd, 0);
-  assert.strictEqual(zero.cost.providerReportedCost, 0);
-  assert.strictEqual(zero.cost.estimatedCost, null);
+  assert.strictEqual(zero.runtimeEstimatedCostUsd, 0);
+  assert.strictEqual(zero.cost.runtimeEstimatedCostUsd, 0);
+  assert.strictEqual(zero.cost.runtimeEstimateConsistency, 'RECONCILED');
+  assert.strictEqual(zero.cost.providerInvoiceCostUsd, null);
 });
 
-test('accounting: provider cost must reconcile; missing cost stays null and is not estimated', () => {
+test('cost contract v3: reconciliation tolerance, mismatch withholding, invalid costs, partial single source and absent cost', () => {
   const ev = (models, total) => [evAssistant({ id: 'm1', input: 1, output: 1, cc: 0, cr: 0 }), evResult({ models, total })];
-  const mismatch = claudeAccounting(ev({ m: modelUsage(1, 1, 0, 0, 0.1) }, 0.2));
-  assert.strictEqual(mismatch.cost.costAccountingStatus, 'INVALID');
-  assert.strictEqual(mismatch.cost.providerReportedCost, null);
-  assert.strictEqual(mismatch.totalCostUsd, null);
-  assert.strictEqual(mismatch.accountingStatus, 'INVALID');
-  assert.match(mismatch.reasons.join('\n'), /provider cost mismatch/);
+  const tolerance = claudeAccounting(ev({ m: modelUsage(1, 1, 0, 0, 0.1) }, 0.1000005));
+  assert.strictEqual(tolerance.cost.runtimeEstimateConsistency, 'RECONCILED');
+  assert.strictEqual(tolerance.cost.runtimeEstimatedCostUsd, 0.1000005);
+  assert.strictEqual(tolerance.accountingStatus, 'COMPLETE');
 
-  const noTotal = claudeAccounting(ev({ m: modelUsage(1, 1, 0, 0, 0.1) }, undefined));
-  assert.strictEqual(noTotal.cost.costAccountingStatus, 'PARTIAL');
-  assert.strictEqual(noTotal.cost.providerReportedCost, 0.1);
-  assert.strictEqual(noTotal.accountingStatus, 'PARTIAL', 'unreconciled provider cost is not COMPLETE');
-  assert.match(noTotal.cost.reasons.join('\n'), /without top-level cross-check/);
+  const mismatch = claudeAccounting(ev({ m: modelUsage(1, 1, 0, 0, 0.1) }, 0.100002));
+  assert.strictEqual(mismatch.cost.runtimeEstimateConsistency, 'MISMATCH');
+  assert.strictEqual(mismatch.cost.runtimeEstimatedCostUsd, null);
+  assert.strictEqual(mismatch.cost.providerInvoiceCostUsd, null);
+  assert.strictEqual(mismatch.runtimeEstimatedCostUsd, null);
+  assert.strictEqual(mismatch.wholeTreeUsage.runtimeEstimatedCostUsd, null);
+  assert.strictEqual(mismatch.wholeTreeStatus, 'COMPLETE');
+  assert.strictEqual(mismatch.accountingStatus, 'PARTIAL');
+  assert.match(mismatch.cost.reasons.join('\n'), /runtime cost mismatch/);
+  assert.match(mismatch.reasons.join('\n'), /runtime cost mismatch/);
+
+  const badModelCost = claudeAccounting(ev({ m: modelUsage(1, 1, 0, 0, -0.1) }, 0.1));
+  assert.strictEqual(badModelCost.cost.runtimeEstimateConsistency, 'INVALID');
+  assert.strictEqual(badModelCost.cost.runtimeEstimatedCostUsd, null);
+  assert.strictEqual(badModelCost.cost.providerInvoiceCostUsd, null);
+  assert.strictEqual(badModelCost.accountingStatus, 'INVALID');
+  assert.strictEqual(badModelCost.wholeTreeStatus, 'INVALID');
+  assert.strictEqual(badModelCost.schemaValidity, 'INVALID');
+
+  const badTotalCost = claudeAccounting(ev({ m: modelUsage(1, 1, 0, 0, 0.1) }, '0.1'));
+  assert.strictEqual(badTotalCost.cost.runtimeEstimateConsistency, 'INVALID');
+  assert.strictEqual(badTotalCost.cost.runtimeEstimatedCostUsd, null);
+  assert.strictEqual(badTotalCost.accountingStatus, 'INVALID');
+  assert.match(badTotalCost.reasons.join('\n'), /result\.total_cost_usd is not a non-negative finite number/);
+
+  const nonFinite = claudeAccounting(ev({ m: { inputTokens: 1, outputTokens: 1, cacheCreationInputTokens: 0, cacheReadInputTokens: 0, costUSD: NaN } }, 0.1));
+  assert.strictEqual(nonFinite.cost.runtimeEstimateConsistency, 'INVALID');
+  assert.strictEqual(nonFinite.cost.providerInvoiceCostUsd, null);
+
+  const totalOnly = claudeAccounting(ev({ m: { inputTokens: 1, outputTokens: 1, cacheCreationInputTokens: 0, cacheReadInputTokens: 0 } }, 0.1));
+  assert.strictEqual(totalOnly.wholeTreeStatus, 'COMPLETE');
+  assert.strictEqual(totalOnly.cost.runtimeEstimateConsistency, 'PARTIAL');
+  assert.strictEqual(totalOnly.cost.runtimeEstimatedCostUsd, 0.1);
+  assert.strictEqual(totalOnly.cost.providerInvoiceCostUsd, null);
+  assert.strictEqual(totalOnly.accountingStatus, 'PARTIAL');
+  assert.match(totalOnly.cost.reasons.join('\n'), /per-model costUSD incomplete/);
+
+  const modelOnly = claudeAccounting(ev({ m: modelUsage(1, 1, 0, 0, 0.1) }, undefined));
+  assert.strictEqual(modelOnly.cost.runtimeEstimateConsistency, 'PARTIAL');
+  assert.strictEqual(modelOnly.cost.runtimeEstimatedCostUsd, 0.1);
+  assert.strictEqual(modelOnly.cost.providerInvoiceCostUsd, null);
+  assert.strictEqual(modelOnly.accountingStatus, 'PARTIAL');
+  assert.match(modelOnly.cost.reasons.join('\n'), /result\.total_cost_usd missing/);
 
   const noCost = claudeAccounting(ev({ m: { inputTokens: 1, outputTokens: 1, cacheCreationInputTokens: 0, cacheReadInputTokens: 0 } }, undefined));
-  assert.strictEqual(noCost.cost.costAccountingStatus, 'NONE');
-  assert.strictEqual(noCost.cost.providerReportedCost, null);
-  assert.strictEqual(noCost.cost.estimatedCost, null);
-  assert.strictEqual(noCost.totalCostUsd, null);
-  assert.strictEqual(noCost.wholeTreeStatus, 'COMPLETE', 'usage can be complete while cost is absent');
+  assert.strictEqual(noCost.wholeTreeStatus, 'COMPLETE');
+  assert.strictEqual(noCost.cost.runtimeEstimateConsistency, 'NONE');
+  assert.strictEqual(noCost.cost.runtimeEstimatedCostUsd, null);
+  assert.strictEqual(noCost.cost.providerInvoiceCostUsd, null);
+  assert.strictEqual(noCost.runtimeEstimatedCostUsd, null);
   assert.strictEqual(noCost.accountingStatus, 'PARTIAL');
+  for (const a of [tolerance, mismatch, badModelCost, badTotalCost, nonFinite, totalOnly, modelOnly, noCost]) {
+    assert.strictEqual(a.cost.providerInvoiceCostUsd, null, 'a client-side CLI estimate is never a provider invoice');
+    if (['MISMATCH', 'INVALID', 'NONE'].includes(a.cost.runtimeEstimateConsistency)) {
+      assert.strictEqual(a.cost.runtimeEstimatedCostUsd, null, 'unreconciled estimates are withheld');
+    }
+  }
 
   const noAggregate = claudeAccounting([evAssistant({ id: 'm1', input: 1, output: 1, cc: 0, cr: 0 }), evResult({ models: {}, total: 0.1, extra: { usage: { input_tokens: 1, output_tokens: 1, cache_creation_input_tokens: 0, cache_read_input_tokens: 0 } } })]);
   assert.strictEqual(noAggregate.wholeTreeStatus, 'NONE');
   assert.strictEqual(noAggregate.wholeTreeUsage.inputTokens, null);
-  assert.strictEqual(noAggregate.totalCostUsd, null);
-  assert.strictEqual(noAggregate.accountingStatus, 'PARTIAL', 'usage-only result is not a whole-tree aggregate');
+  assert.strictEqual(noAggregate.runtimeEstimatedCostUsd, null);
+  assert.strictEqual(noAggregate.cost.runtimeEstimateConsistency, 'NONE');
+  assert.strictEqual(noAggregate.cost.providerInvoiceCostUsd, null);
+  assert.strictEqual(noAggregate.perModelUsage, null);
+  assert.strictEqual(noAggregate.resultSnapshotVerification.status, 'NONE');
+  assert.strictEqual(noAggregate.accountingStatus, 'PARTIAL');
   assert.match(noAggregate.reasons.join('\n'), /whole-tree usage unavailable/);
 });
+const assertWithheld = (a, status) => {
+  assert.strictEqual(a.accountingStatus, 'UNKNOWN');
+  assert.strictEqual(a.wholeTreeStatus, 'UNKNOWN');
+  assert.strictEqual(a.aggregationCompleteness, 'UNKNOWN');
+  assert.deepStrictEqual([a.wholeTreeUsage.inputTokens, a.wholeTreeUsage.outputTokens, a.wholeTreeUsage.cacheCreationInputTokens,
+    a.wholeTreeUsage.cacheReadInputTokens, a.wholeTreeUsage.nonCached, a.wholeTreeUsage.processed, a.wholeTreeUsage.runtimeEstimatedCostUsd],
+  [null, null, null, null, null, null, null]);
+  assert.strictEqual(a.runtimeEstimatedCostUsd, null);
+  assert.strictEqual(a.perModelUsage, null);
+  assert.strictEqual(a.cost.runtimeEstimateConsistency, 'NONE');
+  assert.strictEqual(a.cost.runtimeEstimatedCostUsd, null);
+  assert.strictEqual(a.cost.providerInvoiceCostUsd, null);
+  assert.strictEqual(a.resultSnapshotVerification.status, status);
+  assert.strictEqual(a.resultSnapshotVerification.usedSnapshot, false);
+  assert.strictEqual(a.dedupe.snapshotVerificationStatus, status);
+  assert.ok(a.dedupe.conflictingResultSnapshots >= 1);
+};
 
-test('accounting: conflicting result aggregates and session mismatches are UNKNOWN; no total is invented', () => {
-  const conflict = claudeAccounting([
-    evAssistant({ id: 'm1', input: 1, output: 1, cc: 0, cr: 0 }),
-    evResult({ models: { m: modelUsage(1, 1, 0, 0, 0.1) }, total: 0.1 }),
-    evResult({ models: { m: modelUsage(100, 100, 0, 0, 0.5) }, total: 0.5 }),
+test('snapshot policy: a verified monotonic cumulative sequence uses the latest snapshot and allows a new model', () => {
+  const cumulative = claudeAccounting([
+    evAssistant({ id: 'm1', input: 5, output: 10, cc: 0, cr: 100 }),
+    evAssistant({ id: 'm2', input: 7, output: 15, cc: 0, cr: 150 }),
+    evResult({ models: { m: modelUsage(5, 10, 0, 100, 0.05) }, total: 0.05 }),
+    evResult({ models: { m: modelUsage(12, 25, 0, 250, 0.12) }, total: 0.12 }),
   ]);
-  assert.strictEqual(conflict.accountingStatus, 'UNKNOWN');
-  assert.strictEqual(conflict.wholeTreeStatus, 'UNKNOWN');
-  assert.strictEqual(conflict.aggregationCompleteness, 'UNKNOWN');
-  assert.strictEqual(conflict.wholeTreeUsage.inputTokens, null);
-  assert.strictEqual(conflict.totalCostUsd, null);
-  assert.strictEqual(conflict.dedupe.conflictingResultSnapshots, 1);
-  assert.match(conflict.reasons.join('\n'), /conflicting result aggregates/);
+  assert.strictEqual(cumulative.accountingStatus, 'COMPLETE');
+  assert.strictEqual(cumulative.wholeTreeStatus, 'COMPLETE');
+  assert.strictEqual(cumulative.dedupe.duplicateResultSnapshots, 0);
+  assert.strictEqual(cumulative.dedupe.distinctResultSnapshots, 2);
+  assert.strictEqual(cumulative.dedupe.conflictingResultSnapshots, 0);
+  assert.strictEqual(cumulative.dedupe.snapshotVerificationStatus, 'VERIFIED');
+  const v = cumulative.resultSnapshotVerification;
+  assert.deepStrictEqual([v.status, v.snapshotCount, v.completeFields, v.sameSession, v.noDisappearingModels, v.monotonicTokens, v.monotonicCost, v.usedSnapshot],
+    ['VERIFIED', 2, true, true, true, true, true, true]);
+  assert.deepStrictEqual([cumulative.wholeTreeUsage.inputTokens, cumulative.wholeTreeUsage.outputTokens,
+    cumulative.wholeTreeUsage.cacheCreationInputTokens, cumulative.wholeTreeUsage.cacheReadInputTokens,
+    cumulative.wholeTreeUsage.nonCached, cumulative.wholeTreeUsage.processed, cumulative.runtimeEstimatedCostUsd],
+  [12, 25, 0, 250, 37, 287, 0.12], 'latest cumulative snapshot, never the sum of snapshots');
+  assert.strictEqual(cumulative.cost.runtimeEstimateConsistency, 'RECONCILED');
+  assert.strictEqual(cumulative.cost.providerInvoiceCostUsd, null);
+  assert.strictEqual(cumulative.perModelUsage.m.inputTokens, 12);
+  assert.strictEqual(cumulative.perModelUsage.m.costUSD, 0.12);
+  assert.deepStrictEqual([cumulative.mainAgentUsage.inputTokens, cumulative.mainAgentUsage.outputTokens,
+    cumulative.mainAgentUsage.cacheReadInputTokens, cumulative.mainAgentUsage.messages],
+  [12, null, 250, 2]);
+  assert.strictEqual(cumulative.unallocatedUsage.inputTokens, 0);
+  assert.strictEqual(cumulative.unallocatedUsage.cacheReadInputTokens, 0);
 
+  const newModel = claudeAccounting([
+    evAssistant({ id: 'm1', input: 5, output: 10, cc: 0, cr: 100 }),
+    evResult({ models: { a: modelUsage(5, 10, 0, 100, 0.05) }, total: 0.05 }),
+    evResult({ models: { a: modelUsage(12, 25, 0, 250, 0.1), b: modelUsage(1, 2, 0, 3, 0.02) }, total: 0.12 }),
+  ]);
+  assert.strictEqual(newModel.accountingStatus, 'COMPLETE');
+  assert.strictEqual(newModel.wholeTreeStatus, 'COMPLETE');
+  assert.strictEqual(newModel.resultSnapshotVerification.status, 'VERIFIED');
+  assert.deepStrictEqual(Object.keys(newModel.perModelUsage).sort(), ['a', 'b']);
+  assert.deepStrictEqual([newModel.wholeTreeUsage.inputTokens, newModel.wholeTreeUsage.outputTokens,
+    newModel.wholeTreeUsage.cacheReadInputTokens, newModel.wholeTreeUsage.processed], [13, 27, 253, 293]);
+  assert.strictEqual(newModel.perModelUsage.b.costUSD, 0.02);
+  assert.strictEqual(newModel.runtimeEstimatedCostUsd, 0.12);
+});
+
+test('snapshot policy: failed multi-snapshot cumulative verification withholds whole-tree/cost as UNKNOWN null', () => {
+  const costDecrease = claudeAccounting([
+    evAssistant({ id: 'm1', input: 5, output: 10, cc: 0, cr: 100 }),
+    evResult({ models: { m: modelUsage(5, 10, 0, 100, 0.2) }, total: 0.2 }),
+    evResult({ models: { m: modelUsage(12, 25, 0, 250, 0.1) }, total: 0.1 }),
+  ]);
+  assertWithheld(costDecrease, 'INVALID');
+  assert.strictEqual(costDecrease.resultSnapshotVerification.completeFields, true);
+  assert.strictEqual(costDecrease.resultSnapshotVerification.monotonicTokens, true);
+  assert.strictEqual(costDecrease.resultSnapshotVerification.monotonicCost, false);
+  assert.match(costDecrease.resultSnapshotVerification.reasons.join('\n'), /cost non-monotonic|total cost non-monotonic/);
+
+  const disappearing = claudeAccounting([
+    evAssistant({ id: 'm1', input: 5, output: 10, cc: 0, cr: 100 }),
+    evResult({ models: { a: modelUsage(5, 10, 0, 100, 0.05), b: modelUsage(1, 1, 0, 0, 0.01) }, total: 0.06 }),
+    evResult({ models: { a: modelUsage(10, 20, 0, 200, 0.06) }, total: 0.06 }),
+  ]);
+  assertWithheld(disappearing, 'INVALID');
+  assert.strictEqual(disappearing.resultSnapshotVerification.noDisappearingModels, false);
+  assert.match(disappearing.resultSnapshotVerification.reasons.join('\n'), /model b disappears/);
+
+  const tokenReset = claudeAccounting([
+    evAssistant({ id: 'm1', input: 10, output: 10, cc: 0, cr: 100 }),
+    evResult({ models: { m: modelUsage(10, 10, 0, 100, 0.1) }, total: 0.1 }),
+    evResult({ models: { m: modelUsage(5, 20, 0, 150, 0.1) }, total: 0.1 }),
+  ]);
+  assertWithheld(tokenReset, 'INVALID');
+  assert.strictEqual(tokenReset.resultSnapshotVerification.monotonicTokens, false);
+  assert.strictEqual(tokenReset.resultSnapshotVerification.monotonicCost, true);
+  assert.match(tokenReset.resultSnapshotVerification.reasons.join('\n'), /token reset\/non-monotonic/);
+
+  const sessionMismatch = claudeAccounting([
+    evAssistant({ id: 'm1', input: 5, output: 10, cc: 0, cr: 100 }),
+    evResult({ session: 's1', models: { m: modelUsage(5, 10, 0, 100, 0.05) }, total: 0.05 }),
+    evResult({ session: 's2', models: { m: modelUsage(12, 25, 0, 250, 0.12) }, total: 0.12 }),
+  ]);
+  assertWithheld(sessionMismatch, 'INVALID');
+  assert.strictEqual(sessionMismatch.resultSnapshotVerification.sameSession, false);
+  assert.match(sessionMismatch.resultSnapshotVerification.reasons.join('\n'), /do not share one verified session/);
+
+  const incomplete = claudeAccounting([
+    evAssistant({ id: 'm1', input: 5, output: 10, cc: 0, cr: 100 }),
+    evResult({ models: { m: modelUsage(5, 10, 0, 100, 0.05) }, total: 0.05 }),
+    evResult({ models: { m: { inputTokens: 12, outputTokens: 25, cacheCreationInputTokens: 0, costUSD: 0.12 } }, total: 0.12 }),
+  ]);
+  assertWithheld(incomplete, 'PARTIAL');
+  assert.strictEqual(incomplete.resultSnapshotVerification.completeFields, false);
+  assert.match(incomplete.reasons.join('\n'), /unverified result aggregates/);
+  assert.match(incomplete.reasons.join('\n'), /missing token or cost fields/);
+
+  const malformed = claudeAccounting([
+    evAssistant({ id: 'm1', input: 5, output: 10, cc: 0, cr: 100 }),
+    evResult({ models: { m: modelUsage(5, 10, 0, 100, 0.05) }, total: 0.05 }),
+    evResult({ models: { m: { inputTokens: 12, outputTokens: '25', cacheCreationInputTokens: 0, cacheReadInputTokens: 250, costUSD: 0.12 } }, total: 0.12 }),
+  ]);
+  assertWithheld(malformed, 'INVALID');
+  assert.strictEqual(malformed.schemaValidity, 'INVALID');
+  assert.match(malformed.reasons.join('\n'), /outputTokens is not a non-negative integer/);
+});
+
+test('snapshot policy: one incomplete snapshot keeps PARTIAL fields; one malformed snapshot is INVALID', () => {
+  const incomplete = claudeAccounting([
+    evAssistant({ id: 'm1', input: 5, output: 10, cc: 0, cr: 0 }),
+    evResult({ models: { m: { inputTokens: 5, outputTokens: 10, cacheCreationInputTokens: 0 } }, total: 0.01 }),
+  ]);
+  assert.strictEqual(incomplete.accountingStatus, 'PARTIAL');
+  assert.strictEqual(incomplete.wholeTreeStatus, 'PARTIAL');
+  assert.strictEqual(incomplete.resultSnapshotVerification.status, 'PARTIAL');
+  assert.strictEqual(incomplete.resultSnapshotVerification.usedSnapshot, true);
+  assert.strictEqual(incomplete.wholeTreeUsage.inputTokens, 5);
+  assert.strictEqual(incomplete.wholeTreeUsage.outputTokens, 10);
+  assert.strictEqual(incomplete.wholeTreeUsage.cacheReadInputTokens, null);
+  assert.strictEqual(incomplete.wholeTreeUsage.processed, null);
+
+  const malformed = claudeAccounting([
+    evAssistant({ id: 'm1', input: 5, output: 10, cc: 0, cr: 0 }),
+    evResult({ models: { m: { inputTokens: -1, outputTokens: 10, cacheCreationInputTokens: 0, cacheReadInputTokens: 0, costUSD: 0.01 } }, total: 0.01 }),
+  ]);
+  assert.strictEqual(malformed.accountingStatus, 'INVALID');
+  assert.strictEqual(malformed.wholeTreeStatus, 'INVALID');
+  assert.strictEqual(malformed.schemaValidity, 'INVALID');
+  assert.strictEqual(malformed.resultSnapshotVerification.status, 'INVALID');
+  assert.strictEqual(malformed.resultSnapshotVerification.usedSnapshot, true);
+  assert.match(malformed.resultSnapshotVerification.reasons.join('\n'), /missing token or cost fields|malformed/);
+  assert.strictEqual(malformed.wholeTreeUsage.inputTokens, null);
+});
+
+test('assistant dedupe: output placeholder is ignored and counted; conflicts invalidate allocation; untagged/unidentified events are diagnosed', () => {
+  const placeholder = claudeAccounting([
+    evAssistant({ id: 'm1', input: 5, output: 10, cc: 0, cr: 100 }),
+    evAssistant({ id: 'm1', input: 5, output: 999, cc: 0, cr: 100 }),
+    evResult({ models: { m: modelUsage(5, 50, 0, 100, 0.05) }, total: 0.05 }),
+  ]);
+  assert.strictEqual(placeholder.accountingStatus, 'COMPLETE');
+  assert.strictEqual(placeholder.dedupe.duplicateAssistantEvents, 1);
+  assert.strictEqual(placeholder.dedupe.assistantOutputPlaceholders, 1);
+  assert.strictEqual(placeholder.dedupe.uniqueAssistantMessages, 1);
+  assert.strictEqual(placeholder.mainAgentUsage.messages, 1);
+  assert.strictEqual(placeholder.mainAgentUsage.inputTokens, 5);
+  assert.strictEqual(placeholder.mainAgentUsage.outputTokens, null);
+  assert.strictEqual(placeholder.wholeTreeUsage.outputTokens, 50);
+
+  const conflict = claudeAccounting([
+    evAssistant({ id: 'm1', input: 5, output: 10, cc: 0, cr: 100 }),
+    evAssistant({ id: 'm1', input: 6, output: 10, cc: 0, cr: 100 }),
+    evResult({ models: { m: modelUsage(5, 10, 0, 100, 0.05) }, total: 0.05 }),
+  ]);
+  assert.strictEqual(conflict.dedupe.assistantConflicts, 1);
+  assert.match(conflict.reasons.join('\n'), /assistant message conflict/);
+  assert.strictEqual(conflict.agentAllocationStatus, 'INVALID');
+  assert.strictEqual(conflict.mainAgentUsage.inputTokens, 5);
+
+  const untagged = claudeAccounting([
+    evAssistantNoSession({ id: 'm1', input: 5, output: 10, cc: 0, cr: 100 }),
+    evResult({ models: { m: modelUsage(5, 10, 0, 100, 0.05) }, total: 0.05 }),
+  ]);
+  assert.strictEqual(untagged.dedupe.untaggedAssistantEvents, 1);
+  assert.strictEqual(untagged.sessionIdentity, 'PARTIAL');
+  assert.strictEqual(untagged.wholeTreeStatus, 'COMPLETE');
+  assert.strictEqual(untagged.accountingStatus, 'PARTIAL', 'untagged events block COMPLETE accounting');
+  assert.match(untagged.reasons.join('\n'), /session identity gap/);
+
+  const noId = claudeAccounting([
+    evAssistant({ id: undefined, input: 5, output: 10, cc: 0, cr: 100 }),
+    evResult({ models: { m: modelUsage(5, 10, 0, 100, 0.05) }, total: 0.05 }),
+  ]);
+  assert.strictEqual(noId.dedupe.unidentifiedAssistantEvents, 1);
+  assert.match(noId.reasons.join('\n'), /unidentified assistant events/);
+  assert.notStrictEqual(noId.agentAllocationStatus, 'COMPLETE');
+});
+
+test('allocation v3: declared/unknown subagents and out-of-range splits are diagnosed; allocation is never COMPLETE', () => {
+  const declared = claudeAccounting([
+    evTask({ tool: 'tu1', type: 'backend-engineer', task: 't1' }),
+    evTask({ tool: 'tu2', type: 'frontend-engineer', task: 't2' }),
+    evAssistant({ id: 'm1', input: 10, output: 20, cc: 0, cr: 100 }),
+    evAssistant({ id: 'm2', parent: 'tu1', usage: false }),
+    evResult({ models: { m: modelUsage(10, 20, 0, 100, 0.05) }, total: 0.05 }),
+  ]);
+  assert.strictEqual(declared.subagents.length, 2);
+  assert.strictEqual(declared.subagents[0].messages, 1);
+  assert.strictEqual(declared.subagents[0].completeness, 'PARTIAL');
+  assert.strictEqual(declared.subagents[0].outputTokens, null);
+  assert.strictEqual(declared.subagents[1].messages, 0);
+  assert.strictEqual(declared.subagents[1].completeness, 'NONE');
+  assert.strictEqual(declared.subagentUsage.inputTokens, null);
+  assert.strictEqual(declared.subagentUsage.processed, null);
+  assert.strictEqual(declared.unallocatedUsage.processed, null);
+  assert.strictEqual(declared.agentAllocationStatus, 'PARTIAL');
+  assert.match(declared.reasons.join('\n'), /declared subagent frontend-engineer \(task t2\) has no assistant usage events/);
+  assert.match(declared.reasons.join('\n'), /assistant usage gaps/);
+
+  const unknownSub = claudeAccounting([
+    evAssistant({ id: 'm1', input: 2, output: 1, cc: 0, cr: 1 }),
+    evAssistant({ id: 'm2', parent: 'orphan-tool', input: 3, output: 1, cc: 0, cr: 2 }),
+    evResult({ models: { m: modelUsage(5, 2, 0, 3, 0.05) }, total: 0.05 }),
+  ]);
+  assert.strictEqual(unknownSub.subagents.length, 1);
+  assert.strictEqual(unknownSub.subagents[0].agentId, 'unknown-subagent');
+  assert.strictEqual(unknownSub.subagents[0].provenance.includes('no task_started mapping'), true);
+  assert.match(unknownSub.reasons.join('\n'), /has no task_started mapping/);
+
+  const over = claudeAccounting([
+    evAssistant({ id: 'm1', input: 20, output: 10, cc: 0, cr: 100 }),
+    evResult({ models: { m: modelUsage(5, 10, 0, 100, 0.05) }, total: 0.05 }),
+  ]);
+  assert.strictEqual(over.wholeTreeStatus, 'COMPLETE');
+  assert.strictEqual(over.agentAllocationStatus, 'INVALID');
+  assert.strictEqual(over.unallocatedUsage.inputTokens, null);
+  assert.match(over.reasons.join('\n'), /observed split exceeds whole-tree aggregate for inputTokens/);
+
+  for (const a of [declared, unknownSub, over]) {
+    assert.notStrictEqual(a.agentAllocationStatus, 'COMPLETE');
+  }
+  assert.notStrictEqual(claudeAccounting([]).agentAllocationStatus, 'COMPLETE');
+  assert.strictEqual(aggregateAccounting([], { runtime: 'claude' }).accountingStatus, 'NONE');
+  const agy = aggregateAccounting([], { runtime: 'agy' });
+  assert.strictEqual(agy.accountingStatus, 'UNKNOWN');
+  assert.strictEqual(agy.wholeTreeStatus, 'UNKNOWN');
+  assert.strictEqual(agy.agentAllocationStatus, 'UNKNOWN');
+  assert.strictEqual(agy.runtimeEstimatedCostUsd, null);
+  assert.strictEqual(agy.cost.runtimeEstimateConsistency, 'NONE');
+  assert.strictEqual(agy.cost.providerInvoiceCostUsd, null);
+  assert.strictEqual(agy.resultSnapshotVerification.status, 'NONE');
+  assert.match(agy.reasons.join('\n'), /Antigravity telemetry is UNVERIFIED/);
+
+  const empty = aggregateAccounting([], { runtime: 'claude' });
+  assert.strictEqual(empty.accountingStatus, 'NONE');
+  assert.strictEqual(empty.wholeTreeStatus, 'NONE');
+  assert.strictEqual(empty.agentAllocationStatus, 'NONE');
+  assert.strictEqual(empty.schemaValidity, 'NONE');
+  assert.strictEqual(empty.sessionIdentity, 'MISSING');
+  assert.strictEqual(empty.wholeTreeUsage.inputTokens, null);
+  assert.strictEqual(empty.wholeTreeUsage.runtimeEstimatedCostUsd, null);
+  assert.strictEqual(empty.cost.runtimeEstimateConsistency, 'NONE');
+  assert.strictEqual(empty.perModelUsage, null);
+  assert.strictEqual(empty.dedupe.snapshotVerificationStatus, 'NONE');
+  assert.strictEqual(empty.resultSnapshotVerification.status, 'NONE');
+});
+
+test('session scope v3: session mismatch withholds totals; a missing session keeps PARTIAL valid fields', () => {
   const sessionMismatch = claudeAccounting([
     evAssistant({ id: 'm1', session: 's1', input: 1, output: 1, cc: 0, cr: 0 }),
     evAssistant({ id: 'm2', session: 's2', input: 100, output: 100, cc: 0, cr: 0 }),
@@ -508,8 +873,12 @@ test('accounting: conflicting result aggregates and session mismatches are UNKNO
   ]);
   assert.strictEqual(sessionMismatch.accountingStatus, 'UNKNOWN');
   assert.strictEqual(sessionMismatch.wholeTreeStatus, 'UNKNOWN');
-  assert.strictEqual(sessionMismatch.totalCostUsd, null);
-  assert.strictEqual(sessionMismatch.wholeTreeUsage.inputTokens, null, 'sessions are not summed as one scope');
+  assert.deepStrictEqual([sessionMismatch.wholeTreeUsage.inputTokens, sessionMismatch.wholeTreeUsage.outputTokens,
+    sessionMismatch.wholeTreeUsage.runtimeEstimatedCostUsd, sessionMismatch.runtimeEstimatedCostUsd], [null, null, null, null]);
+  assert.strictEqual(sessionMismatch.perModelUsage, null);
+  assert.strictEqual(sessionMismatch.cost.runtimeEstimateConsistency, 'NONE');
+  assert.strictEqual(sessionMismatch.cost.runtimeEstimatedCostUsd, null);
+  assert.strictEqual(sessionMismatch.cost.providerInvoiceCostUsd, null);
   assert.strictEqual(sessionMismatch.dedupe.outOfScopeAssistantEvents, 1);
   assert.match(sessionMismatch.reasons.join('\n'), /session mismatch/);
   assert.deepStrictEqual(sessionMismatch.sessionIds, ['s1', 's2']);
@@ -520,40 +889,13 @@ test('accounting: conflicting result aggregates and session mismatches are UNKNO
   ]);
   assert.strictEqual(missingSession.sessionId, null);
   assert.strictEqual(missingSession.sessionIdentity, 'MISSING');
+  assert.strictEqual(missingSession.resultSnapshotVerification.status, 'PARTIAL');
+  assert.strictEqual(missingSession.resultSnapshotVerification.usedSnapshot, true);
+  assert.strictEqual(missingSession.wholeTreeStatus, 'COMPLETE');
   assert.strictEqual(missingSession.accountingStatus, 'PARTIAL');
   assert.match(missingSession.reasons.join('\n'), /session identity missing/);
 });
-
-test('accounting: declared subagents without events and missing assistant usage are gaps, not zero', () => {
-  const a = claudeAccounting([
-    evTask({ tool: 'tu1', type: 'backend-engineer', task: 't1' }),
-    evTask({ tool: 'tu2', type: 'frontend-engineer', task: 't2' }),
-    evAssistant({ id: 'm1', input: 10, output: 20, cc: 0, cr: 100 }),
-    evAssistant({ id: 'm2', parent: 'tu1', usage: false }),
-    evResult({ models: { m: modelUsage(10, 20, 0, 100, 0.05) }, total: 0.05 }),
-  ]);
-  assert.strictEqual(a.subagents.length, 2);
-  assert.strictEqual(a.subagents[0].messages, 1);
-  assert.strictEqual(a.subagents[0].completeness, 'PARTIAL');
-  assert.strictEqual(a.subagents[1].messages, 0);
-  assert.strictEqual(a.subagents[1].completeness, 'NONE');
-  assert.strictEqual(a.subagentUsage.processed, null, 'incomplete subagent usage is not turned into zero');
-  assert.strictEqual(a.unallocatedUsage.processed, null);
-  assert.strictEqual(a.agentAllocationStatus, 'PARTIAL');
-  assert.match(a.reasons.join('\n'), /no assistant usage events/);
-  assert.match(a.reasons.join('\n'), /missing usage fields/);
-
-  const noSub = claudeAccounting([
-    evAssistant({ id: 'm1', input: 10, output: 20, cc: 0, cr: 100 }),
-    evResult({ models: { m: modelUsage(10, 20, 0, 100, 0.05) }, total: 0.05 }),
-  ]);
-  assert.strictEqual(noSub.subagents.length, 0);
-  assert.strictEqual(noSub.subagentUsage.processed, null, 'no subagent events is not claimed as zero usage');
-  assert.strictEqual(noSub.unallocatedUsage.processed, 0);
-  assert.match(noSub.reasons.join('\n'), /no subagent events observed/);
-});
-
-test('multi-turn aggregation withholds totals unless resume cumulative scope is verified', () => {
+test('multi-turn aggregation: unverified resume withholds totals in a null v3 shape and attaches resumeVerification', () => {
   const ev = (id, output, cost) => [
     evAssistant({ id, input: 5, output, cc: 0, cr: 0 }),
     evResult({ models: { m: modelUsage(5, output, 0, 0, cost) }, total: cost }),
@@ -566,249 +908,1022 @@ test('multi-turn aggregation withholds totals unless resume cumulative scope is 
   assert.strictEqual(agg.accountingStatus, 'UNKNOWN');
   assert.strictEqual(agg.wholeTreeStatus, 'UNKNOWN');
   assert.strictEqual(agg.aggregationCompleteness, 'UNKNOWN');
-  assert.strictEqual(agg.wholeTreeUsage.inputTokens, null);
-  assert.strictEqual(agg.wholeTreeUsage.outputTokens, null);
-  assert.strictEqual(agg.totalCostUsd, null);
+  assert.strictEqual(agg.aggregationMode, 'withheld-unverified');
   assert.strictEqual(agg.turnCount, 2);
+  assert.deepStrictEqual([agg.sessionId, agg.sessionIds, agg.sessionIdentity], ['s1', ['s1'], 'COMPLETE']);
+  assert.deepStrictEqual([agg.wholeTreeUsage.inputTokens, agg.wholeTreeUsage.outputTokens, agg.wholeTreeUsage.cacheCreationInputTokens,
+    agg.wholeTreeUsage.cacheReadInputTokens, agg.wholeTreeUsage.nonCached, agg.wholeTreeUsage.processed, agg.wholeTreeUsage.runtimeEstimatedCostUsd],
+  [null, null, null, null, null, null, null]);
+  assert.deepStrictEqual([agg.mainAgentUsage.inputTokens, agg.mainAgentUsage.outputTokens, agg.mainAgentUsage.processed,
+    agg.subagentUsage.inputTokens, agg.subagentUsage.processed, agg.unallocatedUsage.inputTokens, agg.unallocatedUsage.processed],
+  [null, null, null, null, null, null, null]);
+  assert.strictEqual(agg.perModelUsage, null);
+  assert.strictEqual(agg.runtimeEstimatedCostUsd, null);
+  assert.strictEqual(agg.cost.runtimeEstimateConsistency, 'NONE');
+  assert.strictEqual(agg.cost.runtimeEstimatedCostUsd, null);
+  assert.strictEqual(agg.cost.providerInvoiceCostUsd, null);
   assert.deepStrictEqual(agg.dedupe.turnAccountingStatuses, ['COMPLETE', 'COMPLETE']);
+  assert.strictEqual(agg.dedupe.turnCount, 2);
+  assert.strictEqual(agg.dedupe.multiTurn, 'withheld-unverified');
+  assert.strictEqual(agg.resumeVerification.status, 'NOT_APPLICABLE');
+  assert.strictEqual(agg.resumeVerification.aggregationAllowed, false);
+  assert.strictEqual(agg.resumeVerification.minimumTurns, 2);
+  assert.strictEqual(agg.resumeVerification.turnCount, 2);
   assert.match(agg.reasons.join('\n'), /not summed/);
+
+  const resumed = aggregateAccounting([t1, t2], { resumed: true });
+  assert.strictEqual(resumed.accountingStatus, 'UNKNOWN');
+  assert.strictEqual(resumed.wholeTreeUsage.inputTokens, null);
+  assert.strictEqual(resumed.resumeVerification.status, 'UNVERIFIED');
+  assert.strictEqual(resumed.resumeVerification.aggregationAllowed, false);
+  assert.ok(resumed.resumeVerification.failedChecks.includes('combinedObservedWithinFinalAggregate'));
+  assert.strictEqual(resumed.dedupe.snapshotVerificationStatus, 'UNVERIFIED');
+  assert.strictEqual(incrementalTurnAccountings([t1, t2], { resumed: true }), null);
+
   const single = aggregateAccounting([t1]);
   assert.strictEqual(single.turnCount, 1);
+  assert.strictEqual(single.aggregationMode, 'single-invocation');
   assert.strictEqual(single.wholeTreeUsage.inputTokens, 5);
-  assert.strictEqual(aggregateAccounting([], { runtime: 'claude' }).accountingStatus, 'NONE');
+  assert.strictEqual(single.wholeTreeUsage.runtimeEstimatedCostUsd, 0.05);
+  assert.strictEqual(single.cost.runtimeEstimateConsistency, 'RECONCILED');
   assert.strictEqual(aggregateAccounting([t1], { runtime: 'agy' }).accountingStatus, 'UNKNOWN');
 });
 
-test('verified cumulative resume uses the final snapshot for the whole run and derives per-turn deltas', () => {
+test('verified cumulative resume uses the final snapshot and derives per-turn deltas as v3 observed/cost shapes', () => {
   const t1 = claudeAccounting([
     evAssistant({ id: 'm1', input: 5, output: 10, cc: 0, cr: 100 }),
     evResult({ models: { m: modelUsage(5, 10, 0, 100, 0.05) }, total: 0.05 }),
   ]);
-  const t2Raw = claudeAccounting([
+  const t2 = claudeAccounting([
     evAssistant({ id: 'm2', input: 7, output: 15, cc: 0, cr: 150 }),
     evResult({ models: { m: modelUsage(12, 25, 0, 250, 0.12) }, total: 0.12 }),
   ]);
-  const agg = aggregateAccounting([t1, t2Raw], { resumed: true });
+  const agg = aggregateAccounting([t1, t2], { resumed: true });
   assert.strictEqual(agg.accountingStatus, 'COMPLETE');
+  assert.strictEqual(agg.accountingValidity, 'VALID');
+  assert.strictEqual(agg.wholeTreeStatus, 'COMPLETE');
   assert.strictEqual(agg.aggregationMode, 'cumulative-resume');
-  assert.strictEqual(agg.wholeTreeUsage.inputTokens, 12);
-  assert.strictEqual(agg.wholeTreeUsage.outputTokens, 25);
-  assert.strictEqual(agg.wholeTreeUsage.cacheReadInputTokens, 250);
-  assert.strictEqual(agg.wholeTreeUsage.processed, 287);
-  assert.strictEqual(agg.totalCostUsd, 0.12, 'final cumulative cost, not 0.05 + 0.12');
-  assert.strictEqual(agg.mainAgentUsage.processed, 287);
-  assert.strictEqual(agg.unallocatedUsage.processed, 0);
+  assert.strictEqual(agg.turnCount, 2);
+  assert.deepStrictEqual([agg.wholeTreeUsage.inputTokens, agg.wholeTreeUsage.outputTokens,
+    agg.wholeTreeUsage.cacheCreationInputTokens, agg.wholeTreeUsage.cacheReadInputTokens,
+    agg.wholeTreeUsage.nonCached, agg.wholeTreeUsage.processed, agg.wholeTreeUsage.runtimeEstimatedCostUsd],
+  [12, 25, 0, 250, 37, 287, 0.12]);
+  assert.strictEqual(agg.runtimeEstimatedCostUsd, 0.12);
+  assert.strictEqual('totalCostUsd' in agg, false);
+  assert.strictEqual(agg.cost.runtimeEstimatedCostUsd, 0.12);
+  assert.strictEqual(agg.cost.providerInvoiceCostUsd, null);
+  assert.strictEqual(agg.cost.runtimeEstimateConsistency, 'RECONCILED');
+  assert.strictEqual(agg.mainAgentUsage.inputTokens, 12);
+  assert.strictEqual(agg.mainAgentUsage.outputTokens, null);
+  assert.strictEqual(agg.mainAgentUsage.cacheReadInputTokens, 250);
+  assert.strictEqual(agg.mainAgentUsage.nonCached, null);
+  assert.strictEqual(agg.mainAgentUsage.processed, null);
+  assert.strictEqual(agg.mainAgentUsage.messages, 2);
+  assert.strictEqual(agg.mainAgentUsage.completeness, 'COMPLETE');
+  assert.strictEqual(agg.mainAgentUsage.fieldProvenance.outputTokens, 'UNKNOWN');
+  assert.deepStrictEqual([agg.subagentUsage.inputTokens, agg.subagentUsage.outputTokens, agg.subagentUsage.processed], [null, null, null]);
+  assert.deepStrictEqual([agg.unallocatedUsage.inputTokens, agg.unallocatedUsage.outputTokens,
+    agg.unallocatedUsage.cacheCreationInputTokens, agg.unallocatedUsage.cacheReadInputTokens,
+    agg.unallocatedUsage.nonCached, agg.unallocatedUsage.processed], [0, null, 0, 0, null, null]);
+  assert.match(agg.unallocatedUsage.basis, /final cumulative wholeTreeUsage/);
+  assert.strictEqual(agg.agentAllocationStatus, 'PARTIAL');
+  assert.strictEqual(agg.perModelUsage.m.inputTokens, 12);
+  assert.strictEqual(agg.perModelUsage.m.outputTokens, 25);
+  assert.strictEqual(agg.perModelUsage.m.costUSD, 0.12);
+  assert.strictEqual(agg.resultSnapshotVerification.status, 'VERIFIED');
   assert.strictEqual(agg.dedupe.multiTurn, 'cumulative-resume');
-  const perTurn = incrementalTurnAccountings([t1, t2Raw], { resumed: true });
+  assert.strictEqual(agg.dedupe.cumulativeVerified, true);
+  assert.strictEqual(agg.dedupe.snapshotVerificationStatus, 'VERIFIED');
+  assert.deepStrictEqual(agg.dedupe.turnAccountingStatuses, ['COMPLETE', 'COMPLETE']);
+  assert.match(agg.provenance.tokens, /final cumulative/);
+  assert.match(agg.provenance.cost, /final cumulative/);
+  assert.strictEqual(agg.resumeVerification.status, 'VERIFIED');
+  assert.strictEqual(agg.resumeVerification.aggregationAllowed, true);
+  assert.deepStrictEqual(agg.resumeVerification.failedChecks, []);
+  assert.ok(Object.values(agg.resumeVerification.checks).every(Boolean));
+
+  const perTurn = incrementalTurnAccountings([t1, t2], { resumed: true });
   assert.strictEqual(perTurn.length, 2);
   assert.strictEqual(perTurn[0].aggregationMode, 'initial-turn');
+  assert.strictEqual(perTurn[0].runtimeEstimatedCostUsd, 0.05);
   assert.strictEqual(perTurn[1].aggregationMode, 'incremental-resume-delta');
-  assert.strictEqual(perTurn[1].wholeTreeUsage.inputTokens, 7);
-  assert.strictEqual(perTurn[1].wholeTreeUsage.outputTokens, 15);
-  assert.strictEqual(perTurn[1].wholeTreeUsage.cacheReadInputTokens, 150);
-  assert.strictEqual(perTurn[1].wholeTreeUsage.processed, 172);
-  assert.strictEqual(perTurn[1].totalCostUsd, 0.07);
-  assert.strictEqual(perTurn[1].unallocatedUsage.processed, 0);
-  assert.ok(Math.abs(perTurn[0].totalCostUsd + perTurn[1].totalCostUsd - agg.totalCostUsd) < 1e-9);
+  assert.deepStrictEqual([perTurn[1].wholeTreeUsage.inputTokens, perTurn[1].wholeTreeUsage.outputTokens,
+    perTurn[1].wholeTreeUsage.cacheCreationInputTokens, perTurn[1].wholeTreeUsage.cacheReadInputTokens,
+    perTurn[1].wholeTreeUsage.nonCached, perTurn[1].wholeTreeUsage.processed, perTurn[1].wholeTreeUsage.runtimeEstimatedCostUsd],
+  [7, 15, 0, 150, 22, 172, 0.07]);
+  assert.strictEqual(perTurn[1].runtimeEstimatedCostUsd, 0.07);
+  assert.strictEqual(perTurn[1].cost.runtimeEstimatedCostUsd, 0.07);
+  assert.strictEqual(perTurn[1].cost.providerInvoiceCostUsd, null);
+  assert.strictEqual(perTurn[1].cost.runtimeEstimateConsistency, 'RECONCILED');
+  assert.match(perTurn[1].cost.runtimeEstimateSource, /derived delta/);
+  assert.strictEqual(perTurn[1].mainAgentUsage.outputTokens, null);
+  assert.strictEqual(perTurn[1].unallocatedUsage.inputTokens, 0);
+  assert.strictEqual(perTurn[1].unallocatedUsage.outputTokens, null);
+  assert.strictEqual(perTurn[1].unallocatedUsage.processed, null);
+  assert.strictEqual(perTurn[1].agentAllocationStatus, 'PARTIAL');
+  assert.match(perTurn[1].reasons.join('\n'), /per-turn usage derived as delta/);
   assert.strictEqual(perTurn[0].wholeTreeUsage.processed + perTurn[1].wholeTreeUsage.processed, agg.wholeTreeUsage.processed);
-  const unproven = aggregateAccounting([t1, t2Raw]);
-  assert.strictEqual(unproven.accountingStatus, 'UNKNOWN', 'without a verified resume signal totals stay withheld');
+  assert.ok(Math.abs(perTurn[0].runtimeEstimatedCostUsd + perTurn[1].runtimeEstimatedCostUsd - agg.runtimeEstimatedCostUsd) < 1e-9);
+  assert.strictEqual('totalCostUsd' in perTurn[0], false);
+  assert.strictEqual('totalCostUsd' in perTurn[1], false);
+
   const differentSession = claudeAccounting([
     evAssistant({ id: 'm2', session: 's2', input: 7, output: 15, cc: 0, cr: 150 }),
     evResult({ session: 's2', models: { m: modelUsage(12, 25, 0, 250, 0.12) }, total: 0.12 }),
   ]);
-  assert.strictEqual(aggregateAccounting([t1, differentSession], { resumed: true }).accountingStatus, 'UNKNOWN', 'different sessions cannot be cumulative');
+  assert.strictEqual(aggregateAccounting([t1, differentSession], { resumed: true }).accountingStatus, 'UNKNOWN');
   assert.strictEqual(incrementalTurnAccountings([t1, differentSession], { resumed: true }), null);
 });
 
-test('mutation: duplicating events does not inflate totals; changing a metric or cost is detected', () => {
-  const baseEvents = [
-    evAssistant({ id: 'm1', input: 5, output: 10, cc: 0, cr: 0 }),
-    evResult({ models: { m: modelUsage(5, 10, 0, 0, 0.05) }, total: 0.05 }),
-  ];
-  const base = claudeAccounting(baseEvents);
-  const dup = claudeAccounting([...baseEvents, baseEvents[0], baseEvents[1]]);
-  assert.strictEqual(dup.wholeTreeUsage.outputTokens, base.wholeTreeUsage.outputTokens);
-  assert.strictEqual(dup.totalCostUsd, base.totalCostUsd);
-  assert.strictEqual(dup.dedupe.duplicateAssistantEvents, base.dedupe.duplicateAssistantEvents + 1);
-  assert.strictEqual(dup.dedupe.duplicateResultSnapshots, base.dedupe.duplicateResultSnapshots + 1);
-  const metricMutated = claudeAccounting(baseEvents.map((e) => (e.type === 'result' ? { ...e, modelUsage: { m: { ...e.modelUsage.m, outputTokens: 999 } } } : e)));
-  assert.strictEqual(metricMutated.wholeTreeUsage.outputTokens, 999, 'aggregate metric change is reflected');
-  assert.strictEqual(metricMutated.unallocatedUsage.outputTokens, 989, 'the split gap changes with the metric');
-  const costMutated = claudeAccounting(baseEvents.map((e) => (e.type === 'result' ? { ...e, modelUsage: { m: { ...e.modelUsage.m, costUSD: 0.9 } } } : e)));
-  assert.strictEqual(costMutated.cost.costAccountingStatus, 'INVALID', 'a cost that no longer reconciles is caught');
-  assert.strictEqual(costMutated.totalCostUsd, null);
+const cumTurn = ({ id, session = 's1', obsInput, wt, models, cost }) => claudeAccounting([
+  evAssistant({ id, session, input: obsInput, output: 10, cc: 0, cr: 0 }),
+  evResult({ session, models: models || { m: modelUsage(wt.input, wt.output, wt.cc, wt.cr, cost) }, total: cost }),
+]);
+
+test('verifyCumulativeResume: checks signal, minimum turns, valid turns, per-turn status and same session', () => {
+  const wt1 = { input: 5, output: 10, cc: 0, cr: 100 };
+  const wt2 = { input: 12, output: 25, cc: 0, cr: 250 };
+  const t1 = cumTurn({ id: 'm1', obsInput: 5, wt: wt1, cost: 0.05 });
+  const t2 = cumTurn({ id: 'm2', obsInput: 7, wt: wt2, cost: 0.12 });
+  const ok = verifyCumulativeResume([t1, t2], true);
+  assert.strictEqual(ok.status, 'VERIFIED');
+  assert.strictEqual(ok.aggregationAllowed, true);
+  assert.strictEqual(ok.turnCount, 2);
+  assert.strictEqual(ok.minimumTurns, 2);
+  assert.deepStrictEqual(ok.failedChecks, []);
+  assert.deepStrictEqual(ok.reasons, []);
+  assert.ok(Object.values(ok.checks).every(Boolean));
+
+  const notResumed = verifyCumulativeResume([t1, t2], false);
+  assert.strictEqual(notResumed.status, 'NOT_APPLICABLE');
+  assert.strictEqual(notResumed.resumed, false);
+  assert.strictEqual(notResumed.aggregationAllowed, false);
+  assert.strictEqual(notResumed.checks.resumed, false);
+  assert.match(notResumed.reasons.join('\n'), /resumed signal is false or absent/);
+
+  const one = verifyCumulativeResume([t1], true);
+  assert.strictEqual(one.status, 'INSUFFICIENT_TURNS');
+  assert.strictEqual(one.turnCount, 1);
+  assert.strictEqual(one.checks.minimumTurns, false);
+  assert.ok(one.failedChecks.includes('minimumTurns'));
+  assert.match(one.reasons.join('\n'), /at least 2 turns are required/);
+  const none = verifyCumulativeResume(null, true);
+  assert.strictEqual(none.status, 'INSUFFICIENT_TURNS');
+  assert.strictEqual(none.turnCount, 0);
+
+  const badTurn = verifyCumulativeResume([t1, null], true);
+  assert.strictEqual(badTurn.status, 'UNVERIFIED');
+  assert.strictEqual(badTurn.turnCount, 2);
+  assert.strictEqual(badTurn.checks.turnsValid, false);
+  assert.ok(badTurn.failedChecks.includes('turnsValid'));
+  assert.match(badTurn.reasons.join('\n'), /turn accountings are missing or malformed/);
+
+  const partialTurn = claudeAccounting([
+    evAssistant({ id: 'm2', input: 7, output: 15, cc: 0, cr: 0 }),
+    evResult({ models: { m: { inputTokens: 12, outputTokens: 25, cacheCreationInputTokens: 0, costUSD: 0.12 } }, total: 0.12 }),
+  ]);
+  assert.strictEqual(partialTurn.accountingStatus, 'PARTIAL');
+  const partial = verifyCumulativeResume([t1, partialTurn], true);
+  assert.strictEqual(partial.status, 'UNVERIFIED');
+  assert.ok(partial.failedChecks.includes('perTurnAccountingComplete'));
+  assert.ok(partial.failedChecks.includes('perTurnWholeTreeComplete'));
+  assert.match(partial.reasons.join('\n'), /not every turn accounting is COMPLETE/);
+
+  const invalidTurn = claudeAccounting([
+    evAssistant({ id: 'm2', input: 7, output: 15, cc: 0, cr: 0 }),
+    evResult({ models: { m: { inputTokens: -1, outputTokens: 25, cacheCreationInputTokens: 0, cacheReadInputTokens: 250, costUSD: 0.12 } }, total: 0.12 }),
+  ]);
+  const invalid = verifyCumulativeResume([t1, invalidTurn], true);
+  assert.ok(invalid.failedChecks.includes('perTurnSchemaValid'));
+  assert.match(invalid.reasons.join('\n'), /not every turn schema is VALID/);
+
+  const other = cumTurn({ id: 'm2', session: 's2', obsInput: 7, wt: wt2, cost: 0.12 });
+  const session = verifyCumulativeResume([t1, other], true);
+  assert.strictEqual(session.status, 'UNVERIFIED');
+  assert.strictEqual(session.checks.sameSession, false);
+  assert.ok(session.failedChecks.includes('sameSession'));
+  assert.match(session.reasons.join('\n'), /do not share exactly one verified session/);
 });
 
-test('acceptance: scenarioPass stays separate from reviewer/QA verdicts and requires every declared check', () => {
-  const scenario = { acceptance: { requiredChecks: ['completed', 'probesAllTrue', 'testsPass'], reviewRequired: false, qaRequired: false, basis: 'synthetic basis' } };
+test('verifyCumulativeResume: monotonic totals/per-model, sum reconciliation, disappearing models and combined observed split', () => {
+  const t1 = cumTurn({ id: 'm1', obsInput: 5, wt: { input: 5, output: 10, cc: 0, cr: 100 }, cost: 0.05 });
+  const t2 = cumTurn({ id: 'm2', obsInput: 7, wt: { input: 12, output: 25, cc: 0, cr: 250 }, cost: 0.12 });
+
+  const reset = cumTurn({ id: 'm2', obsInput: 2, wt: { input: 4, output: 5, cc: 0, cr: 50 }, cost: 0.04 });
+  const nonMono = verifyCumulativeResume([t1, reset], true);
+  assert.strictEqual(nonMono.status, 'UNVERIFIED');
+  for (const k of ['wholeTreeTokensMonotonic', 'wholeTreeCostMonotonic', 'perModelTokensMonotonic', 'perModelCostMonotonic', 'combinedObservedWithinFinalAggregate']) {
+    assert.ok(nonMono.failedChecks.includes(k), k);
+  }
+  assert.match(nonMono.reasons.join('\n'), /not monotonic non-decreasing across resume snapshots/);
+
+  const badTokens = { ...t2, perModelUsage: { ...t2.perModelUsage, m: { ...t2.perModelUsage.m, inputTokens: t2.perModelUsage.m.inputTokens + 1 } } };
+  const sumTokens = verifyCumulativeResume([t1, badTokens], true);
+  assert.ok(sumTokens.failedChecks.includes('perModelTotalsMatchWholeTree'));
+  assert.match(sumTokens.reasons.join('\n'), /per-model token\/cost sums do not match/);
+  const badCost = { ...t2, perModelUsage: { ...t2.perModelUsage, m: { ...t2.perModelUsage.m, costUSD: t2.perModelUsage.m.costUSD + 0.01 } } };
+  const sumCost = verifyCumulativeResume([t1, badCost], true);
+  assert.ok(sumCost.failedChecks.includes('perModelTotalsMatchWholeTree'));
+  assert.match(sumCost.reasons.join('\n'), /within 1e-6 USD/);
+
+  const withAux = claudeAccounting([
+    evAssistant({ id: 'm1', input: 5, output: 10, cc: 0, cr: 100 }),
+    evResult({ models: { m: modelUsage(5, 10, 0, 100, 0.05), aux: modelUsage(1, 2, 0, 3, 0.01) }, total: 0.06 }),
+  ]);
+  const noAux = cumTurn({ id: 'm2', obsInput: 7, wt: { input: 12, output: 25, cc: 0, cr: 250 }, cost: 0.12 });
+  const disappearing = verifyCumulativeResume([withAux, noAux], true);
+  assert.strictEqual(disappearing.status, 'UNVERIFIED');
+  assert.deepStrictEqual(disappearing.failedChecks, ['noDisappearingModels']);
+  assert.match(disappearing.reasons.join('\n'), /a model disappears/);
+
+  const twoModels = (id, obsInput, a, b, cost) => claudeAccounting([
+    evAssistant({ id, input: obsInput, output: 1, cc: 0, cr: 0 }),
+    evResult({ models: { a: modelUsage(a.i, a.o, 0, 0, a.cost), b: modelUsage(b.i, b.o, 0, 0, b.cost) }, total: cost }),
+  ]);
+  const nonMonoModelTokens = verifyCumulativeResume([
+    twoModels('m1', 10, { i: 10, o: 10, cost: 0.06 }, { i: 5, o: 5, cost: 0.02 }, 0.08),
+    twoModels('m2', 8, { i: 8, o: 12, cost: 0.07 }, { i: 10, o: 5, cost: 0.03 }, 0.10),
+  ], true);
+  assert.strictEqual(nonMonoModelTokens.checks.wholeTreeTokensMonotonic, true);
+  assert.deepStrictEqual(nonMonoModelTokens.failedChecks, ['perModelTokensMonotonic']);
+  assert.match(nonMonoModelTokens.reasons.join('\n'), /per-model token totals are not monotonic/);
+
+  const nonMonoModelCost = verifyCumulativeResume([
+    twoModels('m1', 10, { i: 10, o: 10, cost: 0.05 }, { i: 5, o: 5, cost: 0.05 }, 0.10),
+    twoModels('m2', 12, { i: 12, o: 12, cost: 0.04 }, { i: 10, o: 10, cost: 0.08 }, 0.12),
+  ], true);
+  assert.strictEqual(nonMonoModelCost.checks.wholeTreeCostMonotonic, true);
+  assert.deepStrictEqual(nonMonoModelCost.failedChecks, ['perModelCostMonotonic']);
+  assert.match(nonMonoModelCost.reasons.join('\n'), /per-model cost is not monotonic/);
+
+  const observedOverflow = verifyCumulativeResume([
+    cumTurn({ id: 'm1', obsInput: 8, wt: { input: 10, output: 10, cc: 0, cr: 0 }, cost: 0.05 }),
+    cumTurn({ id: 'm2', obsInput: 8, wt: { input: 10, output: 10, cc: 0, cr: 0 }, cost: 0.06 }),
+  ], true);
+  assert.deepStrictEqual(observedOverflow.failedChecks, ['combinedObservedWithinFinalAggregate']);
+  assert.match(observedOverflow.reasons.join('\n'), /combined observed main\/subagent input\/cache split is unavailable or exceeds/);
+});
+
+test('verifyCumulativeResume: historical v2 accounting fields are supported and normalised without rewriting raw records', () => {
+  const v2 = ({ session, wt, mainInput, mainCr, cost, model }) => ({
+    accountingStatus: 'COMPLETE', wholeTreeStatus: 'COMPLETE', sessionIdentity: 'COMPLETE', schemaValidity: 'VALID',
+    sessionId: session, sessionIds: [session],
+    cost: { providerReportedCost: cost, estimatedCost: null, costAccountingStatus: 'COMPLETE', costScope: 'single-cli-invocation', costSource: 'result.total_cost_usd', currency: 'USD', reasons: [] },
+    wholeTreeUsage: { inputTokens: wt.i, outputTokens: wt.o, cacheCreationInputTokens: 0, cacheReadInputTokens: wt.cr,
+      nonCached: wt.i + wt.o, processed: wt.i + wt.o + wt.cr, totalCostUsd: cost },
+    mainAgentUsage: { inputTokens: mainInput, outputTokens: 10, cacheCreationInputTokens: 0, cacheReadInputTokens: mainCr, nonCached: null, processed: null, messages: 1, model: 'm', completeness: 'COMPLETE' },
+    subagents: [], subagentUsage: { inputTokens: null, outputTokens: null, cacheCreationInputTokens: null, cacheReadInputTokens: null, nonCached: null, processed: null },
+    perModelUsage: { m: { inputTokens: model.i, outputTokens: model.o, cacheCreationInputTokens: 0, cacheReadInputTokens: model.cr, nonCached: model.i + model.o, processed: model.i + model.o + model.cr, costUSD: model.cost } },
+    unallocatedUsage: { inputTokens: wt.i - mainInput, outputTokens: null, cacheCreationInputTokens: 0, cacheReadInputTokens: wt.cr - mainCr, nonCached: null, processed: null, basis: 'legacy' },
+    dedupe: {},
+  });
+  const a = v2({ session: 's1', wt: { i: 5, o: 10, cr: 100 }, mainInput: 5, mainCr: 100, cost: 0.05, model: { i: 5, o: 10, cr: 100, cost: 0.05 } });
+  const b = v2({ session: 's1', wt: { i: 12, o: 25, cr: 250 }, mainInput: 7, mainCr: 150, cost: 0.12, model: { i: 12, o: 25, cr: 250, cost: 0.12 } });
+  const verified = verifyCumulativeResume([a, b], true);
+  assert.strictEqual(verified.status, 'VERIFIED');
+  assert.strictEqual(verified.aggregationAllowed, true);
+  assert.deepStrictEqual(verified.failedChecks, []);
+  assert.strictEqual(a.wholeTreeUsage.totalCostUsd, 0.05, 'input records are not mutated');
+  const agg = aggregateAccounting([a, b], { resumed: true });
+  assert.strictEqual(agg.accountingStatus, 'COMPLETE');
+  assert.strictEqual(agg.aggregationMode, 'cumulative-resume');
+  assert.strictEqual('totalCostUsd' in agg, false);
+  assert.strictEqual(agg.wholeTreeUsage.runtimeEstimatedCostUsd, 0.12);
+  assert.strictEqual(agg.runtimeEstimatedCostUsd, 0.12);
+  assert.strictEqual(agg.cost.runtimeEstimateConsistency, 'RECONCILED');
+  assert.strictEqual(agg.cost.runtimeEstimatedCostUsd, 0.12);
+  assert.strictEqual(agg.cost.providerInvoiceCostUsd, null);
+  assert.strictEqual('providerReportedCost' in agg.cost, false);
+  assert.strictEqual(agg.mainAgentUsage.outputTokens, null);
+  assert.strictEqual(agg.mainAgentUsage.inputTokens, 12);
+  assert.strictEqual(agg.unallocatedUsage.outputTokens, null);
+  assert.strictEqual(agg.perModelUsage.m.outputTokens, 25);
+  assert.strictEqual(agg.perModelUsage.m.costUSD, 0.12);
+  const perTurn = incrementalTurnAccountings([a, b], { resumed: true });
+  assert.strictEqual(perTurn.length, 2);
+  assert.strictEqual(perTurn[1].aggregationMode, 'incremental-resume-delta');
+  assert.strictEqual(perTurn[1].wholeTreeUsage.processed, 172);
+  assert.strictEqual(perTurn[1].runtimeEstimatedCostUsd, 0.07);
+  assert.strictEqual(perTurn[1].cost.providerInvoiceCostUsd, null);
+});
+
+test('historical F v2 record stays untouched on disk and aggregates to verified v3 shapes read-only', () => {
+  const file = path.join(__dirname, '..', 'benchmark', 'results', 'native-e2e-f-20261219', '20261219T063355Z-claude-F-1.json');
+  const before = fs.readFileSync(file, 'utf8');
+  const record = JSON.parse(before);
+  assert.strictEqual(record.schema_version, 2);
+  assert.strictEqual(record.turns.length, 2);
+  const turns = record.turns.map((t) => t.accounting);
+  assert.strictEqual('totalCostUsd' in turns[1], true, 'raw v2 fields are present on disk');
+  const verified = verifyCumulativeResume(turns, true);
+  assert.strictEqual(verified.status, 'VERIFIED');
+  assert.strictEqual(verified.aggregationAllowed, true);
+  assert.strictEqual(verified.turnCount, 2);
+  assert.strictEqual(verified.minimumTurns, 2);
+  assert.deepStrictEqual(verified.failedChecks, []);
+  assert.ok(Object.values(verified.checks).every(Boolean));
+
+  const agg = aggregateAccounting(turns, { resumed: true });
+  assert.strictEqual(agg.accountingStatus, 'COMPLETE');
+  assert.strictEqual(agg.wholeTreeStatus, 'COMPLETE');
+  assert.strictEqual(agg.aggregationMode, 'cumulative-resume');
+  assert.strictEqual(agg.turnCount, 2);
+  assert.strictEqual(agg.wholeTreeUsage.inputTokens, 126);
+  assert.strictEqual(agg.wholeTreeUsage.outputTokens, 38380);
+  assert.strictEqual(agg.wholeTreeUsage.cacheCreationInputTokens, 149853);
+  assert.strictEqual(agg.wholeTreeUsage.cacheReadInputTokens, 2624003);
+  assert.strictEqual(agg.wholeTreeUsage.nonCached, 188359);
+  assert.strictEqual(agg.wholeTreeUsage.processed, 2812362);
+  assert.ok(Math.abs(agg.runtimeEstimatedCostUsd - 1.1151108) < 1e-9);
+  assert.ok(Math.abs(agg.wholeTreeUsage.runtimeEstimatedCostUsd - 1.1151108) < 1e-9);
+  assert.strictEqual(agg.cost.runtimeEstimateConsistency, 'RECONCILED');
+  assert.strictEqual(agg.cost.providerInvoiceCostUsd, null);
+  assert.strictEqual('totalCostUsd' in agg, false);
+  assert.strictEqual('providerReportedCost' in agg.cost, false);
+  assert.strictEqual('estimatedCost' in agg.cost, false);
+  assert.strictEqual('costAccountingStatus' in agg.cost, false);
+  assert.strictEqual(agg.mainAgentUsage.outputTokens, null);
+  assert.strictEqual(agg.mainAgentUsage.nonCached, null);
+  assert.strictEqual(agg.mainAgentUsage.processed, null);
+  assert.strictEqual(agg.unallocatedUsage.outputTokens, null);
+  assert.strictEqual(agg.unallocatedUsage.processed, null);
+  assert.notStrictEqual(agg.agentAllocationStatus, 'COMPLETE');
+  const modelSums = Object.values(agg.perModelUsage).reduce((s, m) => ({
+    input: s.input + m.inputTokens, output: s.output + m.outputTokens, cc: s.cc + m.cacheCreationInputTokens,
+    cr: s.cr + m.cacheReadInputTokens, cost: s.cost + m.costUSD,
+  }), { input: 0, output: 0, cc: 0, cr: 0, cost: 0 });
+  assert.deepStrictEqual([modelSums.input, modelSums.output, modelSums.cc, modelSums.cr],
+    [agg.wholeTreeUsage.inputTokens, agg.wholeTreeUsage.outputTokens, agg.wholeTreeUsage.cacheCreationInputTokens, agg.wholeTreeUsage.cacheReadInputTokens]);
+  assert.ok(Math.abs(modelSums.cost - 1.1151108) < 1e-9);
+  for (const m of Object.values(agg.perModelUsage)) assert.strictEqual(typeof m.costUSD, 'number');
+
+  const perTurn = incrementalTurnAccountings(turns, { resumed: true });
+  assert.strictEqual(perTurn.length, 2);
+  assert.strictEqual(perTurn[0].aggregationMode, 'initial-turn');
+  assert.strictEqual(perTurn[1].aggregationMode, 'incremental-resume-delta');
+  assert.strictEqual(perTurn[1].wholeTreeUsage.processed, 2106835);
+  assert.strictEqual(perTurn[0].wholeTreeUsage.processed + perTurn[1].wholeTreeUsage.processed, 2812362);
+  assert.ok(Math.abs(perTurn[1].runtimeEstimatedCostUsd - 0.7653969) < 1e-9);
+  assert.ok(Math.abs(perTurn[1].runtimeEstimatedCostUsd + perTurn[0].runtimeEstimatedCostUsd - agg.runtimeEstimatedCostUsd) < 1e-9);
+  assert.strictEqual(perTurn[0].mainAgentUsage.outputTokens, null);
+  assert.strictEqual(perTurn[1].mainAgentUsage.outputTokens, null);
+
+  const fromRawTurn = tokensFromAccounting(turns[0]);
+  assert.strictEqual(fromRawTurn.input, 34);
+  assert.strictEqual(fromRawTurn.output, 11479);
+  assert.ok(Math.abs(fromRawTurn.runtimeEstimatedCostUsd - 0.3497139) < 1e-9);
+  assert.strictEqual(fromRawTurn.providerInvoiceCostUsd, null);
+  const fromAgg = tokensFromAccounting(agg);
+  assert.deepStrictEqual([fromAgg.input, fromAgg.output, fromAgg.nonCached, fromAgg.processed], [126, 38380, 188359, 2812362]);
+  assert.ok(Math.abs(fromAgg.runtimeEstimatedCostUsd - 1.1151108) < 1e-9);
+  assert.strictEqual(fromAgg.providerInvoiceCostUsd, null);
+  assert.strictEqual(fs.readFileSync(file, 'utf8'), before, 'the raw historical record is not rewritten');
+});
+test('acceptance v3: scenario acceptance stays separate from reviewer/QA verdicts and exposes policy fields', () => {
+  const scenario = {
+    profile: 'QUICK', expectAllAgents: [],
+    acceptance: { requiredChecks: ['completed', 'probesAllTrue', 'testsPass'], reviewRequired: false, qaRequired: false, basis: 'synthetic basis' },
+  };
   const checks = { completed: true, probesAllTrue: true, testsPass: true, buildPasses: true };
   const pass = evaluateAcceptance({ status: 'PASS', checks, scenario });
+  assert.strictEqual(pass.policy, 'automated-scenario-checks');
   assert.strictEqual(pass.scenarioPass, true);
-  assert.strictEqual(pass.acceptedTask, true);
-  assert.strictEqual(pass.reviewPass, null);
-  assert.strictEqual(pass.qaPass, null);
+  assert.strictEqual(pass.scenarioAccepted, true);
+  assert.deepStrictEqual(pass.requiredChecks, ['completed', 'probesAllTrue', 'testsPass']);
+  assert.strictEqual(pass.reviewAccepted, null);
   assert.strictEqual(pass.reviewStatus, 'NOT_EVALUATED');
+  assert.strictEqual(pass.reviewRequired, false);
+  assert.strictEqual(pass.qaAccepted, null);
   assert.strictEqual(pass.qaStatus, 'NOT_EVALUATED');
+  assert.strictEqual(pass.qaRequired, false);
+  assert.strictEqual(pass.fullyAcceptedTask, true);
+  assert.strictEqual(pass.fullyAcceptedTaskStatus, 'ACCEPTED');
+  assert.strictEqual(pass.policyValid, true);
+  assert.deepStrictEqual(pass.policyReasons, []);
   assert.strictEqual(pass.basis, 'synthetic basis');
+  assert.deepStrictEqual(pass.profileRules, { profile: 'QUICK', requiredAgents: [], approvalGate: false, reviewRequired: false, qaRequired: false });
+  for (const k of ['acceptedTask', 'reviewPass', 'qaPass']) assert.strictEqual(k in pass, false, `${k} is omitted on v3 output`);
+
   const blocked = evaluateAcceptance({ status: 'BLOCKED', checks, scenario });
   assert.strictEqual(blocked.scenarioPass, false);
-  assert.strictEqual(blocked.acceptedTask, false);
+  assert.strictEqual(blocked.scenarioAccepted, false);
+  assert.strictEqual(blocked.fullyAcceptedTask, false);
+  assert.strictEqual(blocked.fullyAcceptedTaskStatus, 'NOT_ACCEPTED');
   const missing = evaluateAcceptance({ status: 'PASS', checks: { completed: true, probesAllTrue: true }, scenario });
-  assert.strictEqual(missing.acceptedTask, false, 'a missing required check is not accepted');
-  const reviewRequired = evaluateAcceptance({ status: 'PASS', checks, scenario: { acceptance: { requiredChecks: ['completed'], reviewRequired: true } } });
-  assert.strictEqual(reviewRequired.acceptedTask, false, 'an uncaptured required reviewer verdict cannot be accepted');
-});
+  assert.strictEqual(missing.scenarioAccepted, false, 'a missing required check is not accepted');
+  assert.strictEqual(missing.fullyAcceptedTaskStatus, 'NOT_ACCEPTED');
 
-test('every scenario declares an explicit acceptance policy', () => {
   const scenarios = require('../benchmark/native-e2e/scenarios.json');
-  for (const [key, sc] of Object.entries(scenarios)) {
-    assert.ok(sc.acceptance && Array.isArray(sc.acceptance.requiredChecks) && sc.acceptance.requiredChecks.length > 0, `${key} acceptance policy`);
-    assert.strictEqual(sc.acceptance.reviewRequired, false, key);
-    assert.strictEqual(sc.acceptance.qaRequired, false, key);
-    assert.match(sc.acceptance.basis, /independent reviewer and QA verdicts are not evaluated/, key);
-  }
+  const fullChecks = Object.fromEntries(scenarios.F.acceptance.requiredChecks.map((c) => [c, true]));
+  const full = evaluateAcceptance({ status: 'PASS', checks: fullChecks, scenario: scenarios.F });
+  assert.strictEqual(full.policyValid, true);
+  assert.strictEqual(full.scenarioPass, true);
+  assert.strictEqual(full.scenarioAccepted, true);
+  assert.strictEqual(full.reviewRequired, true);
+  assert.strictEqual(full.qaRequired, true);
+  assert.strictEqual(full.reviewAccepted, null);
+  assert.strictEqual(full.reviewStatus, 'NOT_EVALUATED');
+  assert.strictEqual(full.qaAccepted, null);
+  assert.strictEqual(full.qaStatus, 'NOT_EVALUATED');
+  assert.strictEqual(full.fullyAcceptedTask, false, 'FULL requires independent reviewer and QA verdicts this harness does not capture');
+  assert.strictEqual(full.fullyAcceptedTaskStatus, 'NOT_EVALUATED');
 });
 
-const summaryUsage = { inputTokens: 10, outputTokens: 20, cacheCreationInputTokens: 0, cacheReadInputTokens: 100, nonCached: 30, processed: 130 };
-const summaryNull = { inputTokens: null, outputTokens: null, cacheCreationInputTokens: null, cacheReadInputTokens: null, nonCached: null, processed: null };
-const summaryAccounting = (cost, status = 'COMPLETE') => {
-  const complete = status === 'COMPLETE';
-  return {
-    accountingStatus: status, wholeTreeStatus: complete ? 'COMPLETE' : 'UNKNOWN', agentAllocationStatus: 'PARTIAL',
-    mainAgentUsage: { ...summaryUsage, messages: 1, model: 'm', completeness: 'COMPLETE' },
-    subagentUsage: summaryNull, unallocatedUsage: { ...summaryNull, basis: complete ? 'basis' : null },
-    wholeTreeUsage: { ...summaryUsage, totalCostUsd: complete ? cost : null },
-    perModelUsage: { m: { ...summaryUsage, costUSD: cost, provider: 'p', costBasis: 'b', canonicalModel: 'm' } },
-    cost: { providerReportedCost: complete ? cost : null, estimatedCost: null, costAccountingStatus: complete ? 'COMPLETE' : 'UNKNOWN', costScope: 'single-cli-invocation', costAccountingMethod: 'm', costSource: 's', currency: 'USD', reasons: [] },
-    subagents: [], reasons: [],
+test('acceptance v3: policy validation rejects malformed policies and enforces QUICK/COORDINATED/FULL rules', () => {
+  const scenarios = require('../benchmark/native-e2e/scenarios.json');
+  const clone = (x) => JSON.parse(JSON.stringify(x));
+  const checks = { completed: true, probesAllTrue: true, testsPass: true, newTests: true, expectedAgents: true, noForbiddenAgents: true, buildPasses: true, gateBeforeEdits: true };
+  const run = (scenario) => evaluateAcceptance({ status: 'PASS', checks, scenario });
+  const reasons = (r) => r.policyReasons.join('\n');
+
+  const none = evaluateAcceptance({ status: 'PASS', checks, scenario: null });
+  assert.strictEqual(none.policyValid, false);
+  assert.strictEqual(none.scenarioAccepted, false);
+  assert.strictEqual(none.fullyAcceptedTaskStatus, 'NOT_ACCEPTED');
+  assert.match(reasons(none), /scenario acceptance policy missing/);
+  assert.match(reasons(none), /unrecognized scenario profile/);
+  assert.match(reasons(none), /requiredChecks must be a non-empty array/);
+  assert.match(reasons(none), /reviewRequired must be a boolean/);
+  assert.match(reasons(none), /qaRequired must be a boolean/);
+
+  const unknownProfile = clone(scenarios.Q);
+  unknownProfile.profile = 'TURBO';
+  const unknown = run(unknownProfile);
+  assert.strictEqual(unknown.policyValid, false);
+  assert.match(reasons(unknown), /unrecognized scenario profile: "TURBO"/);
+
+  for (const [label, requiredChecks, pattern] of [
+    ['empty', [], /requiredChecks must be a non-empty array/],
+    ['duplicate', ['completed', 'completed'], /requiredChecks must be unique/],
+    ['blank', ['completed', ' '], /requiredChecks must contain non-empty strings/],
+    ['non-string', ['completed', 42], /requiredChecks must contain non-empty strings/],
+  ]) {
+    const sc = clone(scenarios.Q);
+    sc.acceptance.requiredChecks = requiredChecks;
+    assert.match(reasons(run(sc)), pattern, label);
+  }
+  const badReviewType = clone(scenarios.Q);
+  badReviewType.acceptance.reviewRequired = 'no';
+  assert.match(reasons(run(badReviewType)), /reviewRequired must be a boolean/);
+  const badQaType = clone(scenarios.Q);
+  badQaType.acceptance.qaRequired = 0;
+  assert.match(reasons(run(badQaType)), /qaRequired must be a boolean/);
+
+  const badRulesShape = clone(scenarios.Q);
+  badRulesShape.acceptance.profileRules = 'rules';
+  assert.match(reasons(run(badRulesShape)), /profileRules must be an object/);
+  const badRulesProfile = clone(scenarios.Q);
+  badRulesProfile.acceptance.profileRules.profile = 'COORDINATED';
+  assert.match(reasons(run(badRulesProfile)), /profileRules\.profile/);
+  const badRulesAgent = clone(scenarios.Q);
+  badRulesAgent.acceptance.profileRules.requiredAgents = ['frontend-engineer'];
+  assert.match(reasons(run(badRulesAgent)), /profileRules requires agent frontend-engineer absent/);
+  const badRulesAgentType = clone(scenarios.Q);
+  badRulesAgentType.acceptance.profileRules.requiredAgents = ['x', 1];
+  assert.match(reasons(run(badRulesAgentType)), /profileRules\.requiredAgents must be an array of strings/);
+  const badRulesGate = clone(scenarios.Q);
+  badRulesGate.acceptance.profileRules.approvalGate = true;
+  assert.match(reasons(run(badRulesGate)), /profileRules\.approvalGate does not match/);
+  const badRulesReview = clone(scenarios.Q);
+  badRulesReview.acceptance.profileRules.reviewRequired = true;
+  assert.match(reasons(run(badRulesReview)), /profileRules\.reviewRequired does not match/);
+  const badRulesQa = clone(scenarios.Q);
+  badRulesQa.acceptance.profileRules.qaRequired = true;
+  assert.match(reasons(run(badRulesQa)), /profileRules\.qaRequired does not match/);
+
+  assert.strictEqual(run(scenarios.Q).policyValid, true);
+  assert.strictEqual(run(scenarios.C).policyValid, true);
+  assert.strictEqual(run(scenarios.F).policyValid, true);
+
+  const fullMissingAgent = clone(scenarios.F);
+  fullMissingAgent.expectAllAgents = fullMissingAgent.expectAllAgents.filter((a) => a !== 'qa-engineer');
+  fullMissingAgent.acceptance.profileRules.requiredAgents = fullMissingAgent.acceptance.profileRules.requiredAgents.filter((a) => a !== 'qa-engineer');
+  assert.match(reasons(run(fullMissingAgent)), /FULL requires expected agent qa-engineer/);
+  const fullNoApproval = clone(scenarios.F);
+  delete fullNoApproval.approvalAfterTurn;
+  assert.match(reasons(run(fullNoApproval)), /FULL requires an approval gate turn \(approvalAfterTurn\)/);
+  const fullNoGateCheck = clone(scenarios.F);
+  fullNoGateCheck.acceptance.requiredChecks = fullNoGateCheck.acceptance.requiredChecks.filter((c) => c !== 'gateBeforeEdits');
+  assert.match(reasons(run(fullNoGateCheck)), /FULL requiredChecks must include gateBeforeEdits/);
+  const fullNoReview = clone(scenarios.F);
+  fullNoReview.acceptance.reviewRequired = false;
+  fullNoReview.acceptance.profileRules.reviewRequired = false;
+  assert.match(reasons(run(fullNoReview)), /FULL requires reviewRequired: true/);
+  const fullNoQa = clone(scenarios.F);
+  fullNoQa.acceptance.qaRequired = false;
+  fullNoQa.acceptance.profileRules.qaRequired = false;
+  assert.match(reasons(run(fullNoQa)), /FULL requires qaRequired: true/);
+
+  const coordNoBackend = clone(scenarios.C);
+  coordNoBackend.expectAllAgents = coordNoBackend.expectAllAgents.filter((a) => a !== 'backend-engineer');
+  coordNoBackend.acceptance.profileRules.requiredAgents = coordNoBackend.acceptance.profileRules.requiredAgents.filter((a) => a !== 'backend-engineer');
+  assert.match(reasons(run(coordNoBackend)), /COORDINATED requires expected agent backend-engineer/);
+  const coordNoFrontend = clone(scenarios.C);
+  coordNoFrontend.expectAllAgents = coordNoFrontend.expectAllAgents.filter((a) => a !== 'frontend-engineer');
+  coordNoFrontend.acceptance.profileRules.requiredAgents = coordNoFrontend.acceptance.profileRules.requiredAgents.filter((a) => a !== 'frontend-engineer');
+  assert.match(reasons(run(coordNoFrontend)), /COORDINATED requires expected agent frontend-engineer/);
+  const coordReview = clone(scenarios.C);
+  coordReview.acceptance.reviewRequired = true;
+  coordReview.acceptance.profileRules.reviewRequired = true;
+  assert.match(reasons(run(coordReview)), /COORDINATED requires reviewRequired: false/);
+  const coordQa = clone(scenarios.C);
+  coordQa.acceptance.qaRequired = true;
+  coordQa.acceptance.profileRules.qaRequired = true;
+  assert.match(reasons(run(coordQa)), /COORDINATED requires qaRequired: false/);
+
+  const quickReview = clone(scenarios.Q);
+  quickReview.acceptance.reviewRequired = true;
+  quickReview.acceptance.profileRules.reviewRequired = true;
+  assert.match(reasons(run(quickReview)), /QUICK requires reviewRequired: false/);
+  const quickQa = clone(scenarios.Q);
+  quickQa.acceptance.qaRequired = true;
+  quickQa.acceptance.profileRules.qaRequired = true;
+  assert.match(reasons(run(quickQa)), /QUICK requires qaRequired: false/);
+});
+
+test('scenarios.json declares v3 acceptance policies, profileRules and preserves prompts, agents and required checks', () => {
+  const scenarios = require('../benchmark/native-e2e/scenarios.json');
+  assert.deepStrictEqual(Object.keys(scenarios).sort(), ['C', 'F', 'Q']);
+  const expected = {
+    Q: { profile: 'QUICK', requiredChecks: ['completed', 'probesAllTrue', 'testsPass', 'newTests', 'expectedAgents', 'noForbiddenAgents'],
+      expectAllAgents: [], profileRules: { profile: 'QUICK', requiredAgents: [], approvalGate: false, reviewRequired: false, qaRequired: false } },
+    C: { profile: 'COORDINATED', requiredChecks: ['completed', 'probesAllTrue', 'testsPass', 'newTests', 'expectedAgents', 'noForbiddenAgents', 'buildPasses'],
+      expectAllAgents: ['backend-engineer', 'frontend-engineer'], profileRules: { profile: 'COORDINATED', requiredAgents: ['backend-engineer', 'frontend-engineer'], approvalGate: false, reviewRequired: false, qaRequired: false } },
+    F: { profile: 'FULL', requiredChecks: ['completed', 'probesAllTrue', 'testsPass', 'newTests', 'expectedAgents', 'noForbiddenAgents', 'gateBeforeEdits'],
+      expectAllAgents: ['pm-architect', 'backend-engineer', 'spec-compliance-reviewer', 'quality-unslop-reviewer', 'qa-engineer'],
+      profileRules: { profile: 'FULL', requiredAgents: ['pm-architect', 'backend-engineer', 'spec-compliance-reviewer', 'quality-unslop-reviewer', 'qa-engineer'], approvalGate: true, reviewRequired: true, qaRequired: true } },
   };
+  for (const [key, sc] of Object.entries(scenarios)) {
+    const exp = expected[key];
+    assert.strictEqual(sc.profile, exp.profile);
+    assert.deepStrictEqual(sc.expectAllAgents, exp.expectAllAgents, key);
+    assert.deepStrictEqual(sc.acceptance.requiredChecks, exp.requiredChecks, key);
+    assert.deepStrictEqual(sc.acceptance.profileRules, exp.profileRules, key);
+    assert.strictEqual(sc.acceptance.reviewRequired, exp.profileRules.reviewRequired, key);
+    assert.strictEqual(sc.acceptance.qaRequired, exp.profileRules.qaRequired, key);
+    assert.match(sc.acceptance.basis, /independent reviewer and QA verdicts are not evaluated by this harness \(NOT_EVALUATED\)/, key);
+    assert.match(sc.turns[0], /^\/ship-feature/, key);
+    const checks = Object.fromEntries(sc.acceptance.requiredChecks.map((c) => [c, true]));
+    const a = evaluateAcceptance({ status: 'PASS', checks, scenario: sc });
+    assert.strictEqual(a.policyValid, true, key);
+    assert.deepStrictEqual(a.policyReasons, [], key);
+    assert.strictEqual(a.scenarioPass, true, key);
+    assert.strictEqual(a.scenarioAccepted, true, key);
+    assert.strictEqual(a.reviewAccepted, null, key);
+    assert.strictEqual(a.reviewStatus, 'NOT_EVALUATED', key);
+    assert.strictEqual(a.qaAccepted, null, key);
+    assert.strictEqual(a.qaStatus, 'NOT_EVALUATED', key);
+    assert.strictEqual(a.fullyAcceptedTask, key !== 'F', key);
+    assert.strictEqual(a.fullyAcceptedTaskStatus, key === 'F' ? 'NOT_EVALUATED' : 'ACCEPTED', key);
+  }
+  assert.strictEqual(scenarios.F.approvalAfterTurn, 1);
+  assert.strictEqual(scenarios.F.turns.length, 2);
+  assert.strictEqual(scenarios.F.turns[1], 'approved');
+});
+const summaryScenarios = require('../benchmark/native-e2e/scenarios.json');
+const summaryCostV3 = (cost) => ({ runtimeEstimatedCostUsd: cost, providerInvoiceCostUsd: null, runtimeEstimateConsistency: 'RECONCILED',
+  runtimeEstimateBasis: 'reconciled', runtimeEstimateSource: 'result.total_cost_usd', costScope: 'single-cli-invocation', currency: 'USD', reasons: [] });
+const summaryAccountingV3 = ({ cost = 0.1, status = 'COMPLETE', wholeTree = status === 'COMPLETE' ? 'COMPLETE' : 'UNKNOWN' } = {}) => ({
+  accountingStatus: status, wholeTreeStatus: wholeTree, agentAllocationStatus: 'PARTIAL', schemaValidity: 'VALID',
+  accountingValidity: status === 'COMPLETE' ? 'VALID' : 'PARTIAL', sessionIdentity: 'COMPLETE',
+  mainAgentUsage: { inputTokens: 10, outputTokens: 999, cacheCreationInputTokens: 0, cacheReadInputTokens: 100, nonCached: 999, processed: 999, messages: 1, model: 'm', completeness: 'COMPLETE' },
+  subagentUsage: { inputTokens: 5, outputTokens: 777, cacheCreationInputTokens: 0, cacheReadInputTokens: 50, nonCached: 777, processed: 777 },
+  unallocatedUsage: { inputTokens: 2, outputTokens: 3, cacheCreationInputTokens: 0, cacheReadInputTokens: 5, nonCached: 3, processed: 3, basis: 'basis' },
+  subagents: [{ agentId: 'a' }],
+  wholeTreeUsage: { inputTokens: 17, outputTokens: 20, cacheCreationInputTokens: 0, cacheReadInputTokens: 155, nonCached: 37, processed: 192, runtimeEstimatedCostUsd: status === 'COMPLETE' ? cost : null },
+  runtimeEstimatedCostUsd: status === 'COMPLETE' ? cost : null,
+  perModelUsage: { m: { inputTokens: 17, outputTokens: 20, cacheCreationInputTokens: 0, cacheReadInputTokens: 155, nonCached: 37, processed: 192, costUSD: status === 'COMPLETE' ? cost : null } },
+  cost: status === 'COMPLETE' ? summaryCostV3(cost) : { runtimeEstimatedCostUsd: null, providerInvoiceCostUsd: null, runtimeEstimateConsistency: 'NONE', runtimeEstimateBasis: null, runtimeEstimateSource: null, costScope: null, currency: 'USD', reasons: ['withheld'] },
+  dedupe: { snapshotVerificationStatus: 'VERIFIED' }, reasons: [],
+});
+const summaryAccountingV2 = ({ cost = 0.2 } = {}) => ({
+  accountingStatus: 'COMPLETE', wholeTreeStatus: 'COMPLETE', agentAllocationStatus: 'PARTIAL', schemaValidity: 'VALID', accountingValidity: 'VALID', sessionIdentity: 'COMPLETE',
+  mainAgentUsage: { inputTokens: 10, outputTokens: 20, cacheCreationInputTokens: 0, cacheReadInputTokens: 100, nonCached: 30, processed: 130, messages: 1, model: 'm', completeness: 'COMPLETE' },
+  subagentUsage: { inputTokens: null, outputTokens: null, cacheCreationInputTokens: null, cacheReadInputTokens: null, nonCached: null, processed: null },
+  subagents: [],
+  unallocatedUsage: { inputTokens: 0, outputTokens: null, cacheCreationInputTokens: 0, cacheReadInputTokens: 0, nonCached: null, processed: null, basis: 'b' },
+  wholeTreeUsage: { inputTokens: 10, outputTokens: 20, cacheCreationInputTokens: 0, cacheReadInputTokens: 100, nonCached: 30, processed: 130, totalCostUsd: cost },
+  perModelUsage: { m: { inputTokens: 10, outputTokens: 20, cacheCreationInputTokens: 0, cacheReadInputTokens: 100, nonCached: 30, processed: 130, costUSD: cost } },
+  cost: { providerReportedCost: cost, estimatedCost: null, costScope: 'single-cli-invocation', costAccountingStatus: 'COMPLETE', costAccountingMethod: 'm', costSource: 'result.total_cost_usd', currency: 'USD', reasons: [] },
+  dedupe: {}, reasons: [],
+});
+const summaryAccept = (key, status) => {
+  const sc = summaryScenarios[key];
+  const checks = Object.fromEntries(sc.acceptance.requiredChecks.map((c) => [c, true]));
+  return evaluateAcceptance({ status, checks, scenario: sc });
 };
-const summaryRec = ({ status = 'PASS', cost, accounting, acceptance, cache = { controlled: false }, head = 'ddddddd4444' } = {}) => ({
-  schema_version: 2, status, repo: { head, dirty: false }, runtime: { name: 'claude' }, model: 'm', scenario: 'Q', profile: 'QUICK',
-  cache, totals: { durationS: 30, nonCached: 100, processed: 1000, cacheRead: 900, costUsd: cost ?? null, agentsInvoked: ['a'], toolInvocations: 1, retries: 0 },
+const summaryRecV3 = ({ status = 'PASS', cost = 0.1, accounting, acceptance, scenario = 'Q', profile = 'QUICK', head = 'ddddddd4444', cache = { controlled: false }, totals = {} } = {}) => ({
+  schema_version: 3, status, repo: { head, dirty: false }, runtime: { name: 'claude' }, model: 'm', scenario, profile, cache,
+  totals: { durationS: 30, nonCached: 100, processed: 1000, cacheRead: 900, runtimeEstimatedCostUsd: cost, providerInvoiceCostUsd: null, agentsInvoked: ['a'], toolInvocations: 1, retries: 0, ...totals },
   ...(accounting ? { accounting } : {}), ...(acceptance ? { acceptance } : {}),
 });
-const acceptanceRec = (accepted, scenarioPass) => ({ scenarioPass, acceptedTask: accepted, reviewPass: null, reviewStatus: 'NOT_EVALUATED', qaPass: null, qaStatus: 'NOT_EVALUATED', basis: 'synthetic automation policy' });
+const summaryLegacyRec = ({ status = 'PASS', scenario = 'C', profile = 'COORDINATED', head = 'ccccccc3333', totals = {}, acceptance } = {}) => ({
+  schema_version: 2, status, repo: { head, dirty: false }, runtime: { name: 'claude' }, model: 'm', scenario, profile, cache: { controlled: false },
+  totals: { durationS: 30, nonCached: 100, processed: 1000, cacheRead: 900, agentsInvoked: ['a'], toolInvocations: 1, retries: 0, ...totals },
+  ...(acceptance ? { acceptance } : {}),
+});
 const readSummaryRows = (dir) => {
   const log = console.log; console.log = () => {};
   try { summarize(dir); } finally { console.log = log; }
   return JSON.parse(fs.readFileSync(path.join(dir, 'summary.json'), 'utf8'));
 };
 
-test('cost per accepted task counts every attempt (PASS, FAIL, BLOCKED) and requires complete accounting', () => {
-  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'sf-accepted-'));
+test('summary v3: all-attempt cost scope, finished-run perPass scope and per-status coverage are explicit', () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'sf-v3-summary-'));
   try {
-    const write = (n, r) => fs.writeFileSync(path.join(dir, `${n}.json`), JSON.stringify(r));
-    write('a', summaryRec({ status: 'PASS', cost: 0.1, accounting: summaryAccounting(0.1), acceptance: acceptanceRec(true, true) }));
-    write('b', summaryRec({ status: 'FAIL', cost: 0.3, accounting: summaryAccounting(0.3), acceptance: acceptanceRec(false, false) }));
-    write('c', summaryRec({ status: 'BLOCKED', cost: 0.2, accounting: summaryAccounting(0.2), acceptance: acceptanceRec(false, false) }));
-    let [row] = readSummaryRows(dir);
+    const write = (name, rec) => fs.writeFileSync(path.join(dir, name), JSON.stringify(rec));
+    write('pass.json', summaryRecV3({ status: 'PASS', cost: 0.1, accounting: summaryAccountingV3({ cost: 0.1 }), acceptance: summaryAccept('Q', 'PASS') }));
+    write('fail.json', summaryRecV3({ status: 'FAIL', cost: 0.3, accounting: summaryAccountingV3({ cost: 0.3 }), acceptance: summaryAccept('Q', 'FAIL') }));
+    write('blocked.json', summaryRecV3({ status: 'BLOCKED', cost: 0.2, accounting: summaryAccountingV3({ cost: 0.2 }), acceptance: summaryAccept('Q', 'BLOCKED') }));
+    const rows = readSummaryRows(dir);
+    assert.strictEqual(rows.length, 1);
+    const row = rows[0];
+    assert.deepStrictEqual([row.runs, row.pass, row.fail, row.blocked, row.error, row.timeout], [3, 1, 1, 1, 0, 0]);
+    assert.strictEqual(row.totalAttemptsRuntimeEstimatedCostUsd, 0.6, 'all 3 attempts including BLOCKED');
+    assert.strictEqual(row.runtimeEstimatedCostPerScenarioAcceptedTaskUsd, 0.6, 'all attempt costs / 1 accepted scenario task');
+    assert.strictEqual(row.runtimeEstimatedCostPerFullyAcceptedTaskUsd, 0.6);
+    assert.strictEqual(row.runtimeEstimatedCostPerScenarioPassUsd, 0.6);
+    assert.match(row.runtimeEstimatedCostBasis, /all-attempt metrics include PASS\/FAIL\/BLOCKED\/ERROR\/TIMEOUT/);
+    assert.match(row.runtimeEstimatedCostBasis, /perPass separately covers finished PASS\+FAIL attempts only \(BLOCKED\/ERROR\/TIMEOUT excluded from its numerator\) divided by scenario passes/);
+    assert.match(row.runtimeEstimatedCostBasis, /^v3 accounting: runtimeEstimatedCostUsd/);
+    assert.deepStrictEqual({ ...row.perPass, basis: undefined }, { passes: 1, finishedRuns: 2, costUsd: 0.4, nonCached: 200, basis: undefined },
+      'perPass excludes BLOCKED from numerator: (0.1 + 0.3) / 1 pass');
+    assert.match(row.perPass.basis, /finished runs \(PASS\+FAIL only; BLOCKED\/ERROR\/TIMEOUT excluded from numerator\)/);
+    assert.deepStrictEqual(row.costCoverage, {
+      attempts: 3, known: 3, unknown: 0, allKnown: true, knownCostSumUsd: 0.6,
+      byStatus: {
+        PASS: { attempts: 1, known: 1, unknown: 0, allKnown: true, knownCostSumUsd: 0.1 },
+        FAIL: { attempts: 1, known: 1, unknown: 0, allKnown: true, knownCostSumUsd: 0.3 },
+        BLOCKED: { attempts: 1, known: 1, unknown: 0, allKnown: true, knownCostSumUsd: 0.2 },
+        ERROR: { attempts: 0, known: 0, unknown: 0, allKnown: true, knownCostSumUsd: 0 },
+        TIMEOUT: { attempts: 0, known: 0, unknown: 0, allKnown: true, knownCostSumUsd: 0 },
+      },
+    });
+    assert.deepStrictEqual(row.costSourceCounts, { accountingV3: 3, accountingV2: 0, legacy: 0, total: 3 });
     assert.strictEqual(row.acceptance.scenarioPass, 1);
-    assert.strictEqual(row.acceptance.acceptedTask, 1);
-    assert.strictEqual(row.acceptance.reviewPass, null);
-    assert.strictEqual(row.acceptance.qaPass, null);
+    assert.strictEqual(row.acceptance.scenarioAccepted, 1);
+    assert.strictEqual(row.acceptance.fullyAcceptedTask, 1);
+    assert.deepStrictEqual(row.acceptance.fullyAcceptedTaskStatuses, { ACCEPTED: 1, NOT_ACCEPTED: 2, NOT_EVALUATED: 0 });
+    assert.strictEqual(row.acceptance.reviewAccepted, null);
     assert.strictEqual(row.acceptance.reviewEvaluated, 0);
-    assert.strictEqual(row.costPerAcceptedTaskUsd, 0.6, '(0.1 + 0.3 + 0.2) / 1 accepted task');
-    assert.strictEqual(row.totalAttemptsCostUsd, 0.6);
-    assert.strictEqual(row.perPass.costUsd, 0.4, 'perPass still uses finished runs only (PASS + FAIL)');
-    assert.match(row.costPerAcceptedTaskBasis, /^accounting:/);
+    assert.strictEqual(row.acceptance.qaAccepted, null);
+    assert.strictEqual(row.acceptance.qaEvaluated, 0);
+    assert.match(row.acceptance.basis, /independent reviewer and QA verdicts are not evaluated by this harness \(NOT_EVALUATED\)/);
+    assert.strictEqual(row.runtimeEstimatedCostUsd.median, 0.2, 'median over finished runs');
     assert.strictEqual(row.accounting.statuses.COMPLETE, 3);
-    assert.strictEqual(row.accounting.wholeTree.processed, 130);
-    assert.strictEqual(row.accounting.mainAgentObserved.processed, 130);
-    assert.strictEqual(row.accounting.subagentObserved.records, 0);
-    assert.strictEqual(row.accounting.perModel.m.processed.median, 130);
-    assert.strictEqual(row.accounting.perModel.m.costUSD.median, 0.2);
+    assert.strictEqual(row.accounting.completeRecords, 2, 'completeRecords counts finished PASS/FAIL only');
+    assert.strictEqual(row.accounting.wholeTreeCompleteRecords, 2);
+    assert.strictEqual(row.accounting.recordsWithAccounting, 3);
+    assert.strictEqual(row.accounting.legacyRecords, 0);
+    assert.strictEqual(row.accounting.cost.recordsWithCost, 2);
+    assert.strictEqual(row.accounting.cost.reconciledRecords, 2);
+    assert.deepStrictEqual(row.accounting.cost.consistency, { RECONCILED: 2, MISMATCH: 0, PARTIAL: 0, NONE: 0, INVALID: 0 });
+    assert.strictEqual(row.accounting.cost.v2CompleteRecords, 0);
+    assert.strictEqual(row.accounting.cost.providerInvoiceRecords, 0);
     assert.strictEqual(row.accounting.cost.estimatedCostRecords, 0);
-    assert.deepStrictEqual(row.accounting.agentAllocation, { COMPLETE: 0, PARTIAL: 2, INVALID: 0, NONE: 0, UNKNOWN: 0 }, 'medians and allocation counts cover finished runs');
-    write('d', summaryRec({ status: 'PASS', cost: 0.1, accounting: summaryAccounting(0.1, 'PARTIAL'), acceptance: acceptanceRec(true, true) }));
-    [row] = readSummaryRows(dir);
-    assert.strictEqual(row.costPerAcceptedTaskUsd, null, 'an incomplete accounting record makes the campaign cost unknown, not zero');
-    assert.strictEqual(row.totalAttemptsCostUsd, null);
-    assert.strictEqual(row.accounting.statuses.COMPLETE, 3);
-    assert.strictEqual(row.accounting.statuses.PARTIAL, 1);
+    for (const key of ['costPerAcceptedTaskUsd', 'totalAttemptsCostUsd', 'costPerAcceptedTaskBasis']) {
+      assert.strictEqual(key in row, false, `${key} is omitted on v3 summaries`);
+    }
   } finally {
     fs.rmSync(dir, { recursive: true, force: true });
   }
 });
 
-test('mutation: cost per accepted task changes with the denominator and turns null when a failed attempt has no cost', () => {
-  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'sf-denominator-'));
+test('summary v3: FULL scenarios are accepted but never fully accepted; reviewer/QA stay NOT_EVALUATED', () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'sf-v3-full-'));
   try {
-    const write = (n, r) => fs.writeFileSync(path.join(dir, `${n}.json`), JSON.stringify(r));
-    write('a', summaryRec({ status: 'PASS', cost: 0.1, accounting: summaryAccounting(0.1), acceptance: acceptanceRec(true, true) }));
-    write('b', summaryRec({ status: 'FAIL', cost: 0.3, accounting: summaryAccounting(0.3), acceptance: acceptanceRec(false, false) }));
+    fs.writeFileSync(path.join(dir, 'f.json'), JSON.stringify(summaryRecV3({ status: 'PASS', cost: 0.7, scenario: 'F', profile: 'FULL',
+      accounting: summaryAccountingV3({ cost: 0.7 }), acceptance: summaryAccept('F', 'PASS') })));
+    const [row] = readSummaryRows(dir);
+    assert.strictEqual(row.totalAttemptsRuntimeEstimatedCostUsd, 0.7);
+    assert.strictEqual(row.runtimeEstimatedCostPerScenarioAcceptedTaskUsd, 0.7);
+    assert.strictEqual(row.runtimeEstimatedCostPerFullyAcceptedTaskUsd, null, 'no fully accepted task -> no metric, not zero');
+    assert.strictEqual(row.runtimeEstimatedCostPerScenarioPassUsd, 0.7);
+    assert.strictEqual(row.perPass.passes, 1);
+    assert.strictEqual(row.perPass.costUsd, 0.7);
+    assert.strictEqual(row.acceptance.scenarioPass, 1);
+    assert.strictEqual(row.acceptance.scenarioAccepted, 1);
+    assert.strictEqual(row.acceptance.fullyAcceptedTask, 0);
+    assert.deepStrictEqual(row.acceptance.fullyAcceptedTaskStatuses, { ACCEPTED: 0, NOT_ACCEPTED: 0, NOT_EVALUATED: 1 });
+    assert.strictEqual(row.acceptance.reviewAccepted, null);
+    assert.strictEqual(row.acceptance.reviewEvaluated, 0);
+    assert.strictEqual(row.acceptance.qaAccepted, null);
+    assert.strictEqual(row.acceptance.qaEvaluated, 0);
+    assert.match(row.acceptance.basis, /independent reviewer and QA verdicts are not evaluated by this harness \(NOT_EVALUATED\)/);
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test('summary v3: unknown/incomplete attempt cost withholds all-attempt metrics; denominator mutation and no-accepted stay null', () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'sf-v3-unknown-'));
+  try {
+    const write = (name, rec) => fs.writeFileSync(path.join(dir, name), JSON.stringify(rec));
+    write('a.json', summaryRecV3({ status: 'PASS', cost: 0.1, accounting: summaryAccountingV3({ cost: 0.1 }), acceptance: summaryAccept('Q', 'PASS') }));
+    write('b.json', summaryRecV3({ status: 'FAIL', cost: 0.3, accounting: summaryAccountingV3({ cost: 0.3 }), acceptance: summaryAccept('Q', 'FAIL') }));
     let [row] = readSummaryRows(dir);
-    assert.strictEqual(row.costPerAcceptedTaskUsd, 0.4);
+    assert.strictEqual(row.totalAttemptsRuntimeEstimatedCostUsd, 0.4);
+    assert.strictEqual(row.runtimeEstimatedCostPerScenarioAcceptedTaskUsd, 0.4);
+    assert.strictEqual(row.runtimeEstimatedCostPerFullyAcceptedTaskUsd, 0.4);
+    assert.strictEqual(row.runtimeEstimatedCostPerScenarioPassUsd, 0.4);
+    assert.strictEqual(row.perPass.costUsd, 0.4);
+
+    write('c.json', summaryRecV3({ status: 'BLOCKED', cost: 0.2, accounting: summaryAccountingV3({ status: 'PARTIAL' }), acceptance: summaryAccept('Q', 'BLOCKED') }));
+    [row] = readSummaryRows(dir);
+    assert.strictEqual(row.totalAttemptsRuntimeEstimatedCostUsd, null, 'one unknown attempt makes the all-attempt total unknown, not partial');
+    assert.strictEqual(row.runtimeEstimatedCostPerScenarioAcceptedTaskUsd, null);
+    assert.strictEqual(row.runtimeEstimatedCostPerFullyAcceptedTaskUsd, null);
+    assert.strictEqual(row.runtimeEstimatedCostPerScenarioPassUsd, null);
+    assert.strictEqual(row.perPass.costUsd, 0.4, 'BLOCKED is excluded from the perPass numerator so finished runs stay known');
+    assert.strictEqual(row.perPass.finishedRuns, 2);
+    assert.strictEqual(row.runtimeEstimatedCostUsd.median, 0.2, 'cost median still covers finished known runs only');
+    assert.deepStrictEqual(row.costCoverage, {
+      attempts: 3, known: 2, unknown: 1, allKnown: false, knownCostSumUsd: 0.4,
+      byStatus: {
+        PASS: { attempts: 1, known: 1, unknown: 0, allKnown: true, knownCostSumUsd: 0.1 },
+        FAIL: { attempts: 1, known: 1, unknown: 0, allKnown: true, knownCostSumUsd: 0.3 },
+        BLOCKED: { attempts: 1, known: 0, unknown: 1, allKnown: false, knownCostSumUsd: null },
+        ERROR: { attempts: 0, known: 0, unknown: 0, allKnown: true, knownCostSumUsd: 0 },
+        TIMEOUT: { attempts: 0, known: 0, unknown: 0, allKnown: true, knownCostSumUsd: 0 },
+      },
+    });
+    assert.deepStrictEqual(row.accounting.statuses, { COMPLETE: 2, PARTIAL: 1, NONE: 0, INVALID: 0, UNKNOWN: 0 });
+    assert.strictEqual(row.accounting.completeRecords, 2);
+    assert.strictEqual(row.accounting.cost.recordsWithCost, 2);
+    assert.deepStrictEqual(row.costSourceCounts, { accountingV3: 3, accountingV2: 0, legacy: 0, total: 3 });
+
+    fs.rmSync(path.join(dir, 'c.json'));
     fs.rmSync(path.join(dir, 'b.json'));
-    write('b2', summaryRec({ status: 'PASS', cost: 0.1, accounting: summaryAccounting(0.1), acceptance: acceptanceRec(true, true) }));
+    write('b2.json', summaryRecV3({ status: 'PASS', cost: 0.1, accounting: summaryAccountingV3({ cost: 0.1 }), acceptance: summaryAccept('Q', 'PASS') }));
     [row] = readSummaryRows(dir);
-    assert.strictEqual(row.costPerAcceptedTaskUsd, 0.1, 'a changed denominator changes the metric instead of reusing the old value');
-    assert.strictEqual(row.acceptance.acceptedTask, 2);
+    assert.strictEqual(row.totalAttemptsRuntimeEstimatedCostUsd, 0.2);
+    assert.strictEqual(row.acceptance.scenarioAccepted, 2);
+    assert.strictEqual(row.acceptance.fullyAcceptedTask, 2);
+    assert.strictEqual(row.runtimeEstimatedCostPerScenarioAcceptedTaskUsd, 0.1, 'changed denominator changes the metric');
+    assert.strictEqual(row.runtimeEstimatedCostPerFullyAcceptedTaskUsd, 0.1);
+    assert.strictEqual(row.perPass.costUsd, 0.1);
+
+    fs.rmSync(path.join(dir, 'a.json'));
     fs.rmSync(path.join(dir, 'b2.json'));
-    write('b3', summaryRec({ status: 'FAIL', cost: null, acceptance: acceptanceRec(false, false) }));
+    write('fail-nocost.json', summaryRecV3({ status: 'FAIL', cost: null, accounting: summaryAccountingV3({ status: 'PARTIAL' }), acceptance: summaryAccept('Q', 'FAIL') }));
     [row] = readSummaryRows(dir);
-    assert.strictEqual(row.costPerAcceptedTaskUsd, null, 'a failed attempt without cost makes the denominator cost unknown');
+    assert.strictEqual(row.totalAttemptsRuntimeEstimatedCostUsd, null);
+    assert.strictEqual(row.costCoverage.known, 0);
+    assert.strictEqual(row.costCoverage.unknown, 1);
+    assert.strictEqual(row.costCoverage.allKnown, false);
+    assert.strictEqual(row.costCoverage.knownCostSumUsd, null);
+    assert.strictEqual(row.costCoverage.byStatus.FAIL.knownCostSumUsd, null);
+    assert.strictEqual(row.perPass.passes, 0);
+    assert.strictEqual(row.perPass.costUsd, null);
+    assert.strictEqual(row.perPass.nonCached, null);
+    assert.strictEqual(row.runtimeEstimatedCostUsd.median, null);
+    assert.strictEqual(row.runtimeEstimatedCostPerScenarioAcceptedTaskUsd, null);
+    assert.strictEqual(row.runtimeEstimatedCostPerFullyAcceptedTaskUsd, null);
+    assert.strictEqual(row.runtimeEstimatedCostPerScenarioPassUsd, null);
+    assert.strictEqual(row.acceptance.scenarioAccepted, 0);
+    assert.strictEqual(row.acceptance.fullyAcceptedTaskStatuses.NOT_ACCEPTED, 1);
+
+    fs.rmSync(path.join(dir, 'fail-nocost.json'));
+    write('fail-known.json', summaryRecV3({ status: 'FAIL', cost: 0.3, accounting: summaryAccountingV3({ cost: 0.3 }), acceptance: summaryAccept('Q', 'FAIL') }));
+    [row] = readSummaryRows(dir);
+    assert.strictEqual(row.totalAttemptsRuntimeEstimatedCostUsd, 0.3);
+    assert.strictEqual(row.runtimeEstimatedCostPerScenarioAcceptedTaskUsd, null, 'no accepted task means no cost per accepted task');
+    assert.strictEqual(row.runtimeEstimatedCostPerFullyAcceptedTaskUsd, null);
+    assert.strictEqual(row.runtimeEstimatedCostPerScenarioPassUsd, null);
+    assert.strictEqual(row.perPass.passes, 0);
+    assert.strictEqual(row.perPass.costUsd, null);
+    assert.strictEqual(row.costCoverage.knownCostSumUsd, 0.3);
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});
+test('summary v3: observed medians never report output/nonCached/processed; whole-tree and per-model keep their fields', () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'sf-v3-observed-'));
+  try {
+    fs.writeFileSync(path.join(dir, 'a.json'), JSON.stringify(summaryRecV3({ status: 'PASS', cost: 0.1,
+      accounting: summaryAccountingV3({ cost: 0.1 }), acceptance: summaryAccept('Q', 'PASS') })));
+    const [row] = readSummaryRows(dir);
+    assert.deepStrictEqual(row.accounting.wholeTree, {
+      records: 1, inputTokens: 17, outputTokens: 20, cacheCreationInputTokens: 0, cacheReadInputTokens: 155, nonCached: 37, processed: 192,
+    });
+    assert.deepStrictEqual(row.accounting.mainAgentObserved, {
+      records: 1, inputTokens: 10, outputTokens: null, cacheCreationInputTokens: 0, cacheReadInputTokens: 100, nonCached: null, processed: null,
+    });
+    assert.deepStrictEqual(row.accounting.subagentObserved, {
+      records: 1, inputTokens: 5, outputTokens: null, cacheCreationInputTokens: 0, cacheReadInputTokens: 50, nonCached: null, processed: null,
+    });
+    assert.deepStrictEqual(row.accounting.unallocatedObserved, {
+      records: 1, inputTokens: 2, outputTokens: null, cacheCreationInputTokens: 0, cacheReadInputTokens: 5, nonCached: null, processed: null,
+    });
+    const numeric = (v) => ({ median: v, range: { min: v, max: v } });
+    assert.deepStrictEqual(row.accounting.perModel.m, {
+      records: 1, inputTokens: numeric(17), outputTokens: numeric(20), cacheCreationInputTokens: numeric(0),
+      cacheReadInputTokens: numeric(155), nonCached: numeric(37), processed: numeric(192), costUSD: numeric(0.1),
+    });
+    assert.deepStrictEqual(row.accounting.agentAllocation, { COMPLETE: 0, PARTIAL: 1, INVALID: 0, NONE: 0, UNKNOWN: 0 });
+    assert.deepStrictEqual(row.accounting.cost.consistency, { RECONCILED: 1, MISMATCH: 0, PARTIAL: 0, NONE: 0, INVALID: 0 });
+    assert.strictEqual(row.accounting.cost.v2CompleteRecords, 0);
+    assert.strictEqual(row.accounting.cost.providerInvoiceRecords, 0);
+    assert.strictEqual(row.accounting.cost.estimatedCostRecords, 0);
   } finally {
     fs.rmSync(dir, { recursive: true, force: true });
   }
 });
 
-test('cost per accepted task is null when nothing was accepted', () => {
-  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'sf-noaccepted-'));
+test('summary v3: v3, v2 and legacy sources are counted; legacy totals prefer runtimeEstimatedCostUsd over costUsd', () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'sf-v3-sources-'));
   try {
-    fs.writeFileSync(path.join(dir, 'a.json'), JSON.stringify(summaryRec({ status: 'FAIL', cost: 0.3, accounting: summaryAccounting(0.3), acceptance: acceptanceRec(false, false) })));
-    const [row] = readSummaryRows(dir);
-    assert.strictEqual(row.acceptance.acceptedTask, 0);
-    assert.strictEqual(row.costPerAcceptedTaskUsd, null, 'no accepted task means no cost per accepted task');
-    assert.strictEqual(row.totalAttemptsCostUsd, 0.3);
-  } finally {
-    fs.rmSync(dir, { recursive: true, force: true });
-  }
-});
-
-test('legacy records without accounting stay readable and are labelled legacy', () => {
-  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'sf-legacy-sum-'));
-  try {
-    fs.writeFileSync(path.join(dir, 'a.json'), JSON.stringify(summaryRec({ status: 'PASS', cost: 0.1, acceptance: acceptanceRec(true, true) })));
-    fs.writeFileSync(path.join(dir, 'b.json'), JSON.stringify(summaryRec({ status: 'FAIL', cost: 0.3, acceptance: acceptanceRec(false, false) })));
-    const [row] = readSummaryRows(dir);
-    assert.strictEqual(row.acceptance.acceptedTask, 1);
-    assert.strictEqual(row.costPerAcceptedTaskUsd, 0.4);
-    assert.match(row.costPerAcceptedTaskBasis, /^legacy:/);
-    assert.strictEqual(row.accounting.recordsWithAccounting, 0);
+    const write = (name, rec) => fs.writeFileSync(path.join(dir, name), JSON.stringify(rec));
+    write('a.json', summaryRecV3({ status: 'PASS', cost: 0.1, head: 'ccccccc3333', scenario: 'C', profile: 'COORDINATED',
+      accounting: summaryAccountingV3({ cost: 0.1 }) }));
+    write('b.json', summaryRecV3({ status: 'PASS', cost: 0.2, head: 'ccccccc3333', scenario: 'C', profile: 'COORDINATED',
+      accounting: summaryAccountingV2({ cost: 0.2 }) }));
+    write('c.json', summaryLegacyRec({ status: 'FAIL', head: 'ccccccc3333', scenario: 'C', profile: 'COORDINATED',
+      totals: { runtimeEstimatedCostUsd: 0.3, costUsd: 0.9 } }));
+    write('d.json', summaryLegacyRec({ status: 'PASS', head: 'ccccccc3333', scenario: 'C', profile: 'COORDINATED',
+      totals: { costUsd: 0.4 } }));
+    const rows = readSummaryRows(dir);
+    assert.strictEqual(rows.length, 1);
+    const [row] = rows;
+    assert.deepStrictEqual([row.runs, row.pass, row.fail], [4, 3, 1]);
+    assert.deepStrictEqual(row.costSourceCounts, { accountingV3: 1, accountingV2: 1, legacy: 2, total: 4 });
+    assert.match(row.runtimeEstimatedCostBasis, /^mixed: v3 runtimeEstimatedCostUsd, v2 providerReportedCost and legacy totals fallback/);
+    assert.strictEqual(row.totalAttemptsRuntimeEstimatedCostUsd, 1, '0.1 + 0.2 + 0.3 (preferred over 0.9) + 0.4');
+    assert.strictEqual(row.runtimeEstimatedCostPerScenarioAcceptedTaskUsd, 0.3333);
+    assert.strictEqual(row.runtimeEstimatedCostPerFullyAcceptedTaskUsd, 0.3333);
+    assert.strictEqual(row.runtimeEstimatedCostPerScenarioPassUsd, 0.3333);
+    assert.strictEqual(row.perPass.passes, 3);
+    assert.strictEqual(row.perPass.finishedRuns, 4);
+    assert.strictEqual(row.perPass.costUsd, 0.3333);
+    assert.strictEqual(row.perPass.nonCached, 133);
+    assert.deepStrictEqual(row.costCoverage, {
+      attempts: 4, known: 4, unknown: 0, allKnown: true, knownCostSumUsd: 1,
+      byStatus: {
+        PASS: { attempts: 3, known: 3, unknown: 0, allKnown: true, knownCostSumUsd: 0.7 },
+        FAIL: { attempts: 1, known: 1, unknown: 0, allKnown: true, knownCostSumUsd: 0.3 },
+        BLOCKED: { attempts: 0, known: 0, unknown: 0, allKnown: true, knownCostSumUsd: 0 },
+        ERROR: { attempts: 0, known: 0, unknown: 0, allKnown: true, knownCostSumUsd: 0 },
+        TIMEOUT: { attempts: 0, known: 0, unknown: 0, allKnown: true, knownCostSumUsd: 0 },
+      },
+    });
+    assert.strictEqual(row.acceptance.scenarioPass, 3);
+    assert.strictEqual(row.acceptance.scenarioAccepted, 3);
+    assert.strictEqual(row.acceptance.fullyAcceptedTask, 3);
+    assert.deepStrictEqual(row.acceptance.fullyAcceptedTaskStatuses, { ACCEPTED: 3, NOT_ACCEPTED: 1, NOT_EVALUATED: 0 });
+    assert.strictEqual(row.acceptance.reviewAccepted, null);
+    assert.strictEqual(row.acceptance.reviewEvaluated, 0);
+    assert.strictEqual(row.acceptance.qaAccepted, null);
+    assert.strictEqual(row.acceptance.qaEvaluated, 0);
+    assert.match(row.acceptance.basis, /legacy record/);
+    assert.strictEqual(row.runtimeEstimatedCostUsd.median, 0.25);
+    assert.strictEqual(row.accounting.recordsWithAccounting, 2);
     assert.strictEqual(row.accounting.legacyRecords, 2);
-    assert.strictEqual(row.accounting.statuses.COMPLETE, 0);
-    assert.strictEqual(row.accounting.wholeTree.records, 0);
-    const legacyOnly = summaryRec({ status: 'PASS', cost: 0.1 });
-    fs.writeFileSync(path.join(dir, 'c.json'), JSON.stringify(legacyOnly));
-    const [row2] = readSummaryRows(dir);
-    assert.match(row2.acceptance.basis, /legacy record/);
+    assert.strictEqual(row.accounting.statuses.COMPLETE, 2);
+    assert.strictEqual(row.accounting.completeRecords, 2);
+    assert.strictEqual(row.accounting.wholeTreeCompleteRecords, 2);
+    assert.strictEqual(row.accounting.cost.recordsWithCost, 2);
+    assert.strictEqual(row.accounting.cost.reconciledRecords, 2);
+    assert.deepStrictEqual(row.accounting.cost.consistency, { RECONCILED: 2, MISMATCH: 0, PARTIAL: 0, NONE: 0, INVALID: 0 });
+    assert.strictEqual(row.accounting.cost.v2CompleteRecords, 1);
+    assert.strictEqual(row.accounting.cost.providerInvoiceRecords, 0);
+    assert.strictEqual(row.accounting.cost.estimatedCostRecords, 0);
+    assert.strictEqual(row.accounting.perModel.m.records, 2);
+    assert.ok(Math.abs(row.accounting.perModel.m.costUSD.median - 0.15) < 1e-9);
   } finally {
     fs.rmSync(dir, { recursive: true, force: true });
   }
 });
 
-test('warm-cache and uncontrolled records are separate summary groups', () => {
-  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'sf-cache-groups-'));
+test('summary v3-v2 acceptance mapping: v2 acceptedTask maps to scenarioAccepted; FULL stays NOT_EVALUATED; invalid v3 policy is not accepted', () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'sf-accept-map-'));
   try {
-    const write = (n, r) => fs.writeFileSync(path.join(dir, `${n}.json`), JSON.stringify(r));
-    write('warm-new', summaryRec({ cache: { controlled: true, experiment: 'warm' } }));
-    write('warm-legacy', summaryRec({ cache: { controlled: true } }));
-    write('uncontrolled-new', summaryRec({ cache: { controlled: false, experiment: 'uncontrolled' } }));
-    write('uncontrolled-legacy', summaryRec({ cache: { controlled: false } }));
+    const write = (name, rec) => fs.writeFileSync(path.join(dir, name), JSON.stringify(rec));
+    write('v2.json', summaryLegacyRec({ status: 'PASS', scenario: 'Q', profile: 'QUICK', head: 'aaaaaaa1111', totals: { costUsd: 0.1 },
+      acceptance: { scenarioPass: true, acceptedTask: true, reviewPass: null, reviewStatus: 'NOT_EVALUATED', qaPass: null, qaStatus: 'NOT_EVALUATED', basis: 'synthetic automation policy' } }));
+    write('full.json', summaryLegacyRec({ status: 'PASS', scenario: 'F', profile: 'FULL', head: 'bbbbbbb2222', totals: { costUsd: 0.2 },
+      acceptance: { scenarioPass: true, acceptedTask: true, reviewPass: null, reviewStatus: 'NOT_EVALUATED', qaPass: null, qaStatus: 'NOT_EVALUATED', basis: 'full automation policy' } }));
+    write('invalid.json', summaryRecV3({ status: 'PASS', cost: 0.3, head: 'ccccccc3333', scenario: 'Q', profile: 'QUICK',
+      acceptance: { policy: 'automated-scenario-checks', scenarioPass: true, scenarioAccepted: true, policyValid: false, policyReasons: ['bad policy'],
+        reviewRequired: false, qaRequired: false, reviewAccepted: null, qaAccepted: null, reviewStatus: 'NOT_EVALUATED', qaStatus: 'NOT_EVALUATED', basis: 'invalid policy basis' } }));
+    const rows = readSummaryRows(dir);
+    assert.strictEqual(rows.length, 3);
+    const v2 = rows.find((r) => r.group.includes('aaaaaaa'));
+    const full = rows.find((r) => r.group.includes('bbbbbbb'));
+    const invalid = rows.find((r) => r.group.includes('ccccccc'));
+    assert.ok(v2 && full && invalid);
+    assert.strictEqual(v2.acceptance.scenarioPass, 1);
+    assert.strictEqual(v2.acceptance.scenarioAccepted, 1);
+    assert.strictEqual(v2.acceptance.fullyAcceptedTask, 1);
+    assert.deepStrictEqual(v2.acceptance.fullyAcceptedTaskStatuses, { ACCEPTED: 1, NOT_ACCEPTED: 0, NOT_EVALUATED: 0 });
+    assert.strictEqual(v2.acceptance.reviewAccepted, null);
+    assert.strictEqual(v2.acceptance.reviewEvaluated, 0);
+    assert.strictEqual(v2.acceptance.qaAccepted, null);
+    assert.strictEqual(v2.acceptance.qaEvaluated, 0);
+    assert.strictEqual(v2.acceptance.basis, 'synthetic automation policy');
+    assert.strictEqual(full.acceptance.scenarioAccepted, 1);
+    assert.strictEqual(full.acceptance.fullyAcceptedTask, 0);
+    assert.deepStrictEqual(full.acceptance.fullyAcceptedTaskStatuses, { ACCEPTED: 0, NOT_ACCEPTED: 0, NOT_EVALUATED: 1 });
+    assert.strictEqual(full.acceptance.basis, 'full automation policy');
+    assert.strictEqual(invalid.acceptance.scenarioPass, 1);
+    assert.strictEqual(invalid.acceptance.scenarioAccepted, 0, 'policyValid false rejects scenario acceptance');
+    assert.strictEqual(invalid.acceptance.fullyAcceptedTask, 0);
+    assert.deepStrictEqual(invalid.acceptance.fullyAcceptedTaskStatuses, { ACCEPTED: 0, NOT_ACCEPTED: 1, NOT_EVALUATED: 0 });
+    assert.strictEqual(invalid.acceptance.basis, 'invalid policy basis');
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test('summary v3: an empty directory writes an empty summary array', () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'sf-empty-sum-'));
+  try {
+    assert.deepStrictEqual(readSummaryRows(dir), []);
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test('N=10 historical baseline copies summarize with both cost scopes and leave source records unchanged', () => {
+  const src = path.join(__dirname, '..', 'benchmark', 'results', 'native-e2e-efficiency-n10-C-20261219');
+  const files = fs.readdirSync(src).filter((f) => f.endsWith('.json') && !f.startsWith('summary'));
+  assert.strictEqual(files.length, 20);
+  const before = new Map(files.map((f) => [f, fs.readFileSync(path.join(src, f), 'utf8')]));
+  const oldSummary = fs.readFileSync(path.join(src, 'summary.json'), 'utf8');
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'sf-n10-copy-'));
+  try {
+    for (const f of files) fs.copyFileSync(path.join(src, f), path.join(dir, f));
     const rows = readSummaryRows(dir);
     assert.strictEqual(rows.length, 2);
-    const warm = rows.find((r) => r.cache.experiment === 'warm');
-    const uncontrolled = rows.find((r) => r.cache.experiment === 'uncontrolled');
-    assert.ok(warm && uncontrolled);
-    assert.strictEqual(warm.runs, 2);
-    assert.strictEqual(warm.cache.controlled, true);
-    assert.match(warm.group, /cache:warm/);
-    assert.strictEqual(uncontrolled.runs, 2);
-    assert.strictEqual(uncontrolled.cache.controlled, false);
-    assert.doesNotMatch(uncontrolled.group, /cache:warm/);
-    assert.ok(rows.every((r) => !('cacheConditions' in r)));
+    const direct = rows.find((r) => r.group.includes('[direct]'));
+    const skill = rows.find((r) => !r.group.includes('[direct]'));
+    assert.ok(direct && skill);
+
+    assert.deepStrictEqual([direct.runs, direct.pass, direct.fail, direct.blocked, direct.error, direct.timeout], [10, 10, 0, 0, 0, 0]);
+    assert.strictEqual(direct.totalAttemptsRuntimeEstimatedCostUsd, 1.2626);
+    assert.strictEqual(direct.runtimeEstimatedCostPerScenarioAcceptedTaskUsd, 0.1263);
+    assert.strictEqual(direct.runtimeEstimatedCostPerFullyAcceptedTaskUsd, 0.1263);
+    assert.strictEqual(direct.runtimeEstimatedCostPerScenarioPassUsd, 0.1263);
+    assert.strictEqual(direct.perPass.passes, 10);
+    assert.strictEqual(direct.perPass.finishedRuns, 10);
+    assert.strictEqual(direct.perPass.costUsd, 0.1263);
+    assert.deepStrictEqual(direct.costCoverage, {
+      attempts: 10, known: 10, unknown: 0, allKnown: true, knownCostSumUsd: 1.2626,
+      byStatus: {
+        PASS: { attempts: 10, known: 10, unknown: 0, allKnown: true, knownCostSumUsd: 1.2626 },
+        FAIL: { attempts: 0, known: 0, unknown: 0, allKnown: true, knownCostSumUsd: 0 },
+        BLOCKED: { attempts: 0, known: 0, unknown: 0, allKnown: true, knownCostSumUsd: 0 },
+        ERROR: { attempts: 0, known: 0, unknown: 0, allKnown: true, knownCostSumUsd: 0 },
+        TIMEOUT: { attempts: 0, known: 0, unknown: 0, allKnown: true, knownCostSumUsd: 0 },
+      },
+    });
+    assert.deepStrictEqual(direct.costSourceCounts, { accountingV3: 0, accountingV2: 10, legacy: 0, total: 10 });
+    assert.strictEqual(direct.acceptance.scenarioPass, 10);
+    assert.strictEqual(direct.acceptance.scenarioAccepted, 10);
+    assert.strictEqual(direct.acceptance.fullyAcceptedTask, 10);
+    assert.deepStrictEqual(direct.acceptance.fullyAcceptedTaskStatuses, { ACCEPTED: 10, NOT_ACCEPTED: 0, NOT_EVALUATED: 0 });
+    assert.strictEqual(direct.acceptance.reviewAccepted, null);
+    assert.strictEqual(direct.acceptance.reviewEvaluated, 0);
+    assert.strictEqual(direct.acceptance.qaAccepted, null);
+    assert.strictEqual(direct.acceptance.qaEvaluated, 0);
+    assert.strictEqual(direct.accounting.statuses.COMPLETE, 10);
+    assert.strictEqual(direct.accounting.cost.v2CompleteRecords, 10);
+    assert.strictEqual('costPerAcceptedTaskUsd' in direct, false);
+    assert.strictEqual('totalAttemptsCostUsd' in direct, false);
+
+    assert.deepStrictEqual([skill.runs, skill.pass, skill.fail, skill.blocked, skill.error, skill.timeout], [10, 8, 1, 1, 0, 0]);
+    assert.strictEqual(skill.totalAttemptsRuntimeEstimatedCostUsd, 3.1339, 'includes the BLOCKED attempt $0.2809342');
+    assert.strictEqual(skill.runtimeEstimatedCostPerScenarioAcceptedTaskUsd, 0.3917, '3.1339 / 8');
+    assert.strictEqual(skill.runtimeEstimatedCostPerFullyAcceptedTaskUsd, 0.3917);
+    assert.strictEqual(skill.runtimeEstimatedCostPerScenarioPassUsd, 0.3917);
+    assert.strictEqual(skill.perPass.passes, 8);
+    assert.strictEqual(skill.perPass.finishedRuns, 9);
+    assert.strictEqual(skill.perPass.costUsd, 0.3566, 'finished PASS+FAIL $2.8529302 / 8 passes; BLOCKED excluded');
+    assert.deepStrictEqual(skill.costCoverage, {
+      attempts: 10, known: 10, unknown: 0, allKnown: true, knownCostSumUsd: 3.1339,
+      byStatus: {
+        PASS: { attempts: 8, known: 8, unknown: 0, allKnown: true, knownCostSumUsd: 2.7478 },
+        FAIL: { attempts: 1, known: 1, unknown: 0, allKnown: true, knownCostSumUsd: 0.1052 },
+        BLOCKED: { attempts: 1, known: 1, unknown: 0, allKnown: true, knownCostSumUsd: 0.2809 },
+        ERROR: { attempts: 0, known: 0, unknown: 0, allKnown: true, knownCostSumUsd: 0 },
+        TIMEOUT: { attempts: 0, known: 0, unknown: 0, allKnown: true, knownCostSumUsd: 0 },
+      },
+    });
+    assert.deepStrictEqual(skill.costSourceCounts, { accountingV3: 0, accountingV2: 10, legacy: 0, total: 10 });
+    assert.strictEqual(skill.acceptance.scenarioPass, 8);
+    assert.strictEqual(skill.acceptance.scenarioAccepted, 8);
+    assert.strictEqual(skill.acceptance.fullyAcceptedTask, 8);
+    assert.deepStrictEqual(skill.acceptance.fullyAcceptedTaskStatuses, { ACCEPTED: 8, NOT_ACCEPTED: 2, NOT_EVALUATED: 0 });
+    assert.strictEqual(skill.acceptance.reviewAccepted, null);
+    assert.strictEqual(skill.acceptance.reviewEvaluated, 0);
+    assert.strictEqual(skill.accounting.statuses.COMPLETE, 10);
+    assert.strictEqual(skill.accounting.completeRecords, 9);
+    assert.strictEqual(skill.accounting.cost.v2CompleteRecords, 9, 'finished records only');
+    assert.strictEqual(skill.accounting.cost.providerInvoiceRecords, 0);
+    assert.strictEqual('costPerAcceptedTaskUsd' in skill, false);
+    assert.strictEqual('totalAttemptsCostUsd' in skill, false);
+
+    for (const f of files) assert.strictEqual(fs.readFileSync(path.join(src, f), 'utf8'), before.get(f), `${f} is not rewritten`);
+    assert.strictEqual(fs.readFileSync(path.join(src, 'summary.json'), 'utf8'), oldSummary, 'historical summary.json is not rewritten');
   } finally {
     fs.rmSync(dir, { recursive: true, force: true });
   }

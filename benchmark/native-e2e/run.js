@@ -135,61 +135,126 @@ function runTurn({ runtime, model, prompt, dir, timeoutS, resume, log }) {
 // cost; `usage` is the fallback when modelUsage is absent.
 // Antigravity: whether cache_read_tokens is inside input_tokens is UNVERIFIED (one multi-step run reports cacheRead > input, which cannot hold if it were
 // inside; the single-step reviewer runs cannot tell), and whether thinking_tokens is inside output_tokens is unverified. Only raw fields are kept: nonCached and processed are null.
+// Costs are the runtime CLI's client-side estimates from its bundled price table, not provider invoices: providerInvoiceCostUsd is always null.
 function tokens(runtime, r) {
   if (!r || typeof r !== 'object') return null;
   const n = (x) => (Number.isInteger(x) && x >= 0 ? x : null);
+  const money = (x) => (typeof x === 'number' && Number.isFinite(x) && x >= 0 ? x : null);
   if (runtime === 'claude') {
     const models = r.modelUsage && typeof r.modelUsage === 'object' ? Object.values(r.modelUsage).filter((m) => m && typeof m === 'object') : [];
-    let t;
+    let t; let source;
     if (models.length) {
       const agg = (k) => { const v = models.map((m) => n(m[k])); return v.every((x) => x !== null) ? v.reduce((a, b) => a + b, 0) : null; };
       t = { input: agg('inputTokens'), output: agg('outputTokens'), cacheCreation: agg('cacheCreationInputTokens'), cacheRead: agg('cacheReadInputTokens') };
+      source = 'result.modelUsage[model] summed across all models';
     } else if (r.usage && typeof r.usage === 'object') {
       const u = r.usage;
       t = { input: n(u.input_tokens), output: n(u.output_tokens), cacheCreation: n(u.cache_creation_input_tokens), cacheRead: n(u.cache_read_input_tokens) };
+      source = 'result.usage';
     } else return null;
     const all = Object.values(t).every((v) => v !== null);
-    return { ...t, nonCached: all ? t.input + t.output + t.cacheCreation : null, processed: all ? t.input + t.output + t.cacheCreation + t.cacheRead : null, costUsd: typeof r.total_cost_usd === 'number' ? r.total_cost_usd : null };
+    const nonCached = all ? t.input + t.output + t.cacheCreation : null;
+    const processed = all ? t.input + t.output + t.cacheCreation + t.cacheRead : null;
+    const cost = money(r.total_cost_usd);
+    const field = (v) => (v !== null ? 'COMPLETE' : 'UNKNOWN');
+    return {
+      ...t, nonCached, processed,
+      runtimeEstimatedCostUsd: cost,
+      providerInvoiceCostUsd: null,
+      costScope: 'single-cli-invocation',
+      costSource: cost !== null ? 'result.total_cost_usd' : null,
+      currency: 'USD',
+      fieldProvenance: {
+        source,
+        inputTokens: field(t.input), outputTokens: field(t.output),
+        cacheCreationInputTokens: field(t.cacheCreation), cacheReadInputTokens: field(t.cacheRead),
+        nonCached: field(nonCached), processed: field(processed),
+      },
+    };
   }
   const u = r.usage;
   if (!u || typeof u !== 'object') return null;
-  return { input: n(u.input_tokens), output: n(u.output_tokens), thinking: n(u.thinking_tokens), cacheRead: n(u.cache_read_tokens), nonCached: null, processed: null, costUsd: null, accounting: 'UNVERIFIED' };
+  return {
+    input: n(u.input_tokens), output: n(u.output_tokens), thinking: n(u.thinking_tokens), cacheRead: n(u.cache_read_tokens),
+    nonCached: null, processed: null,
+    runtimeEstimatedCostUsd: null, providerInvoiceCostUsd: null, costScope: null, costSource: null, currency: 'USD',
+    accounting: 'UNVERIFIED',
+    fieldProvenance: {
+      inputTokens: n(u.input_tokens) !== null ? 'COMPLETE' : 'UNKNOWN', outputTokens: n(u.output_tokens) !== null ? 'COMPLETE' : 'UNKNOWN',
+      thinkingTokens: n(u.thinking_tokens) !== null ? 'COMPLETE' : 'UNKNOWN', cacheReadInputTokens: n(u.cache_read_tokens) !== null ? 'COMPLETE' : 'UNKNOWN',
+      nonCached: 'UNKNOWN', processed: 'UNKNOWN',
+    },
+  };
 }
 
 // ---- Whole-tree accounting, cost contract and acceptance ------------------------------------------------
 // Contract: mainAgentUsage and subagentUsage are observed from deduped assistant.message.usage events; wholeTreeUsage,
-// perModelUsage and provider cost come from the result event's cumulative modelUsage/total_cost_usd aggregate. The
+// perModelUsage and runtime-estimated cost come from the result event's cumulative modelUsage/total_cost_usd aggregate. The
 // observed split is compared with the aggregate instead of being added to it. Missing/unverifiable values stay null.
+// Claude Code documents assistant.message.usage.output_tokens as a placeholder at message_start, so observed blocks never
+// claim output (or totals derived from it); whole-tree output comes from the result.modelUsage aggregate.
+const USAGE_FIELDS = ['inputTokens', 'outputTokens', 'cacheCreationInputTokens', 'cacheReadInputTokens'];
+const OBSERVED_FIELDS = ['inputTokens', 'cacheCreationInputTokens', 'cacheReadInputTokens'];
+const OBSERVED_OUTPUT_REASON = 'assistant.message.usage.output_tokens is a placeholder at message_start and is never attributed per agent; whole-tree output comes from result.modelUsage';
+const OBSERVED_DERIVED_REASON = 'nonCached/processed need observed output_tokens, which is UNKNOWN per agent; wholeTreeUsage carries derived totals';
 const usageNull = () => ({ inputTokens: null, outputTokens: null, cacheCreationInputTokens: null, cacheReadInputTokens: null, nonCached: null, processed: null });
-const usageFromParts = ({ inputTokens, outputTokens, cacheCreationInputTokens, cacheReadInputTokens }) => {
+const observedNull = () => ({ inputTokens: null, outputTokens: null, cacheCreationInputTokens: null, cacheReadInputTokens: null, nonCached: null, processed: null });
+const wholeUsageFromParts = ({ inputTokens, outputTokens, cacheCreationInputTokens, cacheReadInputTokens }) => {
   const all = [inputTokens, outputTokens, cacheCreationInputTokens, cacheReadInputTokens].every((v) => v !== null);
   return { inputTokens, outputTokens, cacheCreationInputTokens, cacheReadInputTokens,
     nonCached: all ? inputTokens + outputTokens + cacheCreationInputTokens : null,
     processed: all ? inputTokens + outputTokens + cacheCreationInputTokens + cacheReadInputTokens : null };
 };
-const zeroUsage = () => ({ inputTokens: 0, outputTokens: 0, cacheCreationInputTokens: 0, cacheReadInputTokens: 0, nonCached: 0, processed: 0 });
-const unknownCost = (over = {}) => ({ providerReportedCost: null, estimatedCost: null, costScope: null, costAccountingStatus: 'UNKNOWN', costAccountingMethod: null, costSource: null, currency: 'USD', reasons: [], ...over });
-const emptyAccounting = (runtime = 'claude') => ({
-  scope: 'whole-tree', runtime, turnCount: null, sessionId: null, sessionIds: [], sessionIdentity: 'MISSING',
-  accountingStatus: runtime === 'claude' ? 'NONE' : 'UNKNOWN',
-  wholeTreeStatus: runtime === 'claude' ? 'NONE' : 'UNKNOWN',
-  agentAllocationStatus: runtime === 'claude' ? 'NONE' : 'UNKNOWN',
-  schemaValidity: runtime === 'claude' ? 'NONE' : 'UNKNOWN',
-  accountingValidity: runtime === 'claude' ? 'NONE' : 'UNKNOWN',
-  aggregationCompleteness: runtime === 'claude' ? 'NONE' : 'UNKNOWN',
-  provenance: { tokens: null, split: null, cost: null },
-  mainAgentUsage: usageNull(),
-  mainAgent: { agentId: 'main', model: null, messages: 0, completeness: 'NONE', provenance: null, ...usageNull() },
-  subagents: [], subagentUsage: usageNull(),
-  wholeTreeUsage: { ...usageNull(), totalCostUsd: null }, totalCostUsd: null,
-  perModelUsage: null, unallocatedUsage: { ...usageNull(), basis: null },
-  cost: unknownCost(), dedupe: {}, reasons: [],
+const observedUsageFromParts = ({ inputTokens, cacheCreationInputTokens, cacheReadInputTokens }) => ({
+  inputTokens: inputTokens ?? null, outputTokens: null, cacheCreationInputTokens: cacheCreationInputTokens ?? null,
+  cacheReadInputTokens: cacheReadInputTokens ?? null, nonCached: null, processed: null,
 });
+const wholeFieldProvenance = (u) => ({
+  inputTokens: u?.inputTokens !== null && u?.inputTokens !== undefined ? 'COMPLETE' : 'UNKNOWN',
+  outputTokens: u?.outputTokens !== null && u?.outputTokens !== undefined ? 'COMPLETE' : 'UNKNOWN',
+  cacheCreationInputTokens: u?.cacheCreationInputTokens !== null && u?.cacheCreationInputTokens !== undefined ? 'COMPLETE' : 'UNKNOWN',
+  cacheReadInputTokens: u?.cacheReadInputTokens !== null && u?.cacheReadInputTokens !== undefined ? 'COMPLETE' : 'UNKNOWN',
+  nonCached: u?.nonCached !== null && u?.nonCached !== undefined ? 'COMPLETE' : 'UNKNOWN',
+  processed: u?.processed !== null && u?.processed !== undefined ? 'COMPLETE' : 'UNKNOWN',
+  source: 'result.modelUsage[model] aggregate',
+});
+const observedFieldProvenance = (statuses = {}) => ({
+  inputTokens: statuses.inputTokens || 'NONE',
+  cacheCreationInputTokens: statuses.cacheCreationInputTokens || 'NONE',
+  cacheReadInputTokens: statuses.cacheReadInputTokens || 'NONE',
+  outputTokens: 'UNKNOWN',
+  nonCached: 'UNKNOWN',
+  processed: 'UNKNOWN',
+  outputTokensReason: OBSERVED_OUTPUT_REASON,
+  nonCachedReason: OBSERVED_DERIVED_REASON,
+  processedReason: OBSERVED_DERIVED_REASON,
+});
+const costUnknown = (over = {}) => ({ runtimeEstimatedCostUsd: null, providerInvoiceCostUsd: null, runtimeEstimateConsistency: 'NONE',
+  runtimeEstimateBasis: null, runtimeEstimateSource: null, costScope: null, currency: 'USD', reasons: [], ...over });
+const emptyAccounting = (runtime = 'claude') => {
+  const unknown = runtime === 'claude' ? 'NONE' : 'UNKNOWN';
+  const obsNull = { ...observedNull(), fieldProvenance: observedFieldProvenance() };
+  const wtNull = { ...usageNull(), runtimeEstimatedCostUsd: null, fieldProvenance: wholeFieldProvenance(null) };
+  return {
+    scope: 'whole-tree', runtime, turnCount: null, sessionId: null, sessionIds: [], sessionIdentity: runtime === 'claude' ? 'MISSING' : 'UNKNOWN',
+    accountingStatus: unknown, wholeTreeStatus: unknown, agentAllocationStatus: unknown, schemaValidity: unknown,
+    accountingValidity: unknown, aggregationCompleteness: unknown,
+    provenance: { tokens: null, split: null, cost: null },
+    mainAgentUsage: { ...obsNull, messages: 0, model: null, completeness: 'NONE' },
+    mainAgent: { agentId: 'main', model: null, messages: 0, completeness: 'NONE', provenance: null, ...obsNull },
+    subagents: [], subagentUsage: obsNull,
+    wholeTreeUsage: wtNull, runtimeEstimatedCostUsd: null,
+    perModelUsage: null, unallocatedUsage: { ...obsNull, basis: null },
+    cost: costUnknown({ runtimeEstimateConsistency: 'NONE', reasons: runtime === 'claude' ? [] : ['Antigravity cost accounting is UNVERIFIED'] }),
+    resultSnapshotVerification: { status: 'NONE', snapshotCount: 0, completeFields: false, sameSession: false, noDisappearingModels: false, monotonicTokens: false, monotonicCost: false, usedSnapshot: false, reasons: [] },
+    dedupe: { snapshotVerificationStatus: 'NONE' }, reasons: [],
+  };
+};
 
 function agyAccounting() {
   const a = emptyAccounting('agy');
   a.provenance = { tokens: 'antigravity raw usage (cache-read and thinking semantics UNVERIFIED)', split: null, cost: null };
-  a.cost = unknownCost({ costAccountingStatus: 'UNKNOWN', reasons: ['Antigravity cache/thinking semantics and whole-tree cost accounting are UNVERIFIED'] });
+  a.cost = costUnknown({ runtimeEstimateConsistency: 'NONE', costScope: null, reasons: ['Antigravity cache/thinking semantics and whole-tree cost accounting are UNVERIFIED'] });
   a.reasons.push('Antigravity telemetry is UNVERIFIED: no verified whole-tree token aggregate or cost');
   return a;
 }
@@ -197,11 +262,11 @@ function agyAccounting() {
 function claudeAccounting(events, { sessionId = null } = {}) {
   const acct = emptyAccounting('claude');
   const evs = Array.isArray(events) ? events : [];
-  const dedupe = { assistantEvents: 0, uniqueAssistantMessages: 0, duplicateAssistantEvents: 0, unidentifiedAssistantEvents: 0, assistantUsageGaps: 0, assistantConflicts: 0, outOfScopeAssistantEvents: 0, untaggedAssistantEvents: 0, resultEvents: 0, aggregateResultEvents: 0, duplicateResultSnapshots: 0, conflictingResultSnapshots: 0, distinctResultSnapshots: 0, taskStartedSubagents: 0 };
+  const dedupe = { assistantEvents: 0, uniqueAssistantMessages: 0, duplicateAssistantEvents: 0, assistantOutputPlaceholders: 0, unidentifiedAssistantEvents: 0, assistantUsageGaps: 0, assistantConflicts: 0, outOfScopeAssistantEvents: 0, untaggedAssistantEvents: 0, resultEvents: 0, aggregateResultEvents: 0, duplicateResultSnapshots: 0, conflictingResultSnapshots: 0, distinctResultSnapshots: 0, taskStartedSubagents: 0 };
   acct.dedupe = dedupe;
   const reasons = acct.reasons;
   const addReason = (m) => { if (m && reasons.length < 60 && !reasons.includes(m)) reasons.push(m); };
-  if (!evs.length) return acct;
+  if (!evs.length) { acct.resultSnapshotVerification.status = 'NONE'; return acct; }
 
   const isCount = (x) => Number.isInteger(x) && x >= 0;
   const isMoney = (x) => typeof x === 'number' && Number.isFinite(x) && x >= 0;
@@ -228,19 +293,21 @@ function claudeAccounting(events, { sessionId = null } = {}) {
   const sessionMismatch = sessionIds.size > 1 || (expectedSession && sessionIds.size === 1 && !sessionIds.has(expectedSession));
   if (sessionMismatch) addReason(`session mismatch: events span ${sessionIds.size} session(s) (${[...sessionIds].sort().join(', ')}); the aggregate is not proven to be one scope`);
 
-  // Observed split from deduped assistant messages, keyed by session + agent + message id.
+  // Observed split from deduped assistant messages, keyed by session + agent + message id. Only input/cache fields
+  // are observed: assistant message output_tokens is a message_start placeholder, so output is never attributed.
   const groups = new Map();
   const addToGroup = (agentKey, parent, usage, model) => {
     let g = groups.get(agentKey);
-    if (!g) { g = { agentKey, parentToolUseId: parent, messages: 0, missingUsage: 0, models: new Set(), inputTokens: [], outputTokens: [], cacheCreationInputTokens: [], cacheReadInputTokens: [] }; groups.set(agentKey, g); }
+    if (!g) { g = { agentKey, parentToolUseId: parent, messages: 0, missingUsage: 0, models: new Set(), inputTokens: [], cacheCreationInputTokens: [], cacheReadInputTokens: [] }; groups.set(agentKey, g); }
     g.messages += 1;
     if (model) g.models.add(model);
     let missing = false;
-    for (const k of ['inputTokens', 'outputTokens', 'cacheCreationInputTokens', 'cacheReadInputTokens']) { if (usage[k] === null) missing = true; g[k].push(usage[k]); }
+    for (const k of OBSERVED_FIELDS) { if (usage[k] === null) missing = true; g[k].push(usage[k]); }
     if (missing) g.missingUsage += 1;
   };
   const seen = new Map();
   let unidentified = 0;
+  const observedSig = (u) => JSON.stringify(OBSERVED_FIELDS.map((k) => u[k]));
   for (const e of assistantEvents) {
     dedupe.assistantEvents += 1;
     if (e.session_id && expectedSession && e.session_id !== expectedSession) { dedupe.outOfScopeAssistantEvents += 1; continue; }
@@ -250,34 +317,55 @@ function claudeAccounting(events, { sessionId = null } = {}) {
     const parent = typeof e.parent_tool_use_id === 'string' && e.parent_tool_use_id ? e.parent_tool_use_id : null;
     const agentKey = parent ? `subagent:${parent}` : 'main';
     const u = msg.usage && typeof msg.usage === 'object' ? msg.usage : null;
-    const usage = { inputTokens: u ? (isCount(u.input_tokens) ? u.input_tokens : null) : null, outputTokens: u ? (isCount(u.output_tokens) ? u.output_tokens : null) : null,
-      cacheCreationInputTokens: u ? (isCount(u.cache_creation_input_tokens) ? u.cache_creation_input_tokens : null) : null, cacheReadInputTokens: u ? (isCount(u.cache_read_input_tokens) ? u.cache_read_input_tokens : null) : null };
+    const usage = { inputTokens: u && isCount(u.input_tokens) ? u.input_tokens : null,
+      cacheCreationInputTokens: u && isCount(u.cache_creation_input_tokens) ? u.cache_creation_input_tokens : null,
+      cacheReadInputTokens: u && isCount(u.cache_read_input_tokens) ? u.cache_read_input_tokens : null,
+      outputPlaceholder: u && isCount(u.output_tokens) ? u.output_tokens : null };
     const model = typeof msg.model === 'string' ? msg.model : null;
     if (!id) { unidentified += 1; addToGroup(agentKey, parent, usage, model); continue; }
     const key = `${e.session_id || ''}\u0000${agentKey}\u0000${id}`;
     if (seen.has(key)) {
-      if (JSON.stringify(seen.get(key)) === JSON.stringify(usage)) { dedupe.duplicateAssistantEvents += 1; continue; }
+      const prev = seen.get(key);
+      if (observedSig(prev.usage) === observedSig(usage)) {
+        dedupe.duplicateAssistantEvents += 1;
+        if (prev.usage.outputPlaceholder !== usage.outputPlaceholder) dedupe.assistantOutputPlaceholders += 1;
+        continue;
+      }
       dedupe.assistantConflicts += 1;
-      addReason(`assistant message conflict: ${id} appears with different usage within ${agentKey}`);
+      addReason(`assistant message conflict: ${id} appears with different observed input/cache usage within ${agentKey}`);
       continue;
     }
-    seen.set(key, usage);
+    seen.set(key, { usage });
     addToGroup(agentKey, parent, usage, model);
   }
   dedupe.unidentifiedAssistantEvents = unidentified;
   if (unidentified) addReason(`unidentified assistant events without message.id: ${unidentified}; duplicates cannot be detected`);
   if (dedupe.outOfScopeAssistantEvents) addReason(`${dedupe.outOfScopeAssistantEvents} assistant events from another session were excluded from the observed split`);
   const sumList = (arr) => (arr.length && arr.every((v) => v !== null) ? arr.reduce((a, b) => a + b, 0) : null);
+  const statusOf = (arr) => {
+    if (!arr || !arr.length) return 'NONE';
+    const valid = arr.filter((v) => v !== null).length;
+    return valid === arr.length ? 'COMPLETE' : valid > 0 ? 'PARTIAL' : 'NONE';
+  };
   const summarizeGroup = (g) => {
-    if (!g) return { ...usageNull(), messages: 0, model: null, completeness: 'NONE' };
-    const u = usageFromParts({ inputTokens: sumList(g.inputTokens), outputTokens: sumList(g.outputTokens), cacheCreationInputTokens: sumList(g.cacheCreationInputTokens), cacheReadInputTokens: sumList(g.cacheReadInputTokens) });
-    return { ...u, messages: g.messages, model: [...g.models].sort().join(',') || null, completeness: g.missingUsage ? 'PARTIAL' : 'COMPLETE' };
+    if (!g || !g.messages) {
+      return { ...observedNull(), messages: 0, model: null, completeness: 'NONE', fieldProvenance: observedFieldProvenance() };
+    }
+    const statuses = {};
+    const parts = {};
+    for (const k of OBSERVED_FIELDS) { statuses[k] = statusOf(g[k]); parts[k] = sumList(g[k]); }
+    const complete = OBSERVED_FIELDS.every((k) => statuses[k] === 'COMPLETE');
+    return {
+      ...observedUsageFromParts(parts), messages: g.messages, model: [...g.models].sort().join(', ') || null,
+      completeness: complete ? 'COMPLETE' : 'PARTIAL',
+      fieldProvenance: observedFieldProvenance(statuses),
+    };
   };
   const mainG = groups.get('main') || null;
   const mainSummary = summarizeGroup(mainG);
-  if (mainG?.missingUsage) { dedupe.assistantUsageGaps += mainG.missingUsage; addReason(`assistant messages missing usage fields: ${mainG.missingUsage} in main`); }
+  if (mainG?.missingUsage) { dedupe.assistantUsageGaps += mainG.missingUsage; addReason(`assistant messages missing input/cache usage fields: ${mainG.missingUsage} in main`); }
   acct.mainAgentUsage = { ...mainSummary };
-  acct.mainAgent = { agentId: 'main', ...mainSummary, provenance: 'assistant.message.usage (observed, deduped by session + message.id)' };
+  acct.mainAgent = { agentId: 'main', ...mainSummary, provenance: 'assistant.message.usage input/cache fields only (observed, deduped by session + message.id; output placeholder ignored)', fieldProvenance: mainSummary.fieldProvenance };
   dedupe.uniqueAssistantMessages += mainSummary.messages;
 
   const subagents = []; const usedParents = new Set();
@@ -286,7 +374,7 @@ function claudeAccounting(events, { sessionId = null } = {}) {
     const s = summarizeGroup(g);
     if (g?.missingUsage) dedupe.assistantUsageGaps += g.missingUsage;
     subagents.push({ agentId: info.subagentType || 'subagent', subagentType: info.subagentType || null, taskId: info.taskId, toolUseId, description: info.description,
-      ...s, observed: Boolean(g), provenance: 'assistant.message.usage (observed, deduped by session + parent_tool_use_id + message.id)' });
+      ...s, observed: Boolean(g), provenance: 'assistant.message.usage input/cache fields only (observed, deduped by session + parent_tool_use_id + message.id; output placeholder ignored)' });
     usedParents.add(toolUseId);
     dedupe.uniqueAssistantMessages += s.messages;
     if (!g) addReason(`declared subagent ${info.subagentType} (task ${info.taskId || '?'}) has no assistant usage events`);
@@ -297,42 +385,52 @@ function claudeAccounting(events, { sessionId = null } = {}) {
     if (usedParents.has(toolUseId)) continue;
     const s = summarizeGroup(g);
     if (g.missingUsage) dedupe.assistantUsageGaps += g.missingUsage;
-    subagents.push({ agentId: 'unknown-subagent', subagentType: null, taskId: null, toolUseId, description: null, ...s, observed: true, provenance: 'assistant.message.usage (observed; no task_started mapping)' });
+    subagents.push({ agentId: 'unknown-subagent', subagentType: null, taskId: null, toolUseId, description: null, ...s, observed: true, provenance: 'assistant.message.usage input/cache fields only (observed; no task_started mapping; output placeholder ignored)' });
     dedupe.uniqueAssistantMessages += s.messages;
     addReason(`subagent usage group ${toolUseId || '?'} has no task_started mapping; agent type unknown`);
   }
   acct.subagents = subagents;
   if (subagents.length) {
-    const subPart = (field) => { const vs = subagents.map((s) => s[field]); return vs.every((v) => v !== null) ? vs.reduce((a, b) => a + b, 0) : null; };
-    acct.subagentUsage = usageFromParts({ inputTokens: subPart('inputTokens'), outputTokens: subPart('outputTokens'), cacheCreationInputTokens: subPart('cacheCreationInputTokens'), cacheReadInputTokens: subPart('cacheReadInputTokens') });
-  } else acct.subagentUsage = usageNull();
-  if (dedupe.assistantUsageGaps) addReason(`assistant usage gaps: ${dedupe.assistantUsageGaps} deduped message(s) missing usage fields`);
+    const subParts = {};
+    const subStatuses = {};
+    for (const k of OBSERVED_FIELDS) {
+      const vs = subagents.map((s) => s[k]);
+      subParts[k] = vs.every((v) => v !== null) ? vs.reduce((a, b) => a + b, 0) : null;
+      const valid = vs.filter((v) => v !== null).length;
+      subStatuses[k] = valid === vs.length ? 'COMPLETE' : valid > 0 ? 'PARTIAL' : 'NONE';
+    }
+    acct.subagentUsage = { ...observedUsageFromParts(subParts), fieldProvenance: observedFieldProvenance(subStatuses) };
+  } else acct.subagentUsage = { ...observedNull(), fieldProvenance: observedFieldProvenance() };
+  if (dedupe.assistantUsageGaps) addReason(`assistant usage gaps: ${dedupe.assistantUsageGaps} deduped message(s) missing input/cache usage fields`);
 
-  // Result aggregates: validate every model, dedupe identical cumulative snapshots, never sum them.
+  // Result aggregates: validate every model, dedupe identical cumulative snapshots, never sum them. Multiple
+  // distinct snapshots must be verified as a monotonic cumulative sequence in one session; only then is the latest used.
   dedupe.resultEvents = resultEvents.length;
   const snapshots = new Map();
   const resultIssues = [];
+  let resultSchemaInvalid = false;
   for (const r of resultEvents) {
     const mu = r.modelUsage;
     if (mu === undefined || mu === null) continue;
-    if (typeof mu !== 'object' || Array.isArray(mu)) { resultIssues.push('result.modelUsage is not an object'); continue; }
+    if (typeof mu !== 'object' || Array.isArray(mu)) { resultSchemaInvalid = true; resultIssues.push('result.modelUsage is not an object'); continue; }
     const names = Object.keys(mu);
     if (!names.length) continue;
     dedupe.aggregateResultEvents += 1;
-    const models = {}; let invalid = false; let missing = false;
+    const models = {}; let invalid = false; let missing = false; let costInvalid = false;
     for (const name of names) {
       const raw = mu[name];
       const m = { name, inputTokens: null, outputTokens: null, cacheCreationInputTokens: null, cacheReadInputTokens: null, costUSD: null, provider: null, costBasis: null, canonicalModel: null };
-      if (!raw || typeof raw !== 'object' || Array.isArray(raw)) { invalid = true; resultIssues.push(`modelUsage[${name}] is not an object`); models[name] = m; continue; }
+      if (!raw || typeof raw !== 'object' || Array.isArray(raw)) { invalid = true; resultSchemaInvalid = true; resultIssues.push(`modelUsage[${name}] is not an object`); models[name] = m; continue; }
       const missingHere = [];
       for (const k of ['inputTokens', 'outputTokens', 'cacheCreationInputTokens', 'cacheReadInputTokens']) {
         if (raw[k] === undefined || raw[k] === null) missingHere.push(k);
-        else if (!isCount(raw[k])) { invalid = true; resultIssues.push(`modelUsage[${name}].${k} is not a non-negative integer: ${JSON.stringify(raw[k])}`); }
+        else if (!isCount(raw[k])) { invalid = true; resultSchemaInvalid = true; resultIssues.push(`modelUsage[${name}].${k} is not a non-negative integer: ${JSON.stringify(raw[k])}`); }
         else m[k] = raw[k];
       }
       if (missingHere.length) { missing = true; resultIssues.push(`modelUsage[${name}] missing token field(s): ${missingHere.join(', ')}`); }
       if (raw.costUSD !== undefined && raw.costUSD !== null) {
-        if (isMoney(raw.costUSD)) m.costUSD = raw.costUSD; else { invalid = true; resultIssues.push(`modelUsage[${name}].costUSD is not a non-negative number: ${JSON.stringify(raw.costUSD)}`); }
+        if (isMoney(raw.costUSD)) m.costUSD = raw.costUSD;
+        else { invalid = true; costInvalid = true; resultSchemaInvalid = true; resultIssues.push(`modelUsage[${name}].costUSD is not a non-negative finite number: ${JSON.stringify(raw.costUSD)}`); }
       }
       if (typeof raw.provider === 'string') m.provider = raw.provider;
       if (typeof raw.costBasis === 'string') m.costBasis = raw.costBasis;
@@ -341,32 +439,36 @@ function claudeAccounting(events, { sessionId = null } = {}) {
     }
     const totalPresent = r.total_cost_usd !== undefined && r.total_cost_usd !== null;
     let totalCost = null;
-    if (totalPresent) { if (isMoney(r.total_cost_usd)) totalCost = r.total_cost_usd; else { invalid = true; resultIssues.push(`result.total_cost_usd is not a non-negative number: ${JSON.stringify(r.total_cost_usd)}`); } }
-    const signature = JSON.stringify({ models: [...names].sort().map((n) => [n, models[n].inputTokens, models[n].outputTokens, models[n].cacheCreationInputTokens, models[n].cacheReadInputTokens, models[n].costUSD]), totalPresent, totalCost });
+    if (totalPresent) {
+      if (isMoney(r.total_cost_usd)) totalCost = r.total_cost_usd;
+      else { invalid = true; costInvalid = true; resultSchemaInvalid = true; resultIssues.push(`result.total_cost_usd is not a non-negative finite number: ${JSON.stringify(r.total_cost_usd)}`); }
+    }
+    const snapSession = typeof r.session_id === 'string' && r.session_id ? r.session_id : null;
+    const signature = JSON.stringify({ session: snapSession, models: [...names].sort().map((n) => [n, models[n].inputTokens, models[n].outputTokens, models[n].cacheCreationInputTokens, models[n].cacheReadInputTokens, models[n].costUSD]), totalPresent, totalCost, invalid, missing, costInvalid });
     if (snapshots.has(signature)) { dedupe.duplicateResultSnapshots += 1; continue; }
-    snapshots.set(signature, { models, names: [...names].sort(), totalCost, totalPresent, invalid, missing });
+    snapshots.set(signature, { models, names: [...names].sort(), totalCost, totalPresent, invalid, missing, costInvalid, sessionId: snapSession });
   }
   for (const issue of resultIssues) addReason(issue);
   const distinct = [...snapshots.values()];
   dedupe.distinctResultSnapshots = distinct.length;
-  dedupe.conflictingResultSnapshots = distinct.length > 1 ? distinct.length - 1 : 0;
   acct.provenance = {
-    tokens: distinct.length === 1 ? 'result.modelUsage[model] summed across all models (whole-tree CLI aggregate)' : null,
-    split: 'assistant.message.usage deduped by session + parent_tool_use_id + message.id (observed; not guaranteed complete)',
+    tokens: distinct.length >= 1 ? 'result.modelUsage[model] summed across all models (whole-tree CLI aggregate)' : null,
+    split: 'assistant.message.usage input/cache fields deduped by session + parent_tool_use_id + message.id (observed; output_tokens placeholder never attributed)',
     cost: null,
-    dedupeKeys: ['assistant: session_id + parent_tool_use_id + message.id', 'result: canonical snapshot of modelUsage + total_cost_usd'],
+    dedupeKeys: ['assistant: session_id + parent_tool_use_id + message.id (observed input/cache only; output placeholder ignored)', 'result: canonical session + modelUsage + total_cost_usd snapshot'],
     resultUsage: 'not used for whole-tree totals; result.usage covers only that result event\'s own calls',
   };
 
   const finishObserved = () => {
-    // Reconcile the observed split with the whole-tree aggregate when the aggregate is usable.
+    // Reconcile only the observed input/cache split with the whole-tree aggregate. Per-agent output is UNKNOWN,
+    // so the allocation can never be COMPLETE; the residual's output stays null rather than being derived by subtraction.
     const wt = acct.wholeTreeUsage;
     const wtUsable = acct.wholeTreeStatus === 'COMPLETE' || acct.wholeTreeStatus === 'PARTIAL';
-    const residualParts = { inputTokens: null, outputTokens: null, cacheCreationInputTokens: null, cacheReadInputTokens: null };
-    let allocationInvalid = dedupe.assistantConflicts > 0;
+    const residualParts = { inputTokens: null, cacheCreationInputTokens: null, cacheReadInputTokens: null };
+    let allocationInvalid = dedupe.assistantConflicts > 0 || acct.agentAllocationStatus === 'INVALID';
     let residualNonZero = false;
     if (wtUsable) {
-      for (const k of Object.keys(residualParts)) {
+      for (const k of OBSERVED_FIELDS) {
         const subVal = subagents.length ? acct.subagentUsage[k] : 0;
         const mainVal = acct.mainAgentUsage[k];
         if (wt[k] === null || mainVal === null || subVal === null) continue;
@@ -375,280 +477,734 @@ function claudeAccounting(events, { sessionId = null } = {}) {
         else { residualParts[k] = diff; if (diff !== 0) residualNonZero = true; }
       }
     }
-    const residual = usageFromParts(residualParts);
-    acct.unallocatedUsage = { ...residual, basis: wtUsable ? 'wholeTreeUsage - (observed mainAgentUsage + observed subagentUsage)' : null };
-    if (!wtUsable) acct.agentAllocationStatus = (acct.mainAgentUsage.messages || subagents.length) ? 'PARTIAL' : 'NONE';
-    else if (allocationInvalid) acct.agentAllocationStatus = 'INVALID';
-    else if (residualNonZero || Object.values(residualParts).some((v) => v === null) || dedupe.assistantConflicts > 0) acct.agentAllocationStatus = 'PARTIAL';
-    else if (!subagents.length) acct.agentAllocationStatus = 'PARTIAL';
-    else acct.agentAllocationStatus = 'COMPLETE';
-    if (subagents.length || acct.mainAgentUsage.messages) {
-      if (acct.agentAllocationStatus === 'PARTIAL') {
-        const gap = ['outputTokens', 'inputTokens', 'cacheCreationInputTokens', 'cacheReadInputTokens'].filter((k) => residualParts[k] > 0).map((k) => `${k}=${residualParts[k]}`);
-        addReason(`agent allocation partial: observed main/sub split is not certified${gap.length ? `; unallocated ${gap.join(', ')}` : ''}${!subagents.length ? '; no subagent events observed (subagent usage not claimed zero)' : ''}`);
-      }
-    } else if (wtUsable) addReason('no assistant events observed: main/subagent split is unavailable');
+    const residualStatuses = {};
+    for (const k of OBSERVED_FIELDS) residualStatuses[k] = residualParts[k] !== null ? 'COMPLETE' : (wtUsable ? 'PARTIAL' : 'UNKNOWN');
+    acct.unallocatedUsage = { ...observedUsageFromParts(residualParts), basis: wtUsable ? 'wholeTreeUsage - (observed mainAgentUsage + observed subagentUsage) for input/cache fields only; per-agent output is UNKNOWN' : null, fieldProvenance: observedFieldProvenance(residualStatuses) };
+    const observedEvidence = acct.mainAgentUsage.messages > 0 || subagents.length > 0;
+    if (allocationInvalid) acct.agentAllocationStatus = 'INVALID';
+    else if (!observedEvidence) acct.agentAllocationStatus = 'NONE';
+    else acct.agentAllocationStatus = 'PARTIAL';
+    if (acct.agentAllocationStatus === 'PARTIAL') {
+      const gap = OBSERVED_FIELDS.filter((k) => residualParts[k] === null || residualParts[k] > 0).map((k) => `${k}=${residualParts[k] === null ? 'UNKNOWN' : residualParts[k]}`);
+      addReason(`agent allocation partial: per-agent output is UNKNOWN (${OBSERVED_OUTPUT_REASON})${gap.length ? `; unallocated ${gap.join(', ')}` : ''}${!subagents.length ? '; no subagent events observed (subagent usage not claimed zero)' : ''}`);
+    } else if (acct.agentAllocationStatus === 'NONE' && wtUsable) addReason('no observed assistant events: per-agent input/cache split is unavailable');
     if (dedupe.unidentifiedAssistantEvents || dedupe.untaggedAssistantEvents || dedupe.assistantUsageGaps) {
-      if (acct.agentAllocationStatus === 'COMPLETE') acct.agentAllocationStatus = 'PARTIAL';
+      if (acct.agentAllocationStatus === 'NONE') acct.agentAllocationStatus = 'PARTIAL';
     }
   };
 
+  const snapshotsVerification = (snaps) => {
+    const count = snaps.length;
+    const complete = snaps.every((s) => !s.invalid && !s.missing && s.totalPresent && s.totalCost !== null && s.names.length > 0
+      && s.names.every((n) => USAGE_FIELDS.every((f) => s.models[n][f] !== null) && s.models[n].costUSD !== null));
+    const sameSession = count > 0 && Boolean(expectedSession) && snaps.every((s) => s.sessionId !== null && s.sessionId === expectedSession);
+    let noDisappear = true; let monoTokens = true; let monoCost = true;
+    const svReasons = [];
+    for (let i = 1; i < count; i += 1) {
+      const prev = snaps[i - 1]; const cur = snaps[i];
+      for (const n of prev.names) {
+        if (!cur.models[n]) { noDisappear = false; svReasons.push(`model ${n} disappears in result snapshot ${i + 1}`); continue; }
+        for (const f of USAGE_FIELDS) {
+          const a = prev.models[n][f]; const b = cur.models[n][f];
+          if (a !== null && b !== null && b < a) { monoTokens = false; svReasons.push(`token reset/non-monotonic snapshot ${i + 1}: ${n}.${f} ${a} -> ${b}`); }
+        }
+        if (prev.models[n].costUSD !== null && cur.models[n].costUSD !== null && cur.models[n].costUSD < prev.models[n].costUSD) {
+          monoCost = false; svReasons.push(`cost non-monotonic snapshot ${i + 1}: ${n}.costUSD ${prev.models[n].costUSD} -> ${cur.models[n].costUSD}`);
+        }
+      }
+      if (complete || (prev.models && cur.models)) {
+        const tot = (s, f) => { const vs = s.names.map((n) => s.models[n][f]); return vs.every((v) => v !== null) ? vs.reduce((a, b) => a + b, 0) : null; };
+        for (const f of USAGE_FIELDS) {
+          const a = tot(prev, f); const b = tot(cur, f);
+          if (a !== null && b !== null && b < a) { monoTokens = false; svReasons.push(`total token non-monotonic snapshot ${i + 1}: ${f} ${a} -> ${b}`); }
+        }
+        if (prev.totalCost !== null && cur.totalCost !== null && cur.totalCost < prev.totalCost) {
+          monoCost = false; svReasons.push(`total cost non-monotonic snapshot ${i + 1}: ${prev.totalCost} -> ${cur.totalCost}`);
+        }
+      }
+    }
+    const hasInvalid = snaps.some((s) => s.invalid);
+    let status;
+    if (count === 0) status = 'NONE';
+    else if (hasInvalid) status = 'INVALID';
+    else if (!complete) status = 'PARTIAL';
+    else if (!sameSession || !noDisappear || !monoTokens || !monoCost) status = 'INVALID';
+    else status = count === 1 ? 'VERIFIED' : 'VERIFIED';
+    const reasonsOut = [...new Set(svReasons)];
+    if (count > 0 && !complete && !hasInvalid) reasonsOut.push('result snapshots have missing token or cost fields');
+    if (count > 0 && !sameSession) reasonsOut.push('result snapshots do not share one verified session');
+    return { status, snapshotCount: count, completeFields: complete, sameSession, noDisappearingModels: noDisappear, monotonicTokens: monoTokens, monotonicCost: monoCost,
+      usedSnapshot: false, reasons: reasonsOut };
+  };
+
   if (distinct.length > 1) {
-    addReason(`conflicting result aggregates: ${distinct.length} distinct modelUsage/total_cost_usd snapshots; cumulative vs incremental scope is unproven, so no whole-tree total is claimed`);
-    acct.wholeTreeStatus = 'UNKNOWN'; acct.aggregationCompleteness = 'UNKNOWN';
-    acct.accountingStatus = 'UNKNOWN'; acct.accountingValidity = 'UNKNOWN';
-    acct.schemaValidity = resultIssues.some((s) => /not an? |not a non-negative/.test(s)) ? 'INVALID' : 'VALID';
-    acct.perModelUsage = null;
-    acct.cost = unknownCost({ costScope: 'single-cli-invocation', reasons: ['conflicting result aggregate snapshots'] });
-    acct.wholeTreeUsage = { ...usageNull(), totalCostUsd: null }; acct.totalCostUsd = null;
-    finishObserved();
-    return acct;
+    const sv = snapshotsVerification(distinct);
+    if (sv.status !== 'VERIFIED') {
+      dedupe.conflictingResultSnapshots = distinct.length - 1;
+      dedupe.snapshotVerificationStatus = sv.status;
+      acct.resultSnapshotVerification = { ...sv, usedSnapshot: false };
+      addReason(`unverified result aggregates: ${distinct.length} distinct snapshots failed cumulative verification (${sv.reasons.join('; ') || 'not a monotonic cumulative sequence'}); whole-tree totals withheld`);
+      acct.wholeTreeStatus = 'UNKNOWN'; acct.aggregationCompleteness = 'UNKNOWN';
+      acct.accountingStatus = 'UNKNOWN'; acct.accountingValidity = 'UNKNOWN';
+      acct.schemaValidity = groupsSchemaInvalid(resultSchemaInvalid, resultIssues) ? 'INVALID' : 'VALID';
+      acct.perModelUsage = null;
+      acct.cost = costUnknown({ runtimeEstimateConsistency: 'NONE', costScope: null, reasons: ['result aggregates unverified or conflicting'] });
+      acct.wholeTreeUsage = { ...usageNull(), runtimeEstimatedCostUsd: null, fieldProvenance: wholeFieldProvenance(null) };
+      acct.runtimeEstimatedCostUsd = null;
+      finishObserved();
+      return acct;
+    }
+    dedupe.conflictingResultSnapshots = 0;
+    dedupe.snapshotVerificationStatus = sv.status;
+    acct.resultSnapshotVerification = { ...sv, usedSnapshot: true };
   }
 
   if (distinct.length === 0) {
-    const malformed = resultIssues.length > 0;
+    const malformed = resultSchemaInvalid;
+    const sv = { status: 'NONE', snapshotCount: 0, completeFields: false, sameSession: false, noDisappearingModels: false, monotonicTokens: false, monotonicCost: false, usedSnapshot: false, reasons: ['result.modelUsage aggregate absent'] };
+    dedupe.conflictingResultSnapshots = 0;
+    dedupe.snapshotVerificationStatus = sv.status;
+    acct.resultSnapshotVerification = sv;
     acct.schemaValidity = malformed ? 'INVALID' : (resultEvents.length ? 'VALID' : 'NONE');
     acct.wholeTreeStatus = 'NONE'; acct.aggregationCompleteness = 'NONE';
     acct.agentAllocationStatus = 'NONE';
     acct.accountingStatus = malformed ? 'INVALID' : (resultEvents.some((r) => r && r.usage && typeof r.usage === 'object') ? 'PARTIAL' : 'NONE');
     acct.accountingValidity = acct.accountingStatus === 'INVALID' ? 'INVALID' : acct.accountingStatus;
     acct.perModelUsage = null;
-    acct.cost = unknownCost({ costScope: 'single-cli-invocation', costAccountingStatus: malformed ? 'INVALID' : 'NONE', reasons: [malformed ? 'malformed result.modelUsage' : 'result.modelUsage aggregate absent'] });
-    acct.totalCostUsd = null;
+    acct.cost = costUnknown({ runtimeEstimateConsistency: malformed ? 'INVALID' : 'NONE', costScope: malformed ? 'single-cli-invocation' : null, reasons: [malformed ? 'malformed result.modelUsage' : 'result.modelUsage aggregate absent'] });
+    acct.wholeTreeUsage = { ...usageNull(), runtimeEstimatedCostUsd: null, fieldProvenance: wholeFieldProvenance(null) };
+    acct.runtimeEstimatedCostUsd = null;
     addReason('whole-tree usage unavailable: result.modelUsage aggregate missing; result.usage covers only the result event\'s own calls');
     finishObserved();
     return acct;
   }
 
-  // Exactly one distinct cumulative aggregate snapshot.
-  const snap = distinct[0];
+  // One distinct snapshot, or the latest snapshot of a verified cumulative sequence.
+  const snap = distinct[distinct.length - 1];
+  if (distinct.length === 1) {
+    const sv = snapshotsVerification(distinct);
+    const singleStatus = snap.invalid ? 'INVALID' : (sv.completeFields && sv.sameSession ? 'VERIFIED' : 'PARTIAL');
+    const verification = { ...sv, status: singleStatus, usedSnapshot: true };
+    if (!sv.completeFields && !snap.invalid) verification.reasons = [...new Set([...(verification.reasons || []), 'result snapshot is missing token or cost fields'])];
+    if (snap.invalid) verification.reasons = [...new Set([...(verification.reasons || []), 'result snapshot has malformed or out-of-range fields'])];
+    dedupe.conflictingResultSnapshots = 0;
+    dedupe.snapshotVerificationStatus = verification.status;
+    acct.resultSnapshotVerification = verification;
+    for (const r of verification.reasons || []) addReason(`result snapshot verification: ${r}`);
+  }
   const modelList = snap.names.map((n) => snap.models[n]);
   const aggComp = (field) => { const vs = modelList.map((m) => m[field]); return vs.every((v) => v !== null) ? vs.reduce((a, b) => a + b, 0) : null; };
   const parts = { inputTokens: aggComp('inputTokens'), outputTokens: aggComp('outputTokens'), cacheCreationInputTokens: aggComp('cacheCreationInputTokens'), cacheReadInputTokens: aggComp('cacheReadInputTokens') };
-  const wholeTree = usageFromParts(parts);
+  const wholeTree = wholeUsageFromParts(parts);
+  const schemaInvalid = groupsSchemaInvalid(snap.invalid || resultSchemaInvalid, resultIssues);
   acct.wholeTreeStatus = snap.invalid ? 'INVALID' : snap.missing ? 'PARTIAL' : 'COMPLETE';
   acct.aggregationCompleteness = acct.wholeTreeStatus;
-  acct.schemaValidity = snap.invalid ? 'INVALID' : 'VALID';
+  acct.schemaValidity = schemaInvalid ? 'INVALID' : 'VALID';
   const perModel = {};
   for (const m of modelList) {
-    const u = usageFromParts({ inputTokens: m.inputTokens, outputTokens: m.outputTokens, cacheCreationInputTokens: m.cacheCreationInputTokens, cacheReadInputTokens: m.cacheReadInputTokens });
-    perModel[m.name] = { ...u, costUSD: m.costUSD, provider: m.provider, costBasis: m.costBasis, canonicalModel: m.canonicalModel };
+    const u = wholeUsageFromParts({ inputTokens: m.inputTokens, outputTokens: m.outputTokens, cacheCreationInputTokens: m.cacheCreationInputTokens, cacheReadInputTokens: m.cacheReadInputTokens });
+    perModel[m.name] = { ...u, costUSD: m.costUSD, provider: m.provider, costBasis: m.costBasis, canonicalModel: m.canonicalModel, fieldProvenance: wholeFieldProvenance(u) };
   }
   acct.perModelUsage = perModel;
 
+  // v3 cost contract: runtimeEstimatedCostUsd is the CLI's client-side estimate; providerInvoiceCostUsd is always null.
   const costReasons = [];
   const modelCostsComplete = modelList.every((m) => m.costUSD !== null);
   const modelCostSum = modelCostsComplete ? modelList.reduce((a, m) => a + m.costUSD, 0) : null;
   let cost;
-  if (snap.totalPresent && snap.totalCost === null) {
-    cost = { providerReportedCost: null, estimatedCost: null, costScope: 'single-cli-invocation', costAccountingStatus: 'INVALID', costAccountingMethod: 'result.total_cost_usd', costSource: 'result.total_cost_usd', currency: 'USD', reasons: ['result.total_cost_usd has an invalid value'] };
-  } else if (snap.totalCost !== null && modelCostSum !== null) {
+  if (snap.costInvalid) {
+    cost = costUnknown({ runtimeEstimateConsistency: 'INVALID', costScope: 'single-cli-invocation', runtimeEstimateBasis: 'result.total_cost_usd / result.modelUsage[].costUSD', runtimeEstimateSource: 'result.total_cost_usd + result.modelUsage[].costUSD', reasons: ['malformed or out-of-range cost field in result aggregate'] });
+  } else if (snap.totalPresent && snap.totalCost !== null && modelCostSum !== null) {
     if (Math.abs(snap.totalCost - modelCostSum) <= 1e-6) {
-      cost = { providerReportedCost: snap.totalCost, estimatedCost: null, costScope: 'single-cli-invocation', costAccountingStatus: 'COMPLETE', costAccountingMethod: 'result.total_cost_usd reconciled with sum(result.modelUsage[].costUSD)', costSource: 'result.total_cost_usd', currency: 'USD', reasons: [] };
+      cost = costUnknown({ runtimeEstimatedCostUsd: snap.totalCost, runtimeEstimateConsistency: 'RECONCILED', costScope: 'single-cli-invocation', runtimeEstimateBasis: 'result.total_cost_usd reconciled with sum(result.modelUsage[].costUSD) within 1e-6 USD', runtimeEstimateSource: 'result.total_cost_usd + result.modelUsage[].costUSD' });
     } else {
-      const msg = `provider cost mismatch: total_cost_usd=${snap.totalCost} vs sum(modelUsage[].costUSD)=${modelCostSum}`;
+      const msg = `runtime cost mismatch: total_cost_usd=${snap.totalCost} vs sum(modelUsage[].costUSD)=${modelCostSum}`;
       costReasons.push(msg);
-      cost = { providerReportedCost: null, estimatedCost: null, costScope: 'single-cli-invocation', costAccountingStatus: 'INVALID', costAccountingMethod: 'result.total_cost_usd vs sum(result.modelUsage[].costUSD)', costSource: 'result.total_cost_usd + result.modelUsage[].costUSD', currency: 'USD', reasons: costReasons };
+      cost = costUnknown({ runtimeEstimatedCostUsd: null, runtimeEstimateConsistency: 'MISMATCH', costScope: 'single-cli-invocation', runtimeEstimateBasis: 'result.total_cost_usd vs sum(result.modelUsage[].costUSD)', runtimeEstimateSource: 'result.total_cost_usd + result.modelUsage[].costUSD', reasons: costReasons });
     }
   } else if (snap.totalCost !== null) {
-    costReasons.push('per-model costUSD incomplete: total_cost_usd is provider-reported but unreconciled');
-    cost = { providerReportedCost: snap.totalCost, estimatedCost: null, costScope: 'single-cli-invocation', costAccountingStatus: 'PARTIAL', costAccountingMethod: 'result.total_cost_usd (model-level cost sum unavailable)', costSource: 'result.total_cost_usd', currency: 'USD', reasons: costReasons };
-  } else if (modelCostSum !== null) {
-    costReasons.push('result.total_cost_usd missing: provider cost taken from sum(modelUsage[].costUSD) without top-level cross-check');
-    cost = { providerReportedCost: modelCostSum, estimatedCost: null, costScope: 'single-cli-invocation', costAccountingStatus: 'PARTIAL', costAccountingMethod: 'sum(result.modelUsage[].costUSD) (result.total_cost_usd missing)', costSource: 'result.modelUsage[].costUSD', currency: 'USD', reasons: costReasons };
+    costReasons.push('per-model costUSD incomplete: result.total_cost_usd is unreconciled but retained as PARTIAL');
+    cost = costUnknown({ runtimeEstimatedCostUsd: snap.totalCost, runtimeEstimateConsistency: 'PARTIAL', costScope: 'single-cli-invocation', runtimeEstimateBasis: 'result.total_cost_usd (model-level costUSD incomplete)', runtimeEstimateSource: 'result.total_cost_usd', reasons: costReasons });
+  } else if (modelCostSum !== null && !snap.costInvalid) {
+    costReasons.push('result.total_cost_usd missing: estimated cost taken from sum(modelUsage[].costUSD) without top-level cross-check');
+    cost = costUnknown({ runtimeEstimatedCostUsd: modelCostSum, runtimeEstimateConsistency: 'PARTIAL', costScope: 'single-cli-invocation', runtimeEstimateBasis: 'sum(result.modelUsage[].costUSD) (result.total_cost_usd missing)', runtimeEstimateSource: 'result.modelUsage[].costUSD', reasons: costReasons });
   } else {
-    costReasons.push('cost missing: neither total_cost_usd nor per-model costUSD is available');
-    cost = { providerReportedCost: null, estimatedCost: null, costScope: 'single-cli-invocation', costAccountingStatus: 'NONE', costAccountingMethod: null, costSource: null, currency: 'USD', reasons: costReasons };
+    costReasons.push('cost missing: neither total_cost_usd nor complete per-model costUSD is available');
+    cost = costUnknown({ runtimeEstimatedCostUsd: null, runtimeEstimateConsistency: 'NONE', costScope: 'single-cli-invocation', runtimeEstimateBasis: null, runtimeEstimateSource: null, reasons: costReasons });
   }
   acct.cost = cost;
   for (const m of costReasons) addReason(m);
-  acct.wholeTreeUsage = { ...wholeTree, totalCostUsd: cost.providerReportedCost };
-  acct.totalCostUsd = cost.providerReportedCost;
-  acct.provenance.cost = cost.costSource;
+  acct.wholeTreeUsage = { ...wholeTree, runtimeEstimatedCostUsd: cost.runtimeEstimatedCostUsd, fieldProvenance: wholeFieldProvenance(wholeTree) };
+  acct.runtimeEstimatedCostUsd = cost.runtimeEstimatedCostUsd;
+  acct.provenance.cost = cost.runtimeEstimateSource;
 
   if (sessionMismatch) {
     acct.wholeTreeStatus = 'UNKNOWN'; acct.aggregationCompleteness = 'UNKNOWN';
     acct.accountingStatus = 'UNKNOWN'; acct.accountingValidity = 'UNKNOWN';
-    acct.wholeTreeUsage = { ...usageNull(), totalCostUsd: null }; acct.totalCostUsd = null;
-    acct.cost = unknownCost({ costScope: null, costAccountingStatus: 'UNKNOWN', reasons: ['session mismatch: aggregate scope is unproven'] });
+    acct.wholeTreeUsage = { ...usageNull(), runtimeEstimatedCostUsd: null, fieldProvenance: wholeFieldProvenance(null) };
+    acct.runtimeEstimatedCostUsd = null;
+    acct.cost = costUnknown({ runtimeEstimateConsistency: 'NONE', costScope: null, reasons: ['session mismatch: aggregate scope is unproven'] });
     acct.perModelUsage = null;
     finishObserved();
     return acct;
   }
-  const invalidCost = cost.costAccountingStatus === 'INVALID';
-  if (snap.invalid || invalidCost) acct.accountingStatus = 'INVALID';
-  else if (acct.wholeTreeStatus === 'COMPLETE' && cost.costAccountingStatus === 'COMPLETE' && acct.sessionIdentity === 'COMPLETE' && !untagged && !dedupe.untaggedAssistantEvents) acct.accountingStatus = 'COMPLETE';
+  const invalidCost = cost.runtimeEstimateConsistency === 'INVALID';
+  if (snap.invalid || invalidCost || schemaInvalid) acct.accountingStatus = 'INVALID';
+  else if (acct.wholeTreeStatus === 'COMPLETE' && cost.runtimeEstimateConsistency === 'RECONCILED' && acct.sessionIdentity === 'COMPLETE'
+    && !untagged && !dedupe.untaggedAssistantEvents && acct.resultSnapshotVerification.status === 'VERIFIED') acct.accountingStatus = 'COMPLETE';
   else acct.accountingStatus = 'PARTIAL';
   acct.accountingValidity = acct.accountingStatus === 'COMPLETE' ? 'VALID' : acct.accountingStatus;
   finishObserved();
   return acct;
 }
 
-const USAGE_FIELDS = ['inputTokens', 'outputTokens', 'cacheCreationInputTokens', 'cacheReadInputTokens'];
+function groupsSchemaInvalid(explicit, issues) {
+  return Boolean(explicit || issues.some((s) => /not an? |not a non-negative|malformed/.test(s)));
+}
 
-function combineTurnObserved(list) {
-  const main = {}; const sub = {};
-  const anySub = list.some((a) => Array.isArray(a.subagents) && a.subagents.length > 0);
-  for (const f of USAGE_FIELDS) {
-    const mainVals = list.map((a) => a.mainAgentUsage?.[f] ?? null);
-    main[f] = mainVals.every((v) => v !== null) ? mainVals.reduce((a, b) => a + b, 0) : null;
-    if (!anySub) sub[f] = null;
-    else {
-      const subVals = list.map((a) => (Array.isArray(a.subagents) && a.subagents.length ? (a.subagentUsage?.[f] ?? null) : 0));
-      sub[f] = subVals.every((v) => v !== null) ? subVals.reduce((a, b) => a + b, 0) : null;
-    }
+function accountingCostValue(a) {
+  if (!a || typeof a !== 'object') return null;
+  const c = a.cost;
+  if (c && typeof c === 'object') {
+    if (typeof c.runtimeEstimatedCostUsd === 'number' && Number.isFinite(c.runtimeEstimatedCostUsd)) return c.runtimeEstimatedCostUsd;
+    if (typeof c.providerReportedCost === 'number' && Number.isFinite(c.providerReportedCost)) return c.providerReportedCost;
   }
-  return { main, sub, anySub };
+  if (typeof a.runtimeEstimatedCostUsd === 'number' && Number.isFinite(a.runtimeEstimatedCostUsd)) return a.runtimeEstimatedCostUsd;
+  if (typeof a.totalCostUsd === 'number' && Number.isFinite(a.totalCostUsd)) return a.totalCostUsd;
+  return null;
+}
+
+function accountingCostComplete(a) {
+  const c = a && a.cost;
+  if (!c || typeof c !== 'object') return false;
+  if (c.runtimeEstimateConsistency === 'RECONCILED' && typeof c.runtimeEstimatedCostUsd === 'number' && Number.isFinite(c.runtimeEstimatedCostUsd)) return true;
+  if (c.costAccountingStatus === 'COMPLETE' && typeof c.providerReportedCost === 'number' && Number.isFinite(c.providerReportedCost)) return true;
+  return false;
+}
+
+function v3CostFromAccounting(a) {
+  const c = a && typeof a.cost === 'object' && a.cost ? a.cost : {};
+  const value = typeof c.runtimeEstimatedCostUsd === 'number' && Number.isFinite(c.runtimeEstimatedCostUsd) ? c.runtimeEstimatedCostUsd
+    : typeof c.providerReportedCost === 'number' && Number.isFinite(c.providerReportedCost) ? c.providerReportedCost : null;
+  let consistency = c.runtimeEstimateConsistency;
+  if (!consistency) {
+    if (c.costAccountingStatus === 'COMPLETE') consistency = 'RECONCILED';
+    else if (['PARTIAL', 'MISMATCH', 'INVALID', 'NONE'].includes(c.costAccountingStatus)) consistency = c.costAccountingStatus;
+    else consistency = 'NONE';
+  } else if (!['RECONCILED', 'MISMATCH', 'PARTIAL', 'NONE', 'INVALID'].includes(consistency)) consistency = 'INVALID';
+  const withheld = !['RECONCILED', 'PARTIAL'].includes(consistency);
+  return {
+    runtimeEstimatedCostUsd: withheld ? null : value,
+    providerInvoiceCostUsd: null,
+    runtimeEstimateConsistency: consistency,
+    runtimeEstimateBasis: c.runtimeEstimateBasis || c.costAccountingMethod || null,
+    runtimeEstimateSource: c.runtimeEstimateSource || c.costSource || null,
+    costScope: c.costScope || null,
+    currency: c.currency || 'USD',
+    reasons: Array.isArray(c.reasons) ? [...c.reasons] : [],
+  };
+}
+
+function normalizeObservedBlock(u) {
+  const src = u && typeof u === 'object' ? u : {};
+  const num = (x) => (typeof x === 'number' && Number.isFinite(x) && x >= 0 ? x : null);
+  const parts = { inputTokens: num(src.inputTokens), cacheCreationInputTokens: num(src.cacheCreationInputTokens), cacheReadInputTokens: num(src.cacheReadInputTokens) };
+  const fp = src.fieldProvenance && typeof src.fieldProvenance === 'object' ? src.fieldProvenance : {};
+  const statuses = {};
+  for (const k of OBSERVED_FIELDS) {
+    const s = fp[k];
+    if (s === 'COMPLETE' || s === 'PARTIAL' || s === 'NONE') statuses[k] = s;
+    else statuses[k] = parts[k] !== null ? 'COMPLETE' : 'NONE';
+  }
+  const messages = Number.isInteger(src.messages) && src.messages >= 0 ? src.messages : 0;
+  let completeness = src.completeness === 'COMPLETE' || src.completeness === 'PARTIAL' || src.completeness === 'NONE' ? src.completeness : null;
+  if (!completeness) {
+    const allComplete = OBSERVED_FIELDS.every((k) => statuses[k] === 'COMPLETE');
+    const anyValue = OBSERVED_FIELDS.some((k) => parts[k] !== null);
+    completeness = messages > 0 || anyValue ? (allComplete ? 'COMPLETE' : 'PARTIAL') : 'NONE';
+  }
+  if (messages === 0 && OBSERVED_FIELDS.every((k) => parts[k] === null)) completeness = 'NONE';
+  return {
+    ...observedUsageFromParts(parts),
+    messages,
+    model: typeof src.model === 'string' ? src.model : null,
+    completeness,
+    fieldProvenance: observedFieldProvenance(statuses),
+  };
+}
+
+function normalizeObservedAgent(s, turn) {
+  const n = normalizeObservedBlock(s);
+  return {
+    ...n,
+    agentId: s && typeof s.agentId === 'string' ? s.agentId : 'subagent',
+    subagentType: s && typeof s.subagentType === 'string' ? s.subagentType : null,
+    taskId: s && s.taskId !== undefined ? s.taskId : null,
+    toolUseId: s && s.toolUseId !== undefined ? s.toolUseId : null,
+    description: s && typeof s.description === 'string' ? s.description : null,
+    observed: Boolean(s && s.observed),
+    provenance: s && typeof s.provenance === 'string' ? s.provenance : 'observed assistant.message.usage input/cache fields (output placeholder ignored)',
+    ...(turn !== undefined ? { turn } : {}),
+  };
+}
+
+function normalizeSingleAccounting(a) {
+  if (!a || typeof a !== 'object') return a;
+  const isV3 = a.cost && typeof a.cost === 'object' && 'runtimeEstimateConsistency' in a.cost && !('totalCostUsd' in a);
+  if (isV3) return { ...a, turnCount: 1, aggregationMode: 'single-invocation' };
+  const cost = v3CostFromAccounting(a);
+  const wtSrc = a.wholeTreeUsage && typeof a.wholeTreeUsage === 'object' ? a.wholeTreeUsage : {};
+  const wtBase = wholeUsageFromParts({ inputTokens: wtSrc.inputTokens ?? null, outputTokens: wtSrc.outputTokens ?? null,
+    cacheCreationInputTokens: wtSrc.cacheCreationInputTokens ?? null, cacheReadInputTokens: wtSrc.cacheReadInputTokens ?? null });
+  const wholeTreeUsage = { ...wtBase, runtimeEstimatedCostUsd: cost.runtimeEstimatedCostUsd, fieldProvenance: wholeFieldProvenance(wtBase) };
+  const mainBase = normalizeObservedBlock(a.mainAgentUsage || { messages: 0, completeness: 'NONE' });
+  const subBase = normalizeObservedBlock(a.subagentUsage || {});
+  const subagentUsage = Array.isArray(a.subagents) && a.subagents.length
+    ? { ...observedUsageFromParts({ inputTokens: subBase.inputTokens, cacheCreationInputTokens: subBase.cacheCreationInputTokens, cacheReadInputTokens: subBase.cacheReadInputTokens }),
+      fieldProvenance: subBase.fieldProvenance } : { ...observedNull(), fieldProvenance: observedFieldProvenance() };
+  const unSrc = a.unallocatedUsage && typeof a.unallocatedUsage === 'object' ? a.unallocatedUsage : {};
+  const unBase = observedUsageFromParts({ inputTokens: unSrc.inputTokens ?? null, cacheCreationInputTokens: unSrc.cacheCreationInputTokens ?? null, cacheReadInputTokens: unSrc.cacheReadInputTokens ?? null });
+  const unStatuses = {};
+  for (const k of OBSERVED_FIELDS) unStatuses[k] = (unSrc.fieldProvenance && (unSrc.fieldProvenance[k] === 'COMPLETE' || unSrc.fieldProvenance[k] === 'PARTIAL')) ? unSrc.fieldProvenance[k] : (unBase[k] !== null ? 'COMPLETE' : 'NONE');
+  const unallocatedUsage = { ...unBase, basis: typeof unSrc.basis === 'string' ? unSrc.basis : null, fieldProvenance: observedFieldProvenance(unStatuses) };
+  const out = { ...a, turnCount: 1, aggregationMode: 'single-invocation', cost, runtimeEstimatedCostUsd: cost.runtimeEstimatedCostUsd,
+    wholeTreeUsage, mainAgentUsage: mainBase, mainAgent: { ...mainBase, agentId: 'main', provenance: a.mainAgent?.provenance || null },
+    subagentUsage, subagents: (Array.isArray(a.subagents) ? a.subagents : []).map((s) => normalizeObservedAgent(s)),
+    unallocatedUsage };
+  delete out.totalCostUsd;
+  if (!out.resultSnapshotVerification) {
+    out.resultSnapshotVerification = { status: a.wholeTreeStatus === 'COMPLETE' && a.schemaValidity === 'VALID' && cost.runtimeEstimateConsistency === 'RECONCILED' ? 'VERIFIED' : 'PARTIAL',
+      snapshotCount: 1, completeFields: a.wholeTreeStatus === 'COMPLETE', sameSession: a.sessionIdentity === 'COMPLETE', noDisappearingModels: true,
+      monotonicTokens: true, monotonicCost: true, usedSnapshot: true, reasons: [] };
+  }
+  return out;
 }
 
 function verifyCumulativeResume(list, resumed) {
-  if (!resumed || list.length < 2) return null;
-  for (const a of list) {
-    if (!a || a.accountingStatus !== 'COMPLETE' || a.wholeTreeStatus !== 'COMPLETE' || a.sessionIdentity !== 'COMPLETE' || !a.sessionId) return null;
-    if (a.cost?.costAccountingStatus !== 'COMPLETE' || typeof a.totalCostUsd !== 'number') return null;
-    if (!Array.isArray(a.sessionIds) || a.sessionIds.length !== 1 || a.sessionIds[0] !== a.sessionId) return null;
-    for (const f of USAGE_FIELDS) if (!Number.isInteger(a.wholeTreeUsage?.[f]) || a.wholeTreeUsage[f] < 0) return null;
+  const input = Array.isArray(list) ? list.slice() : [];
+  const checks = {
+    resumed: Boolean(resumed),
+    minimumTurns: input.length >= 2,
+    turnsValid: input.length >= 2 && input.every((a) => a && typeof a === 'object'),
+    perTurnAccountingComplete: input.length >= 2 && input.every((a) => a && a.accountingStatus === 'COMPLETE'),
+    perTurnWholeTreeComplete: input.length >= 2 && input.every((a) => a && a.wholeTreeStatus === 'COMPLETE'),
+    perTurnSessionIdentityComplete: input.length >= 2 && input.every((a) => a && a.sessionIdentity === 'COMPLETE'),
+    perTurnSchemaValid: input.length >= 2 && input.every((a) => a && a.schemaValidity === 'VALID'),
+    perTurnCostComplete: input.length >= 2 && input.every((a) => accountingCostComplete(a)),
+    sameSession: false,
+    wholeTreeTokensValid: false,
+    wholeTreeTokensMonotonic: false,
+    wholeTreeCostMonotonic: false,
+    perModelTotalsMatchWholeTree: false,
+    noDisappearingModels: false,
+    perModelTokensMonotonic: false,
+    perModelCostMonotonic: false,
+    combinedObservedWithinFinalAggregate: false,
+  };
+  const reasons = [];
+  if (input.length >= 2 && checks.turnsValid) {
+    const sid = input[0].sessionId;
+    checks.sameSession = Boolean(typeof sid === 'string' && sid) && input.every((a) => typeof a.sessionId === 'string' && a.sessionId === sid
+      && Array.isArray(a.sessionIds) && a.sessionIds.length === 1 && a.sessionIds[0] === a.sessionId);
+    const isCount = (x) => Number.isInteger(x) && x >= 0;
+    const wt = (a) => (a && a.wholeTreeUsage && typeof a.wholeTreeUsage === 'object' ? a.wholeTreeUsage : {});
+    checks.wholeTreeTokensValid = input.every((a) => USAGE_FIELDS.every((f) => isCount(wt(a)[f])));
+    const costs = input.map(accountingCostValue);
+    if (checks.wholeTreeTokensValid) {
+      checks.wholeTreeTokensMonotonic = true;
+      for (let i = 1; i < input.length; i += 1) for (const f of USAGE_FIELDS) if (wt(input[i])[f] < wt(input[i - 1])[f]) checks.wholeTreeTokensMonotonic = false;
+    }
+    checks.wholeTreeCostMonotonic = input.every((a) => accountingCostComplete(a)) && costs.every((v) => typeof v === 'number' && Number.isFinite(v))
+      && costs.every((v, i) => i === 0 || v >= costs[i - 1]);
+
+    const perModelOk = (a) => {
+      if (!a.perModelUsage || typeof a.perModelUsage !== 'object' || Array.isArray(a.perModelUsage)) return false;
+      const entries = Object.entries(a.perModelUsage);
+      if (!entries.length) return false;
+      const sums = Object.fromEntries(USAGE_FIELDS.map((f) => [f, 0]));
+      let costSum = 0;
+      for (const [, m] of entries) {
+        if (!m || typeof m !== 'object') return false;
+        for (const f of USAGE_FIELDS) { if (!isCount(m[f])) return false; sums[f] += m[f]; }
+        if (typeof m.costUSD !== 'number' || !Number.isFinite(m.costUSD) || m.costUSD < 0) return false;
+        costSum += m.costUSD;
+      }
+      if (USAGE_FIELDS.some((f) => sums[f] !== wt(a)[f])) return false;
+      const c = accountingCostValue(a);
+      return typeof c === 'number' && Math.abs(costSum - c) <= 1e-6;
+    };
+    checks.perModelTotalsMatchWholeTree = input.every(perModelOk);
+    if (checks.perModelTotalsMatchWholeTree) {
+      checks.noDisappearingModels = true;
+      checks.perModelTokensMonotonic = true;
+      checks.perModelCostMonotonic = true;
+      for (let i = 1; i < input.length; i += 1) {
+        const prev = input[i - 1].perModelUsage; const cur = input[i].perModelUsage;
+        for (const name of Object.keys(prev)) {
+          if (!cur[name]) { checks.noDisappearingModels = false; continue; }
+          for (const f of USAGE_FIELDS) if (cur[name][f] < prev[name][f]) checks.perModelTokensMonotonic = false;
+          if (cur[name].costUSD < prev[name].costUSD) checks.perModelCostMonotonic = false;
+        }
+      }
+    }
+    const combinedParts = Object.fromEntries(OBSERVED_FIELDS.map((f) => [f, 0]));
+    let combinedAvailable = true;
+    for (const f of OBSERVED_FIELDS) {
+      let sum = 0;
+      for (const a of input) {
+        const mainVal = a.mainAgentUsage ? a.mainAgentUsage[f] : null;
+        if (typeof mainVal !== 'number' || !Number.isFinite(mainVal) || mainVal < 0) { combinedAvailable = false; break; }
+        sum += mainVal;
+        const hasSub = Array.isArray(a.subagents) && a.subagents.length > 0;
+        if (hasSub) {
+          const subVal = a.subagentUsage ? a.subagentUsage[f] : null;
+          if (typeof subVal !== 'number' || !Number.isFinite(subVal) || subVal < 0) { combinedAvailable = false; break; }
+          sum += subVal;
+        }
+      }
+      combinedParts[f] = combinedAvailable ? sum : null;
+      if (!combinedAvailable) break;
+    }
+    const lastWt = wt(input[input.length - 1]);
+    checks.combinedObservedWithinFinalAggregate = combinedAvailable && checks.wholeTreeTokensValid
+      && OBSERVED_FIELDS.every((f) => typeof lastWt[f] === 'number' && lastWt[f] >= combinedParts[f]);
   }
-  const sid = list[0].sessionId;
-  if (!list.every((a) => a.sessionId === sid)) return null;
-  for (let i = 1; i < list.length; i += 1) {
-    for (const f of USAGE_FIELDS) if (list[i].wholeTreeUsage[f] < list[i - 1].wholeTreeUsage[f]) return null;
-    if (list[i].totalCostUsd < list[i - 1].totalCostUsd) return null;
-  }
-  const obs = combineTurnObserved(list);
-  const lastWhole = list[list.length - 1].wholeTreeUsage;
-  for (const f of USAGE_FIELDS) {
-    if (obs.main[f] === null || (obs.anySub && obs.sub[f] === null)) return null;
-    const combined = obs.main[f] + (obs.anySub ? obs.sub[f] : 0);
-    if (lastWhole[f] < combined) return null;
-  }
-  return { obs, last: list[list.length - 1] };
+  const reasonFor = {
+    resumed: 'resumed signal is false or absent',
+    minimumTurns: 'at least 2 turns are required for cumulative resume verification',
+    turnsValid: 'turn accountings are missing or malformed',
+    perTurnAccountingComplete: 'not every turn accounting is COMPLETE',
+    perTurnWholeTreeComplete: 'not every turn whole-tree usage is COMPLETE',
+    perTurnSessionIdentityComplete: 'not every turn has COMPLETE session identity',
+    perTurnSchemaValid: 'not every turn schema is VALID',
+    perTurnCostComplete: 'not every turn has reconciled/complete cost',
+    sameSession: 'turn accountings do not share exactly one verified session',
+    wholeTreeTokensValid: 'whole-tree token fields are missing or invalid',
+    wholeTreeTokensMonotonic: 'whole-tree token totals are not monotonic non-decreasing across resume snapshots',
+    wholeTreeCostMonotonic: 'runtime cost estimate is not monotonic non-decreasing across resume snapshots',
+    perModelTotalsMatchWholeTree: 'per-model token/cost sums do not match the whole-tree total within 1e-6 USD',
+    noDisappearingModels: 'a model disappears from a later cumulative snapshot',
+    perModelTokensMonotonic: 'per-model token totals are not monotonic non-decreasing across resume snapshots',
+    perModelCostMonotonic: 'per-model cost is not monotonic non-decreasing across resume snapshots',
+    combinedObservedWithinFinalAggregate: 'combined observed main/subagent input/cache split is unavailable or exceeds the final whole-tree aggregate',
+  };
+  const failedChecks = Object.keys(checks).filter((k) => checks[k] !== true);
+  for (const k of failedChecks) reasons.push(reasonFor[k] || `failed check ${k}`);
+  let status;
+  if (!resumed) status = 'NOT_APPLICABLE';
+  else if (input.length < 2) status = 'INSUFFICIENT_TURNS';
+  else status = failedChecks.length ? 'UNVERIFIED' : 'VERIFIED';
+  return {
+    status, resumed: Boolean(resumed), turnCount: input.length, minimumTurns: 2,
+    aggregationAllowed: status === 'VERIFIED', checks, failedChecks, reasons,
+  };
 }
 
-function deriveResidual(whole, main, sub, hasSubagents, baseInvalid = false) {
-  const residualParts = { inputTokens: null, outputTokens: null, cacheCreationInputTokens: null, cacheReadInputTokens: null };
-  let invalid = baseInvalid;
+function deriveObservedResidual(whole, main, sub, hasSubagents, baseInvalid = false) {
+  const residualParts = { inputTokens: null, cacheCreationInputTokens: null, cacheReadInputTokens: null };
+  let invalid = Boolean(baseInvalid);
   let residualNonZero = false;
-  for (const f of USAGE_FIELDS) {
+  for (const f of OBSERVED_FIELDS) {
     const subVal = hasSubagents ? sub?.[f] : 0;
     if (whole?.[f] === null || whole?.[f] === undefined || main?.[f] === null || main?.[f] === undefined || subVal === null || subVal === undefined) continue;
     const diff = whole[f] - (main[f] + subVal);
     if (diff < 0) invalid = true;
     else { residualParts[f] = diff; if (diff !== 0) residualNonZero = true; }
   }
-  const residual = usageFromParts(residualParts);
-  const status = invalid ? 'INVALID' : (residualNonZero || Object.values(residualParts).some((v) => v === null) || !hasSubagents ? 'PARTIAL' : 'COMPLETE');
-  return { residual, residualParts, status, invalid };
+  const observed = observedUsageFromParts(residualParts);
+  const statuses = {};
+  for (const f of OBSERVED_FIELDS) statuses[f] = residualParts[f] !== null ? 'COMPLETE' : (invalid ? 'NONE' : 'PARTIAL');
+  const evidence = Boolean((main && (main.messages || 0) > 0) || hasSubagents);
+  const status = invalid ? 'INVALID' : (!evidence ? 'NONE' : 'PARTIAL');
+  return { residual: { ...observed, fieldProvenance: observedFieldProvenance(statuses) }, residualParts, status, invalid, residualNonZero };
 }
 
 function incrementalTurnAccountings(turnAccountings, { runtime = 'claude', resumed = false } = {}) {
   if (runtime !== 'claude') return null;
-  const list = (Array.isArray(turnAccountings) ? turnAccountings : []).filter(Boolean);
-  if (!verifyCumulativeResume(list, resumed)) return null;
-  const out = list.map((a) => ({ ...a }));
-  out[0] = { ...list[0], turnCount: 1, aggregationMode: 'initial-turn' };
+  const list = Array.isArray(turnAccountings) ? turnAccountings.slice() : [];
+  if (!verifyCumulativeResume(list, resumed).aggregationAllowed) return null;
+  const out = list.map((a) => normalizeSingleAccounting(a));
+  out[0] = { ...out[0], turnCount: 1, aggregationMode: 'initial-turn' };
   for (let i = 1; i < list.length; i += 1) {
     const prev = list[i - 1]; const cur = list[i];
+    const prevWt = prev.wholeTreeUsage || {}; const curWt = cur.wholeTreeUsage || {};
     const parts = {};
-    for (const f of USAGE_FIELDS) parts[f] = cur.wholeTreeUsage[f] - prev.wholeTreeUsage[f];
-    const deltaWhole = usageFromParts(parts);
-    const deltaCost = Math.round((cur.totalCostUsd - prev.totalCostUsd) * 1e9) / 1e9; // float noise only, 1e-9 USD
+    for (const f of USAGE_FIELDS) parts[f] = typeof curWt[f] === 'number' && typeof prevWt[f] === 'number' ? curWt[f] - prevWt[f] : null;
+    const deltaWhole = wholeUsageFromParts(parts);
+    const curCost = accountingCostValue(cur); const prevCost = accountingCostValue(prev);
+    const deltaCost = typeof curCost === 'number' && typeof prevCost === 'number' ? Math.round((curCost - prevCost) * 1e9) / 1e9 : null;
     const perModel = {};
     for (const [name, cm] of Object.entries(cur.perModelUsage || {})) {
       const pm = prev.perModelUsage?.[name] || null;
-      const dm = { ...cm };
-      for (const f of USAGE_FIELDS) dm[f] = pm && cm[f] !== null && pm[f] !== null ? cm[f] - pm[f] : (pm ? null : cm[f]);
-      Object.assign(dm, usageFromParts({ inputTokens: dm.inputTokens, outputTokens: dm.outputTokens, cacheCreationInputTokens: dm.cacheCreationInputTokens, cacheReadInputTokens: dm.cacheReadInputTokens }));
-      if (typeof cm.costUSD === 'number') {
-        if (pm && typeof pm.costUSD === 'number') { const d = cm.costUSD - pm.costUSD; dm.costUSD = d >= 0 ? d : null; }
-        else if (!pm) dm.costUSD = cm.costUSD;
-      }
-      perModel[name] = dm;
+      const dParts = {};
+      for (const f of USAGE_FIELDS) dParts[f] = cm && typeof cm[f] === 'number' && (!pm || typeof pm[f] === 'number') ? cm[f] - (pm ? pm[f] : 0) : null;
+      const du = wholeUsageFromParts(dParts);
+      const dcost = cm && typeof cm.costUSD === 'number' && (!pm || typeof pm.costUSD === 'number') ? Math.round((cm.costUSD - (pm ? pm.costUSD : 0)) * 1e9) / 1e9 : null;
+      perModel[name] = { ...du, costUSD: dcost, provider: cm?.provider ?? null, costBasis: cm?.costBasis ?? null, canonicalModel: cm?.canonicalModel ?? null, fieldProvenance: wholeFieldProvenance(du) };
     }
+    const mainN = normalizeObservedBlock(cur.mainAgentUsage || { messages: 0, completeness: 'NONE' });
     const hasSub = Array.isArray(cur.subagents) && cur.subagents.length > 0;
-    const alloc = deriveResidual(deltaWhole, cur.mainAgentUsage, cur.subagentUsage, hasSub, cur.agentAllocationStatus === 'INVALID' || (cur.dedupe?.assistantConflicts || 0) > 0);
-    const reasons = [...(cur.reasons || []).filter((r) => !/multi-turn|cumulative|not summed/i.test(r)), 'per-turn usage derived as delta of cumulative resume snapshots'];
-    if (alloc.status === 'PARTIAL' && !hasSub) reasons.push('agent allocation partial: no subagent events observed (subagent usage not claimed zero)');
+    const subN = hasSub ? normalizeObservedBlock(cur.subagentUsage || {}) : { ...observedNull(), fieldProvenance: observedFieldProvenance(), messages: 0, model: null, completeness: 'NONE' };
+    const alloc = deriveObservedResidual(deltaWhole, mainN, subN, hasSub, cur.agentAllocationStatus === 'INVALID' || ((cur.dedupe && cur.dedupe.assistantConflicts) || 0) > 0);
+    const reasons = [...new Set([
+      ...(cur.reasons || []).filter((r) => !/multi-turn|cumulative|not summed|agent allocation partial/i.test(r)),
+      'per-turn usage derived as delta of cumulative resume snapshots',
+      ...(alloc.status === 'PARTIAL' ? [`agent allocation partial: per-turn delta leaves unallocated input/cache${!hasSub ? '; no subagent events observed (subagent usage not claimed zero)' : ''}`] : []),
+      ...(alloc.status === 'INVALID' ? ['observed combined split exceeds the per-turn delta whole-tree aggregate'] : []),
+    ])];
+    const baseCost = v3CostFromAccounting(cur);
+    const cost = {
+      ...baseCost,
+      runtimeEstimatedCostUsd: deltaCost,
+      runtimeEstimateConsistency: deltaCost === null ? 'NONE' : (baseCost.runtimeEstimateConsistency === 'RECONCILED' ? 'RECONCILED' : 'PARTIAL'),
+      runtimeEstimateBasis: 'cumulative resume delta: current reconciled runtime estimate minus previous turn (derived, not summed)',
+      runtimeEstimateSource: 'derived delta of result.total_cost_usd',
+      reasons: deltaCost === null ? ['delta cost unavailable'] : [],
+    };
     out[i] = {
-      ...cur, turnCount: 1, aggregationMode: 'incremental-resume-delta',
-      wholeTreeUsage: { ...deltaWhole, totalCostUsd: deltaCost }, totalCostUsd: deltaCost, perModelUsage: perModel,
-      cost: { ...cur.cost, providerReportedCost: deltaCost, estimatedCost: null, costAccountingMethod: 'cumulative resume delta: current snapshot minus previous snapshot', reasons: [] },
-      unallocatedUsage: { ...alloc.residual, basis: 'per-turn delta wholeTreeUsage - observed turn mainAgentUsage/subagentUsage' },
-      agentAllocationStatus: alloc.status, accountingStatus: 'COMPLETE', accountingValidity: 'VALID', aggregationCompleteness: 'COMPLETE',
-      provenance: { ...(cur.provenance || {}), tokens: 'delta of cumulative result.modelUsage snapshots (turn N minus turn N-1)', cost: 'delta of cumulative result.total_cost_usd' },
-      reasons: [...new Set(reasons)],
+      ...normalizeSingleAccounting(cur),
+      turnCount: 1, aggregationMode: 'incremental-resume-delta',
+      sessionId: cur.sessionId ?? null, sessionIds: Array.isArray(cur.sessionIds) ? cur.sessionIds : [],
+      sessionIdentity: cur.sessionIdentity ?? 'PARTIAL',
+      accountingStatus: 'COMPLETE', accountingValidity: 'VALID', wholeTreeStatus: 'COMPLETE',
+      aggregationCompleteness: 'COMPLETE', schemaValidity: 'VALID',
+      wholeTreeUsage: { ...deltaWhole, runtimeEstimatedCostUsd: deltaCost, fieldProvenance: wholeFieldProvenance(deltaWhole) },
+      runtimeEstimatedCostUsd: deltaCost,
+      perModelUsage: perModel,
+      cost,
+      mainAgentUsage: mainN,
+      mainAgent: { ...mainN, agentId: 'main', provenance: 'observed assistant.message.usage input/cache for this turn (output placeholder ignored)' },
+      subagents: (Array.isArray(cur.subagents) ? cur.subagents : []).map((s) => normalizeObservedAgent(s)),
+      subagentUsage: subN,
+      unallocatedUsage: { ...alloc.residual, basis: 'per-turn delta wholeTreeUsage - observed turn mainAgentUsage/subagentUsage (input/cache only; per-agent output UNKNOWN)' },
+      agentAllocationStatus: alloc.status,
+      provenance: { ...(cur.provenance || {}), tokens: 'delta of cumulative result.modelUsage snapshots (turn N minus turn N-1)', split: 'observed assistant.message.usage input/cache for this turn (output placeholder ignored)', cost: 'derived delta of cumulative result.total_cost_usd estimate', multiTurn: 'incremental-resume-delta' },
       dedupe: { ...(cur.dedupe || {}), multiTurn: 'incremental-resume-delta' },
+      reasons,
     };
   }
   return out;
 }
 
+function combineTurnsObserved(list) {
+  const mainParts = Object.fromEntries(OBSERVED_FIELDS.map((f) => [f, null]));
+  const subParts = Object.fromEntries(OBSERVED_FIELDS.map((f) => [f, null]));
+  const mainStatuses = {}; const subStatuses = {};
+  let mainMessages = 0; let subMessages = 0;
+  const models = new Set();
+  const anySub = list.some((a) => Array.isArray(a.subagents) && a.subagents.length > 0);
+  for (const f of OBSERVED_FIELDS) {
+    const vals = list.map((a) => (a.mainAgentUsage ? a.mainAgentUsage[f] : null));
+    const valid = vals.filter((v) => typeof v === 'number' && Number.isFinite(v) && v >= 0);
+    mainParts[f] = valid.length === vals.length && vals.length ? valid.reduce((a, b) => a + b, 0) : null;
+    mainStatuses[f] = valid.length === 0 ? 'NONE' : valid.length === vals.length ? 'COMPLETE' : 'PARTIAL';
+    const subVals = list.map((a) => {
+      const hasSub = Array.isArray(a.subagents) && a.subagents.length > 0;
+      if (!hasSub) return 0;
+      const v = a.subagentUsage ? a.subagentUsage[f] : null;
+      return typeof v === 'number' && Number.isFinite(v) && v >= 0 ? v : null;
+    });
+    const subValid = subVals.filter((v) => v !== null);
+    subParts[f] = anySub && subValid.length === subVals.length ? subValid.reduce((a, b) => a + b, 0) : null;
+    subStatuses[f] = !anySub ? 'NONE' : subValid.length === 0 ? 'NONE' : subValid.length === subVals.length ? 'COMPLETE' : 'PARTIAL';
+  }
+  for (const a of list) {
+    mainMessages += Number.isInteger(a.mainAgentUsage?.messages) ? a.mainAgentUsage.messages : 0;
+    for (const s of (Array.isArray(a.subagents) ? a.subagents : [])) {
+      subMessages += Number.isInteger(s.messages) ? s.messages : 0;
+    }
+    const model = a.mainAgentUsage?.model || a.mainAgent?.model;
+    if (typeof model === 'string' && model) {
+      for (const part of model.split(',')) {
+        const name = part.trim();
+        if (name) models.add(name);
+      }
+    }
+  }
+  const mainCompleteness = OBSERVED_FIELDS.every((f) => mainStatuses[f] === 'COMPLETE') && mainMessages > 0 ? 'COMPLETE'
+    : (OBSERVED_FIELDS.some((f) => mainStatuses[f] !== 'NONE') || mainMessages > 0 ? 'PARTIAL' : 'NONE');
+  const subCompleteness = !anySub ? 'NONE' : (OBSERVED_FIELDS.every((f) => subStatuses[f] === 'COMPLETE') ? 'COMPLETE' : (OBSERVED_FIELDS.some((f) => subStatuses[f] !== 'NONE') ? 'PARTIAL' : 'NONE'));
+  const combinedParts = {};
+  let combinedAvailable = true;
+  for (const f of OBSERVED_FIELDS) {
+    if (mainParts[f] === null || (anySub && subParts[f] === null)) { combinedAvailable = false; combinedParts[f] = null; }
+    else combinedParts[f] = mainParts[f] + (anySub ? subParts[f] : 0);
+  }
+  return {
+    anySub, mainParts, subParts, mainStatuses, subStatuses, mainMessages, subMessages,
+    mainModel: [...models].sort().join(', ') || null,
+    mainCompleteness, subCompleteness, combinedParts, combinedAvailable,
+  };
+}
+
 function aggregateAccounting(turnAccountings, { runtime = 'claude', resumed = false } = {}) {
   if (runtime !== 'claude') return agyAccounting();
-  const list = (Array.isArray(turnAccountings) ? turnAccountings : []).filter(Boolean);
+  const list = Array.isArray(turnAccountings) ? turnAccountings.slice() : [];
   if (!list.length) return emptyAccounting('claude');
-  if (list.length === 1) return { ...list[0], turnCount: 1, aggregationMode: 'single-invocation' };
+  if (list.length === 1) return list[0] && typeof list[0] === 'object' ? normalizeSingleAccounting(list[0]) : emptyAccounting('claude');
   const verified = verifyCumulativeResume(list, resumed);
-  if (verified) {
-    const last = verified.last; const hasSub = verified.obs.anySub;
-    const mainUsage = usageFromParts({ inputTokens: verified.obs.main.inputTokens, outputTokens: verified.obs.main.outputTokens, cacheCreationInputTokens: verified.obs.main.cacheCreationInputTokens, cacheReadInputTokens: verified.obs.main.cacheReadInputTokens });
-    const subUsage = hasSub ? usageFromParts({ inputTokens: verified.obs.sub.inputTokens, outputTokens: verified.obs.sub.outputTokens, cacheCreationInputTokens: verified.obs.sub.cacheCreationInputTokens, cacheReadInputTokens: verified.obs.sub.cacheReadInputTokens }) : usageNull();
-    const subagents = list.flatMap((a, idx) => (Array.isArray(a.subagents) ? a.subagents : []).map((s) => ({ ...s, turn: idx + 1 })));
-    const alloc = deriveResidual(last.wholeTreeUsage, mainUsage, hasSub ? subUsage : usageNull(), hasSub, list.some((a) => (a.dedupe?.assistantConflicts || 0) > 0) || last.agentAllocationStatus === 'INVALID');
-    const models = [...new Set(list.flatMap((a) => (a.mainAgent?.model ? String(a.mainAgent.model).split(', ') : [])))].filter(Boolean).sort();
+  if (verified.aggregationAllowed) {
+    const last = list[list.length - 1];
+    const lastWt = last.wholeTreeUsage || {};
+    const wtTokens = { inputTokens: lastWt.inputTokens ?? null, outputTokens: lastWt.outputTokens ?? null, cacheCreationInputTokens: lastWt.cacheCreationInputTokens ?? null, cacheReadInputTokens: lastWt.cacheReadInputTokens ?? null };
+    const wtBase = wholeUsageFromParts(wtTokens);
+    const cost = v3CostFromAccounting(last);
+    const obs = combineTurnsObserved(list);
+    const mainUsage = {
+      ...observedUsageFromParts(obs.mainParts),
+      messages: obs.mainMessages, model: obs.mainModel, completeness: obs.mainCompleteness,
+      fieldProvenance: observedFieldProvenance(obs.mainStatuses),
+    };
+    const subUsage = obs.anySub
+      ? { ...observedUsageFromParts(obs.subParts), fieldProvenance: observedFieldProvenance(obs.subStatuses) }
+      : { ...observedNull(), fieldProvenance: observedFieldProvenance() };
+    const subagents = list.flatMap((a, idx) => (Array.isArray(a.subagents) ? a.subagents : []).map((s) => normalizeObservedAgent(s, idx + 1)));
+    const residualParts = { inputTokens: null, cacheCreationInputTokens: null, cacheReadInputTokens: null };
+    let invalid = list.some((a) => a.agentAllocationStatus === 'INVALID' || ((a.dedupe && a.dedupe.assistantConflicts) || 0) > 0);
+    let residualNonZero = false;
+    for (const f of OBSERVED_FIELDS) {
+      const wholeVal = wtTokens[f]; const mainVal = obs.mainParts[f]; const subVal = obs.anySub ? obs.subParts[f] : 0;
+      if (typeof wholeVal !== 'number' || mainVal === null || subVal === null) continue;
+      const diff = wholeVal - (mainVal + subVal);
+      if (diff < 0) invalid = true;
+      else { residualParts[f] = diff; if (diff !== 0) residualNonZero = true; }
+    }
+    const residualStatuses = {};
+    for (const f of OBSERVED_FIELDS) residualStatuses[f] = residualParts[f] !== null ? 'COMPLETE' : 'PARTIAL';
+    const observedEvidence = obs.mainMessages > 0 || subagents.length > 0;
+    const allocStatus = invalid ? 'INVALID' : (!observedEvidence ? 'NONE' : 'PARTIAL');
+    const perModelUsage = last.perModelUsage && typeof last.perModelUsage === 'object' ? Object.fromEntries(Object.entries(last.perModelUsage).map(([name, m]) => {
+      const u = wholeUsageFromParts({ inputTokens: m?.inputTokens ?? null, outputTokens: m?.outputTokens ?? null, cacheCreationInputTokens: m?.cacheCreationInputTokens ?? null, cacheReadInputTokens: m?.cacheReadInputTokens ?? null });
+      return [name, { ...u, costUSD: typeof m?.costUSD === 'number' ? m.costUSD : null, provider: m?.provider ?? null, costBasis: m?.costBasis ?? null, canonicalModel: m?.canonicalModel ?? null, fieldProvenance: wholeFieldProvenance(u) }];
+    })) : null;
     const reasons = [...new Set([
       ...list.flatMap((a) => a.reasons || []).filter((r) => /declared subagent|missing|conflict|unidentified|session|gap/i.test(r)),
-      ...(alloc.status === 'PARTIAL' && !hasSub ? ['agent allocation partial: no subagent events observed (subagent usage not claimed zero)'] : []),
-      ...(alloc.status === 'INVALID' ? ['observed combined split exceeds the cumulative whole-tree aggregate'] : []),
+      ...(allocStatus === 'PARTIAL' ? [`agent allocation partial: per-agent output is UNKNOWN (${OBSERVED_OUTPUT_REASON})${residualNonZero ? '; unallocated input/cache remains' : ''}${!obs.anySub ? '; no subagent events observed (subagent usage not claimed zero)' : ''}`] : []),
+      ...(allocStatus === 'INVALID' ? ['observed combined split exceeds the cumulative whole-tree aggregate or assistant conflicts exist'] : []),
     ])];
     return {
-      ...last, turnCount: list.length, aggregationMode: 'cumulative-resume',
+      ...normalizeSingleAccounting(last),
+      turnCount: list.length, aggregationMode: 'cumulative-resume',
+      sessionId: list[0].sessionId, sessionIds: [list[0].sessionId], sessionIdentity: 'COMPLETE',
+      accountingStatus: 'COMPLETE', accountingValidity: 'VALID', wholeTreeStatus: 'COMPLETE',
+      aggregationCompleteness: 'COMPLETE', schemaValidity: 'VALID',
       mainAgentUsage: mainUsage,
-      mainAgent: { agentId: 'main', ...mainUsage, messages: list.reduce((s, a) => s + (a.mainAgent?.messages || 0), 0), model: models.length ? models.join(', ') : null, completeness: list.every((a) => a.mainAgent?.completeness === 'COMPLETE') ? 'COMPLETE' : 'PARTIAL', provenance: 'combined observed assistant.message.usage across turns (deduped per session + parent_tool_use_id + message.id)' },
+      mainAgent: { ...mainUsage, agentId: 'main', provenance: 'combined observed assistant.message.usage input/cache across turns (deduped per session + parent_tool_use_id + message.id; output placeholder ignored)' },
       subagents, subagentUsage: subUsage,
-      unallocatedUsage: { ...alloc.residual, basis: 'cumulative final wholeTreeUsage - combined observed mainAgentUsage/subagentUsage' },
-      agentAllocationStatus: alloc.status,
-      cost: { ...last.cost, reasons: [] },
-      provenance: { ...(last.provenance || {}), tokens: 'final cumulative result.modelUsage[model] summed across all models (resumed conversation; earlier turns included)', split: 'combined observed assistant.message.usage across turns', cost: 'final cumulative result.total_cost_usd reconciled with sum(modelUsage[].costUSD)', multiTurn: 'cumulative-resume: final snapshot includes earlier turns; per-turn deltas derived, not summed' },
-      dedupe: { ...(last.dedupe || {}), turnCount: list.length, turnAccountingStatuses: list.map((a) => a.accountingStatus), multiTurn: 'cumulative-resume', cumulativeVerified: true },
+      unallocatedUsage: { ...observedUsageFromParts(residualParts), basis: 'final cumulative wholeTreeUsage - combined observed mainAgentUsage/subagentUsage (input/cache only; per-agent output UNKNOWN)', fieldProvenance: observedFieldProvenance(residualStatuses) },
+      agentAllocationStatus: allocStatus,
+      wholeTreeUsage: { ...wtBase, runtimeEstimatedCostUsd: cost.runtimeEstimatedCostUsd, fieldProvenance: wholeFieldProvenance(wtBase) },
+      runtimeEstimatedCostUsd: cost.runtimeEstimatedCostUsd,
+      perModelUsage,
+      cost: { ...cost, reasons: [] },
+      provenance: {
+        tokens: 'final cumulative result.modelUsage[model] summed across all models (resumed conversation; earlier turns included)',
+        split: 'combined observed assistant.message.usage input/cache across turns (output placeholder ignored)',
+        cost: 'final cumulative result.total_cost_usd reconciled with sum(result.modelUsage[].costUSD)',
+        multiTurn: 'cumulative-resume: final snapshot includes earlier turns; per-turn deltas derived, not summed',
+      },
+      dedupe: { ...(last.dedupe || {}), turnCount: list.length, turnAccountingStatuses: list.map((a) => a.accountingStatus), multiTurn: 'cumulative-resume', cumulativeVerified: true, snapshotVerificationStatus: (last.resultSnapshotVerification && last.resultSnapshotVerification.status) || 'VERIFIED' },
+      resultSnapshotVerification: last.resultSnapshotVerification || { status: 'VERIFIED', snapshotCount: list.length, completeFields: true, sameSession: true, noDisappearingModels: true, monotonicTokens: true, monotonicCost: true, usedSnapshot: true, reasons: [] },
+      resumeVerification: verified,
       reasons,
     };
   }
   const base = emptyAccounting('claude');
   base.turnCount = list.length;
   base.aggregationMode = 'withheld-unverified';
-  base.sessionIds = [...new Set(list.flatMap((a) => (Array.isArray(a.sessionIds) && a.sessionIds.length ? a.sessionIds : (a.sessionId ? [a.sessionId] : []))))].sort();
-  base.sessionId = list[0].sessionId || base.sessionIds[0] || null;
-  base.sessionIdentity = list.every((a) => a.sessionIdentity === 'COMPLETE') ? 'COMPLETE' : 'PARTIAL';
+  base.sessionIds = [...new Set(list.flatMap((a) => {
+    if (!a) return [];
+    return Array.isArray(a.sessionIds) && a.sessionIds.length ? a.sessionIds : (a.sessionId ? [a.sessionId] : []);
+  }).filter(Boolean))].sort();
+  base.sessionId = (list[0] && list[0].sessionId) || base.sessionIds[0] || null;
+  base.sessionIdentity = list.every((a) => a && a.sessionIdentity === 'COMPLETE') ? 'COMPLETE' : 'PARTIAL';
   base.accountingStatus = 'UNKNOWN';
   base.wholeTreeStatus = 'UNKNOWN';
   base.agentAllocationStatus = 'UNKNOWN';
   base.aggregationCompleteness = 'UNKNOWN';
   base.accountingValidity = 'UNKNOWN';
-  base.schemaValidity = list.every((a) => a.schemaValidity === 'VALID') ? 'VALID' : (list.some((a) => a.schemaValidity === 'INVALID') ? 'INVALID' : 'UNKNOWN');
+  base.schemaValidity = list.every((a) => a && a.schemaValidity === 'VALID') ? 'VALID' : (list.some((a) => a && a.schemaValidity === 'INVALID') ? 'INVALID' : 'UNKNOWN');
   base.provenance = { tokens: 'per-turn result.modelUsage kept in turns[].accounting', split: 'per-turn assistant.message.usage kept in turns[].accounting', cost: 'per-turn result.total_cost_usd kept in turns[].accounting', multiTurn: 'withheld: cumulative resume scope is not verified' };
-  base.cost = unknownCost({ costScope: null, costAccountingStatus: 'UNKNOWN', reasons: ['multi-turn aggregation withheld'] });
-  base.dedupe = { turnCount: list.length, turnAccountingStatuses: list.map((a) => a.accountingStatus), multiTurn: 'withheld-unverified' };
-  base.reasons = ['multiple CLI invocations (resumed/multi-turn): resume cumulative scope is not verified (same session, monotonic snapshots, combined observed within final snapshot), so per-turn values are kept in turns[].accounting and are not summed'];
+  base.cost = costUnknown({ runtimeEstimateConsistency: 'NONE', costScope: null, reasons: ['multi-turn aggregation withheld'] });
+  base.dedupe = { turnCount: list.length, turnAccountingStatuses: list.map((a) => (a && a.accountingStatus) || null), multiTurn: 'withheld-unverified', snapshotVerificationStatus: verified.status };
+  base.resumeVerification = verified;
+  base.reasons = [`multiple CLI invocations (resumed/multi-turn): cumulative resume scope is not verified (${verified.reasons.slice(0, 3).join('; ')}); per-turn values are kept in turns[].accounting and are not summed`];
   return base;
 }
 
+const ACCEPTANCE_PROFILES = ['QUICK', 'COORDINATED', 'FULL'];
+const FULL_MANDATORY_AGENTS = ['pm-architect', 'backend-engineer', 'spec-compliance-reviewer', 'quality-unslop-reviewer', 'qa-engineer'];
+const COORDINATED_AGENTS = ['backend-engineer', 'frontend-engineer'];
+
 function evaluateAcceptance({ status, checks, scenario }) {
   const policy = scenario && typeof scenario === 'object' && scenario.acceptance && typeof scenario.acceptance === 'object' ? scenario.acceptance : {};
-  const required = Array.isArray(policy.requiredChecks) && policy.requiredChecks.length ? policy.requiredChecks : Object.keys(checks || {});
+  const profile = scenario && typeof scenario === 'object' ? scenario.profile : undefined;
+  const policyReasons = [];
+  const policyValidShape = Boolean(scenario && typeof scenario === 'object' && scenario.acceptance && typeof scenario.acceptance === 'object');
+  if (!policyValidShape) policyReasons.push('scenario acceptance policy missing');
+  if (!ACCEPTANCE_PROFILES.includes(profile)) policyReasons.push(`unrecognized scenario profile: ${JSON.stringify(profile)}`);
+  const required = Array.isArray(policy.requiredChecks) ? policy.requiredChecks : [];
+  if (!required.length) policyReasons.push('requiredChecks must be a non-empty array');
+  if (required.some((c) => typeof c !== 'string' || !c.trim())) policyReasons.push('requiredChecks must contain non-empty strings');
+  if (new Set(required).size !== required.length) policyReasons.push('requiredChecks must be unique');
+  if (typeof policy.reviewRequired !== 'boolean') policyReasons.push('reviewRequired must be a boolean');
+  if (typeof policy.qaRequired !== 'boolean') policyReasons.push('qaRequired must be a boolean');
+  const expectAgents = Array.isArray(scenario?.expectAllAgents) ? scenario.expectAllAgents : [];
   const reviewRequired = policy.reviewRequired === true;
   const qaRequired = policy.qaRequired === true;
-  const reviewPass = null; const qaPass = null;
+  if (profile === 'FULL') {
+    for (const a of FULL_MANDATORY_AGENTS) if (!expectAgents.includes(a)) policyReasons.push(`FULL requires expected agent ${a}`);
+    if (!(Number.isInteger(scenario?.approvalAfterTurn) && scenario.approvalAfterTurn >= 1)) policyReasons.push('FULL requires an approval gate turn (approvalAfterTurn)');
+    if (!required.includes('gateBeforeEdits')) policyReasons.push('FULL requiredChecks must include gateBeforeEdits');
+    if (policy.reviewRequired !== true) policyReasons.push('FULL requires reviewRequired: true');
+    if (policy.qaRequired !== true) policyReasons.push('FULL requires qaRequired: true');
+  } else if (profile === 'COORDINATED') {
+    for (const a of COORDINATED_AGENTS) if (!expectAgents.includes(a)) policyReasons.push(`COORDINATED requires expected agent ${a}`);
+    if (policy.reviewRequired !== false) policyReasons.push('COORDINATED requires reviewRequired: false');
+    if (policy.qaRequired !== false) policyReasons.push('COORDINATED requires qaRequired: false');
+  } else if (profile === 'QUICK') {
+    if (policy.reviewRequired !== false) policyReasons.push('QUICK requires reviewRequired: false');
+    if (policy.qaRequired !== false) policyReasons.push('QUICK requires qaRequired: false');
+  }
+  const rawRules = policy.profileRules;
+  if (rawRules !== undefined) {
+    if (!rawRules || typeof rawRules !== 'object' || Array.isArray(rawRules)) policyReasons.push('profileRules must be an object when present');
+    else {
+      if (rawRules.profile !== undefined && rawRules.profile !== profile) policyReasons.push(`profileRules.profile ${JSON.stringify(rawRules.profile)} does not match scenario profile ${JSON.stringify(profile)}`);
+      if (rawRules.requiredAgents !== undefined) {
+        if (!Array.isArray(rawRules.requiredAgents) || rawRules.requiredAgents.some((a) => typeof a !== 'string')) policyReasons.push('profileRules.requiredAgents must be an array of strings');
+        else for (const a of rawRules.requiredAgents) if (!expectAgents.includes(a)) policyReasons.push(`profileRules requires agent ${a} absent from scenario expectAllAgents`);
+      }
+      if (rawRules.approvalGate !== undefined && rawRules.approvalGate !== Boolean(scenario?.approvalAfterTurn)) policyReasons.push('profileRules.approvalGate does not match scenario approvalAfterTurn');
+      if (rawRules.reviewRequired !== undefined && rawRules.reviewRequired !== policy.reviewRequired) policyReasons.push('profileRules.reviewRequired does not match acceptance.reviewRequired');
+      if (rawRules.qaRequired !== undefined && rawRules.qaRequired !== policy.qaRequired) policyReasons.push('profileRules.qaRequired does not match acceptance.qaRequired');
+    }
+  }
+  const policyValid = policyReasons.length === 0;
+  const effectiveRequired = required.length ? required : Object.keys(checks || {});
   const scenarioPass = status === 'PASS';
-  const acceptedTask = Boolean(scenarioPass && required.every((c) => checks && checks[c] === true)
-    && (!reviewRequired || reviewPass === true) && (!qaRequired || qaPass === true));
+  const scenarioAccepted = Boolean(policyValid && scenarioPass && effectiveRequired.length > 0 && effectiveRequired.every((c) => checks && checks[c] === true));
+  const reviewAccepted = null; const qaAccepted = null;
+  const fullyAcceptedTask = Boolean(scenarioAccepted && (!reviewRequired || reviewAccepted === true) && (!qaRequired || qaAccepted === true));
+  const fullyAcceptedTaskStatus = fullyAcceptedTask ? 'ACCEPTED' : (scenarioAccepted ? 'NOT_EVALUATED' : 'NOT_ACCEPTED');
+  const defaultRules = {
+    profile, requiredAgents: profile === 'FULL' ? [...FULL_MANDATORY_AGENTS] : profile === 'COORDINATED' ? [...COORDINATED_AGENTS] : [],
+    approvalGate: Boolean(scenario?.approvalAfterTurn), reviewRequired, qaRequired,
+  };
   return {
-    policy: 'automated-scenario-checks', scenarioPass, acceptedTask, requiredChecks: required,
-    reviewPass, reviewStatus: 'NOT_EVALUATED', reviewRequired,
-    qaPass, qaStatus: 'NOT_EVALUATED', qaRequired,
-    basis: typeof policy.basis === 'string' ? policy.basis : 'automated scenario checks only; independent reviewer and QA verdicts are not captured',
+    policy: 'automated-scenario-checks',
+    scenarioPass,
+    scenarioAccepted,
+    requiredChecks: effectiveRequired,
+    reviewAccepted, reviewStatus: 'NOT_EVALUATED', reviewRequired,
+    qaAccepted, qaStatus: 'NOT_EVALUATED', qaRequired,
+    fullyAcceptedTask, fullyAcceptedTaskStatus,
+    policyValid, policyReasons,
+    profileRules: rawRules && typeof rawRules === 'object' && !Array.isArray(rawRules) ? { ...rawRules } : defaultRules,
+    basis: typeof policy.basis === 'string' ? policy.basis : 'automated scenario checks only; independent reviewer and QA verdicts are not evaluated by this harness',
   };
 }
+
 
 const PROBES = {
   Q: `const r=await get('/api/items/9999');const ok=await get('/api/items/1');
@@ -819,9 +1375,19 @@ function referenceSrcChange(key) {
 
 function tokensFromAccounting(acct) {
   const w = acct?.wholeTreeUsage;
-  if (!w || ![w.inputTokens, w.outputTokens, w.cacheCreationInputTokens, w.cacheReadInputTokens].some((v) => v !== null)) return null;
-  return { input: w.inputTokens, output: w.outputTokens, cacheCreation: w.cacheCreationInputTokens, cacheRead: w.cacheReadInputTokens,
-    nonCached: w.nonCached, processed: w.processed, costUsd: typeof acct.cost?.providerReportedCost === 'number' ? acct.cost.providerReportedCost : null };
+  if (!w || ![w.inputTokens, w.outputTokens, w.cacheCreationInputTokens, w.cacheReadInputTokens].some((v) => v !== null && v !== undefined)) return null;
+  let cost = null;
+  if (acct.cost && typeof acct.cost === 'object') {
+    if (typeof acct.cost.runtimeEstimatedCostUsd === 'number' && Number.isFinite(acct.cost.runtimeEstimatedCostUsd)) cost = acct.cost.runtimeEstimatedCostUsd;
+    else if (typeof acct.cost.providerReportedCost === 'number' && Number.isFinite(acct.cost.providerReportedCost)) cost = acct.cost.providerReportedCost;
+  }
+  if (cost === null && typeof acct.runtimeEstimatedCostUsd === 'number' && Number.isFinite(acct.runtimeEstimatedCostUsd)) cost = acct.runtimeEstimatedCostUsd;
+  if (cost === null && typeof acct.totalCostUsd === 'number' && Number.isFinite(acct.totalCostUsd)) cost = acct.totalCostUsd;
+  if (cost === null && typeof w.runtimeEstimatedCostUsd === 'number' && Number.isFinite(w.runtimeEstimatedCostUsd)) cost = w.runtimeEstimatedCostUsd;
+  if (cost === null && typeof w.totalCostUsd === 'number' && Number.isFinite(w.totalCostUsd)) cost = w.totalCostUsd;
+  return { input: w.inputTokens ?? null, output: w.outputTokens ?? null, cacheCreation: w.cacheCreationInputTokens ?? null, cacheRead: w.cacheReadInputTokens ?? null,
+    nonCached: w.nonCached ?? null, processed: w.processed ?? null,
+    runtimeEstimatedCostUsd: cost, providerInvoiceCostUsd: null };
 }
 
 async function runOnce(runtime, key, model, n, outDir, deps = {}) {
@@ -931,21 +1497,21 @@ async function runOnce(runtime, key, model, n, outDir, deps = {}) {
     return {
       nonCached: w?.nonCached ?? null, processed: w?.processed ?? null, input: w?.inputTokens ?? null, output: w?.outputTokens ?? null,
       cacheCreation: w?.cacheCreationInputTokens ?? null, cacheRead: w?.cacheReadInputTokens ?? null, thinking: sum('thinking'),
-      costUsd: typeof accounting.totalCostUsd === 'number' ? Math.round(accounting.totalCostUsd * 10000) / 10000 : null,
+      runtimeEstimatedCostUsd: typeof accounting.runtimeEstimatedCostUsd === 'number' && Number.isFinite(accounting.runtimeEstimatedCostUsd) ? Math.round(accounting.runtimeEstimatedCostUsd * 10000) / 10000 : null,
     };
   })() : (() => {
-    const c = sum('costUsd');
+    const c = sum('runtimeEstimatedCostUsd');
     return { nonCached: sum('nonCached'), processed: sum('processed'), input: sum('input'), output: sum('output'), cacheCreation: sum('cacheCreation'), cacheRead: sum('cacheRead'), thinking: sum('thinking'),
-      costUsd: c === null ? null : Math.round(c * 10000) / 10000 };
+      runtimeEstimatedCostUsd: c === null ? null : Math.round(c * 10000) / 10000 };
   })();
   const record = {
-    schema_version: 2, arm, run_id: runId, status, started, finished: new Date().toISOString(),
+    schema_version: 3, arm, run_id: runId, status, started, finished: new Date().toISOString(),
     cache: { controlled: warm, experiment: warm ? 'warm' : 'uncontrolled', method: warm ? 'warm-up turn in the same directory immediately before the measured turns' : null, warmup, firstTurnNonCached: turns[0]?.tokens?.nonCached ?? null, readShareOfProcessed: totalValues.processed && totalValues.cacheRead !== null ? Math.round((totalValues.cacheRead / totalValues.processed) * 1000) / 1000 : null },
     repo: { head: ver('git', ['rev-parse', 'HEAD']), dirty: ver('git', ['status', '--porcelain', '--untracked-files=no']) !== '' },
     runtime: { name: runtime, version: ver(runtime === 'claude' ? CLAUDE_BIN : 'agy', ['--version']) }, permissions: runtime === 'claude' ? PERMISSIONS : 'agy-flags', model,
     scenario: key, profile: sc.profile, timeoutSecondsPerTurn: sc.timeoutSecondsPerTurn,
     totals: { durationS: Math.round(turns.reduce((a, t) => a + t.durationS, 0) * 10) / 10, nonCached: totalValues.nonCached, processed: totalValues.processed, input: totalValues.input, output: totalValues.output, cacheCreation: totalValues.cacheCreation, cacheRead: totalValues.cacheRead,
-      thinking: totalValues.thinking, costUsd: totalValues.costUsd, agentsInvoked: invoked, toolInvocations: turns.reduce((a, t) => a + Object.values(t.toolCounts).reduce((x, y) => x + y, 0), 0), retries: turns.reduce((a, t) => a + t.retries, 0), permissionDenials: turns.reduce((a, t) => a + t.permissionDenials.length, 0) },
+      thinking: totalValues.thinking, runtimeEstimatedCostUsd: totalValues.runtimeEstimatedCostUsd, providerInvoiceCostUsd: null, agentsInvoked: invoked, toolInvocations: turns.reduce((a, t) => a + Object.values(t.toolCounts).reduce((x, y) => x + y, 0), 0), retries: turns.reduce((a, t) => a + t.retries, 0), permissionDenials: turns.reduce((a, t) => a + t.permissionDenials.length, 0) },
     accounting, acceptance,
     artifacts: { patch: patchFile },
     verification: { baselineTests: baseline, finalTests: final, probes, checks, stage, methodology },
@@ -964,47 +1530,152 @@ function summarize(dir) {
     const r = JSON.parse(fs.readFileSync(path.join(dir, f), 'utf8'));
     (groups[`${r.runtime.name} | ${r.model} | ${r.scenario} (${r.profile})${r.arm === 'direct' ? ' [direct]' : ''} | ${String(r.repo?.head || 'unknown').slice(0, 7)}${r.repo?.dirty ? '+dirty' : ''}${cacheExp(r) === 'warm' ? ' | cache:warm' : ''}`] ||= []).push(r);
   }
+  const round4 = (v) => Math.round(v * 1e4) / 1e4;
+  const accountingKind = (r) => {
+    if (!r || !r.accounting) return 'legacy';
+    const a = r.accounting;
+    const v3 = 'runtimeEstimatedCostUsd' in a || (a.cost && typeof a.cost === 'object' && 'runtimeEstimateConsistency' in a.cost) || 'resultSnapshotVerification' in a;
+    return v3 ? 'v3' : 'v2';
+  };
+  // Complete reconciled cost of an attempt, or null when unavailable; never 0 for a missing value.
+  const recordCost = (r) => {
+    if (r.accounting) {
+      const a = r.accounting;
+      if (a.accountingStatus !== 'COMPLETE' || a.wholeTreeStatus !== 'COMPLETE') return null;
+      if (accountingKind(r) === 'v3') {
+        return a.cost && a.cost.runtimeEstimateConsistency === 'RECONCILED'
+          && typeof a.cost.runtimeEstimatedCostUsd === 'number' && Number.isFinite(a.cost.runtimeEstimatedCostUsd) && a.cost.runtimeEstimatedCostUsd >= 0 ? a.cost.runtimeEstimatedCostUsd : null;
+      }
+      return a.cost && a.cost.costAccountingStatus === 'COMPLETE'
+        && typeof a.cost.providerReportedCost === 'number' && Number.isFinite(a.cost.providerReportedCost) && a.cost.providerReportedCost >= 0 ? a.cost.providerReportedCost : null;
+    }
+    const t = r.totals || {};
+    if (typeof t.runtimeEstimatedCostUsd === 'number' && Number.isFinite(t.runtimeEstimatedCostUsd) && t.runtimeEstimatedCostUsd >= 0) return t.runtimeEstimatedCostUsd;
+    if (typeof t.costUsd === 'number' && Number.isFinite(t.costUsd) && t.costUsd >= 0) return t.costUsd;
+    return null;
+  };
+  const v3CostConsistency = (r) => {
+    if (!r.accounting) return null;
+    if (accountingKind(r) === 'v3') {
+      const c = r.accounting.cost && r.accounting.cost.runtimeEstimateConsistency;
+      return ['RECONCILED', 'MISMATCH', 'PARTIAL', 'NONE', 'INVALID'].includes(c) ? c : 'NONE';
+    }
+    const s = r.accounting.cost && r.accounting.cost.costAccountingStatus;
+    if (s === 'COMPLETE') return 'RECONCILED';
+    if (s === 'PARTIAL' || s === 'MISMATCH' || s === 'INVALID' || s === 'NONE') return s;
+    return 'NONE';
+  };
+  const normalizeAcceptance = (r) => {
+    const acc = r.acceptance && typeof r.acceptance === 'object' ? r.acceptance : null;
+    if (acc && 'scenarioAccepted' in acc) {
+      const scenarioPass = acc.scenarioPass === true;
+      const scenarioAccepted = acc.policyValid !== false && acc.scenarioAccepted === true;
+      const reviewOk = !acc.reviewRequired || acc.reviewAccepted === true;
+      const qaOk = !acc.qaRequired || acc.qaAccepted === true;
+      const fully = scenarioAccepted && reviewOk && qaOk;
+      const reviewVerdict = acc.reviewAccepted !== undefined ? acc.reviewAccepted : null;
+      const qaVerdict = acc.qaAccepted !== undefined ? acc.qaAccepted : null;
+      return { scenarioPass, scenarioAccepted, fullyAcceptedTask: fully,
+        fullyAcceptedTaskStatus: fully ? 'ACCEPTED' : (scenarioAccepted ? 'NOT_EVALUATED' : 'NOT_ACCEPTED'),
+        reviewEvaluated: reviewVerdict !== null && reviewVerdict !== undefined, reviewAccepted: reviewVerdict === true,
+        qaEvaluated: qaVerdict !== null && qaVerdict !== undefined, qaAccepted: qaVerdict === true,
+        basis: typeof acc.basis === 'string' ? acc.basis : 'automated scenario checks only; reviewer and QA verdicts not captured' };
+    }
+    if (acc && 'acceptedTask' in acc) {
+      const scenarioAccepted = acc.acceptedTask === true;
+      const fully = scenarioAccepted && r.profile !== 'FULL';
+      return { scenarioPass: acc.scenarioPass === true, scenarioAccepted, fullyAcceptedTask: fully,
+        fullyAcceptedTaskStatus: fully ? 'ACCEPTED' : (scenarioAccepted ? 'NOT_EVALUATED' : 'NOT_ACCEPTED'),
+        reviewEvaluated: acc.reviewPass !== null && acc.reviewPass !== undefined, reviewAccepted: acc.reviewPass === true,
+        qaEvaluated: acc.qaPass !== null && acc.qaPass !== undefined, qaAccepted: acc.qaPass === true,
+        basis: typeof acc.basis === 'string' ? acc.basis : 'v2 acceptance: acceptedTask mapped to scenarioAccepted; independent reviewer and QA verdicts are not evaluated by this harness' };
+    }
+    const passed = r.status === 'PASS';
+    const fully = passed && r.profile !== 'FULL';
+    return { scenarioPass: passed, scenarioAccepted: passed, fullyAcceptedTask: fully,
+      fullyAcceptedTaskStatus: fully ? 'ACCEPTED' : (passed ? 'NOT_EVALUATED' : 'NOT_ACCEPTED'),
+      reviewEvaluated: false, reviewAccepted: false, qaEvaluated: false, qaAccepted: false,
+      basis: `legacy record: status ${typeof r.status === 'string' ? r.status : 'UNKNOWN'} ${passed ? 'treated as automated scenario pass' : 'not treated as a scenario pass'}; no acceptance object` };
+  };
   const rows = Object.entries(groups).map(([k, rs]) => {
+    const statuses = ['PASS', 'FAIL', 'BLOCKED', 'ERROR', 'TIMEOUT'];
     const done = rs.filter((r) => r.status === 'PASS' || r.status === 'FAIL');
     const col = (f) => done.map(f).filter((v) => v != null);
     const range = (v) => (v.length ? { min: Math.min(...v), max: Math.max(...v) } : null);
     const share = (r) => r.cache?.readShareOfProcessed ?? (r.runtime.name === 'claude' && r.totals.processed ? Math.round((r.totals.cacheRead / r.totals.processed) * 1000) / 1000 : null);
     const agy = rs.some((r) => r.runtime.name === 'agy');
-    const hasAcc = (r) => Boolean(r.acceptance && typeof r.acceptance === 'object');
-    const scenarioPassed = (r) => (hasAcc(r) ? r.acceptance.scenarioPass === true : r.status === 'PASS');
-    const acceptedTask = (r) => (hasAcc(r) ? r.acceptance.acceptedTask === true : r.status === 'PASS');
-    const reviewEval = rs.filter((r) => hasAcc(r) && r.acceptance.reviewPass !== null && r.acceptance.reviewPass !== undefined);
-    const qaEval = rs.filter((r) => hasAcc(r) && r.acceptance.qaPass !== null && r.acceptance.qaPass !== undefined);
-    const acceptedCount = rs.filter(acceptedTask).length;
-    const bases = [...new Set(rs.map((r) => (hasAcc(r) ? r.acceptance.basis : 'legacy record: status PASS treated as automated scenario pass; no acceptance object')))];
-    // New records must have complete, reconciled whole-tree accounting; legacy records keep their provider-reported totals.costUsd and are labelled as legacy.
-    const recordCost = (r) => {
-      if (r.accounting) {
-        const a = r.accounting;
-        return a.accountingStatus === 'COMPLETE' && a.wholeTreeStatus === 'COMPLETE' && a.cost?.costAccountingStatus === 'COMPLETE' && typeof a.cost.providerReportedCost === 'number'
-          ? a.cost.providerReportedCost : null;
-      }
-      return typeof r.totals?.costUsd === 'number' && Number.isFinite(r.totals.costUsd) ? r.totals.costUsd : null;
+    const acceptances = rs.map((r) => ({ r, a: normalizeAcceptance(r) }));
+    const scenarioPassCount = acceptances.filter((x) => x.a.scenarioPass).length;
+    const scenarioAcceptedCount = acceptances.filter((x) => x.a.scenarioAccepted).length;
+    const fullyAcceptedCount = acceptances.filter((x) => x.a.fullyAcceptedTask).length;
+    const fullyStatuses = { ACCEPTED: 0, NOT_ACCEPTED: 0, NOT_EVALUATED: 0 };
+    for (const x of acceptances) fullyStatuses[x.a.fullyAcceptedTaskStatus] += 1;
+    const reviewEvaluated = acceptances.filter((x) => x.a.reviewEvaluated).length;
+    const qaEvaluated = acceptances.filter((x) => x.a.qaEvaluated).length;
+    const reviewAcceptedCount = acceptances.filter((x) => x.a.reviewEvaluated && x.a.reviewAccepted).length;
+    const qaAcceptedCount = acceptances.filter((x) => x.a.qaEvaluated && x.a.qaAccepted).length;
+    const bases = [...new Set(acceptances.map((x) => x.a.basis))];
+    const costKinds = rs.map(accountingKind);
+    const costSourceCounts = {
+      accountingV3: costKinds.filter((x) => x === 'v3').length,
+      accountingV2: costKinds.filter((x) => x === 'v2').length,
+      legacy: costKinds.filter((x) => x === 'legacy').length,
+      total: rs.length,
     };
-    const anyAccounting = rs.some((r) => r.accounting);
-    const anyLegacy = rs.some((r) => !r.accounting);
+    const sourceBasis = costSourceCounts.accountingV3 === rs.length
+      ? 'v3 accounting: runtimeEstimatedCostUsd (client-side CLI estimate from its bundled price table, not a provider invoice; RECONCILED required)'
+      : costSourceCounts.accountingV2 === rs.length
+        ? 'v2 accounting: providerReportedCost (result.total_cost_usd reconciled with result.modelUsage; historical field name retained)'
+        : costSourceCounts.legacy === rs.length
+          ? 'legacy: totals.runtimeEstimatedCostUsd / totals.costUsd (runtime-reported provider total_cost_usd)'
+          : 'mixed: v3 runtimeEstimatedCostUsd, v2 providerReportedCost and legacy totals fallback';
     const attemptCosts = rs.map(recordCost);
+    const knownCosts = attemptCosts.filter((v) => v !== null);
     const allCostsKnown = attemptCosts.length > 0 && attemptCosts.every((v) => v !== null);
-    const totalAttemptsCostUsd = allCostsKnown ? Math.round(attemptCosts.reduce((a, b) => a + b, 0) * 1e4) / 1e4 : null;
-    const costPerAcceptedTaskUsd = acceptedCount > 0 && allCostsKnown ? Math.round((attemptCosts.reduce((a, b) => a + b, 0) / acceptedCount) * 1e4) / 1e4 : null;
-    const costBasis = anyAccounting && !anyLegacy ? 'accounting: provider-reported cost (result.total_cost_usd reconciled with result.modelUsage) of all attempts / accepted tasks'
-      : !anyAccounting ? 'legacy: totals.costUsd (provider-reported total_cost_usd) of all attempts / accepted tasks; no accounting object on these records'
-      : 'mixed: accounting records require COMPLETE provider cost; legacy records fall back to totals.costUsd';
+    const totalAttemptsCost = allCostsKnown ? attemptCosts.reduce((a, b) => a + b, 0) : null;
+    const totalAttemptsRuntimeEstimatedCostUsd = totalAttemptsCost === null ? null : round4(totalAttemptsCost);
+    const perAccepted = allCostsKnown && scenarioAcceptedCount > 0 ? round4(totalAttemptsCost / scenarioAcceptedCount) : null;
+    const perFullyAccepted = allCostsKnown && fullyAcceptedCount > 0 ? round4(totalAttemptsCost / fullyAcceptedCount) : null;
+    const perScenarioPass = allCostsKnown && scenarioPassCount > 0 ? round4(totalAttemptsCost / scenarioPassCount) : null;
+    const costCoverageByStatus = {};
+    for (const s of statuses) {
+      const items = rs.filter((r) => r.status === s);
+      const costs = items.map(recordCost);
+      const known = costs.filter((v) => v !== null);
+      costCoverageByStatus[s] = {
+        attempts: items.length,
+        known: known.length,
+        unknown: items.length - known.length,
+        allKnown: items.length === 0 || known.length === items.length,
+        knownCostSumUsd: known.length ? round4(known.reduce((a, b) => a + b, 0)) : (items.length === 0 ? 0 : null),
+      };
+    }
+    const costCoverage = {
+      attempts: rs.length,
+      known: knownCosts.length,
+      unknown: rs.length - knownCosts.length,
+      allKnown: allCostsKnown,
+      knownCostSumUsd: knownCosts.length ? round4(knownCosts.reduce((a, b) => a + b, 0)) : (rs.length === 0 ? 0 : null),
+      byStatus: costCoverageByStatus,
+    };
+    const runtimeEstimatedCostBasis = `${sourceBasis}; all-attempt metrics include PASS/FAIL/BLOCKED/ERROR/TIMEOUT with known cost and are null if any attempt cost is unknown or the denominator is zero; perPass separately covers finished PASS+FAIL attempts only (BLOCKED/ERROR/TIMEOUT excluded from its numerator) divided by scenario passes`;
     const accounting = (() => {
       const withAcct = rs.filter((r) => r.accounting);
       const statusCount = (s) => withAcct.filter((r) => r.accounting.accountingStatus === s).length;
       const doneAcct = done.filter((r) => r.accounting);
       const medField = (getter) => median(doneAcct.map(getter).filter((v) => v !== null && v !== undefined && Number.isFinite(v)));
-      const usageStats = (prefix) => ({
-        records: doneAcct.filter((r) => { const u = prefix(r); return u && [u.inputTokens, u.outputTokens, u.cacheCreationInputTokens, u.cacheReadInputTokens].some((v) => v !== null && v !== undefined); }).length,
-        inputTokens: medField((r) => prefix(r)?.inputTokens), outputTokens: medField((r) => prefix(r)?.outputTokens),
-        cacheCreationInputTokens: medField((r) => prefix(r)?.cacheCreationInputTokens), cacheReadInputTokens: medField((r) => prefix(r)?.cacheReadInputTokens),
-        nonCached: medField((r) => prefix(r)?.nonCached), processed: medField((r) => prefix(r)?.processed),
+      const usageStats = (prefix, { observed = false } = {}) => ({
+        records: doneAcct.filter((r) => {
+          const u = prefix(r);
+          const fields = observed ? [u?.inputTokens, u?.cacheCreationInputTokens, u?.cacheReadInputTokens] : [u?.inputTokens, u?.outputTokens, u?.cacheCreationInputTokens, u?.cacheReadInputTokens];
+          return fields.some((v) => v !== null && v !== undefined);
+        }).length,
+        inputTokens: medField((r) => prefix(r)?.inputTokens),
+        outputTokens: observed ? null : medField((r) => prefix(r)?.outputTokens),
+        cacheCreationInputTokens: medField((r) => prefix(r)?.cacheCreationInputTokens),
+        cacheReadInputTokens: medField((r) => prefix(r)?.cacheReadInputTokens),
+        nonCached: observed ? null : medField((r) => prefix(r)?.nonCached),
+        processed: observed ? null : medField((r) => prefix(r)?.processed),
       });
       const perModel = {};
       for (const r of doneAcct) for (const [m, u] of Object.entries(r.accounting.perModelUsage && typeof r.accounting.perModelUsage === 'object' ? r.accounting.perModelUsage : {})) {
@@ -1019,20 +1690,26 @@ function summarize(dir) {
         perModelOut[m] = row;
       }
       const allocCount = (s) => doneAcct.filter((r) => r.accounting.agentAllocationStatus === s).length;
+      const consistencyCount = (s) => doneAcct.filter((r) => v3CostConsistency(r) === s).length;
       return {
         recordsWithAccounting: withAcct.length, legacyRecords: rs.length - withAcct.length,
         statuses: { COMPLETE: statusCount('COMPLETE'), PARTIAL: statusCount('PARTIAL'), NONE: statusCount('NONE'), INVALID: statusCount('INVALID'), UNKNOWN: statusCount('UNKNOWN') },
         wholeTreeCompleteRecords: doneAcct.filter((r) => r.accounting.wholeTreeStatus === 'COMPLETE').length,
         completeRecords: doneAcct.filter((r) => r.accounting.accountingStatus === 'COMPLETE').length,
         wholeTree: usageStats((r) => r.accounting.wholeTreeUsage),
-        mainAgentObserved: usageStats((r) => r.accounting.mainAgentUsage),
-        subagentObserved: usageStats((r) => r.accounting.subagentUsage),
-        unallocatedObserved: usageStats((r) => r.accounting.unallocatedUsage),
+        mainAgentObserved: usageStats((r) => r.accounting.mainAgentUsage, { observed: true }),
+        subagentObserved: usageStats((r) => r.accounting.subagentUsage, { observed: true }),
+        unallocatedObserved: usageStats((r) => r.accounting.unallocatedUsage, { observed: true }),
         agentAllocation: { COMPLETE: allocCount('COMPLETE'), PARTIAL: allocCount('PARTIAL'), INVALID: allocCount('INVALID'), NONE: allocCount('NONE'), UNKNOWN: allocCount('UNKNOWN') },
         perModel: perModelOut,
-        cost: { providerReportedRecords: doneAcct.filter((r) => typeof r.accounting.cost?.providerReportedCost === 'number').length,
-          completeRecords: doneAcct.filter((r) => r.accounting.cost?.costAccountingStatus === 'COMPLETE').length,
-          estimatedCostRecords: doneAcct.filter((r) => typeof r.accounting.cost?.estimatedCost === 'number').length },
+        cost: {
+          recordsWithCost: doneAcct.filter((r) => recordCost(r) !== null).length,
+          reconciledRecords: doneAcct.filter((r) => recordCost(r) !== null).length,
+          consistency: { RECONCILED: consistencyCount('RECONCILED'), MISMATCH: consistencyCount('MISMATCH'), PARTIAL: consistencyCount('PARTIAL'), NONE: consistencyCount('NONE'), INVALID: consistencyCount('INVALID') },
+          v2CompleteRecords: doneAcct.filter((r) => r.accounting.cost?.costAccountingStatus === 'COMPLETE' && typeof r.accounting.cost?.providerReportedCost === 'number').length,
+          providerInvoiceRecords: doneAcct.filter((r) => typeof r.accounting.cost?.providerInvoiceCostUsd === 'number').length,
+          estimatedCostRecords: doneAcct.filter((r) => typeof r.accounting.cost?.estimatedCost === 'number').length,
+        },
       };
     })();
     return { group: k, campaign: { commit: String(rs[0].repo?.head || 'unknown'), dirty: rs.some((r) => r.repo?.dirty) }, runs: rs.length, pass: rs.filter((r) => r.status === 'PASS').length, fail: rs.filter((r) => r.status === 'FAIL').length, blocked: rs.filter((r) => r.status === 'BLOCKED').length, error: rs.filter((r) => r.status === 'ERROR').length, timeout: rs.filter((r) => r.status === 'TIMEOUT').length,
@@ -1040,16 +1717,35 @@ function summarize(dir) {
       // Antigravity cache accounting is unverified, so its nonCached and processed are reported as null even where an older record stored a number.
       nonCached: agy ? { median: null, mean: null, note: 'UNVERIFIED accounting' } : { median: median(col((r) => r.totals.nonCached)), mean: mean(col((r) => r.totals.nonCached)), range: range(col((r) => r.totals.nonCached)) },
       processed: agy ? { median: null, mean: null, note: 'UNVERIFIED accounting' } : { median: median(col((r) => r.totals.processed)), mean: mean(col((r) => r.totals.processed)) },
-      // Cost of every finished run (failures included) divided by passes. null when a finished run lacks the value or nothing passed.
+      // Cost of every finished run (failures included) divided by passes; BLOCKED/ERROR/TIMEOUT are excluded from the numerator.
       perPass: (() => {
-        const passes = done.filter((r) => r.status === 'PASS').length;
-        const per = (f) => { const v = done.map(f); return passes && v.length && v.every((x) => x != null) ? Math.round(v.reduce((x, y) => x + y, 0) / passes) : null; };
-        return { passes, costUsd: (() => { const v = done.map((r) => r.totals.costUsd); return passes && v.length && v.every((x) => x != null) ? Math.round((v.reduce((x, y) => x + y, 0) / passes) * 1e4) / 1e4 : null; })(), nonCached: agy ? null : per((r) => r.totals.nonCached) };
+        const passes = scenarioPassCount;
+        const finishedCosts = done.map(recordCost);
+        const known = finishedCosts.length > 0 && finishedCosts.every((v) => v !== null);
+        const costUsd = known && passes > 0 ? round4(finishedCosts.reduce((x, y) => x + y, 0) / passes) : null;
+        const nonCachedValues = done.map((r) => r.totals.nonCached);
+        const nonCached = agy || !passes || !nonCachedValues.length || !nonCachedValues.every((v) => v != null) ? null : Math.round(nonCachedValues.reduce((x, y) => x + y, 0) / passes);
+        return { passes, finishedRuns: done.length, costUsd, nonCached, basis: 'runtime-estimated cost of finished runs (PASS+FAIL only; BLOCKED/ERROR/TIMEOUT excluded from numerator) divided by scenario passes; null when any finished run cost is unknown or no scenario passes' };
       })(),
       // Scenario acceptance is kept separate from reviewer/QA verdicts (which this harness does not capture).
-      acceptance: { scenarioPass: rs.filter(scenarioPassed).length, acceptedTask: acceptedCount, reviewPass: reviewEval.length ? reviewEval.filter((r) => r.acceptance.reviewPass === true).length : null, reviewEvaluated: reviewEval.length,
-        qaPass: qaEval.length ? qaEval.filter((r) => r.acceptance.qaPass === true).length : null, qaEvaluated: qaEval.length, basis: bases.join('; ') },
-      costPerAcceptedTaskUsd, totalAttemptsCostUsd, costPerAcceptedTaskBasis: costBasis,
+      acceptance: {
+        scenarioPass: scenarioPassCount,
+        scenarioAccepted: scenarioAcceptedCount,
+        fullyAcceptedTask: fullyAcceptedCount,
+        fullyAcceptedTaskStatuses: fullyStatuses,
+        reviewAccepted: reviewEvaluated ? reviewAcceptedCount : null,
+        reviewEvaluated,
+        qaAccepted: qaEvaluated ? qaAcceptedCount : null,
+        qaEvaluated,
+        basis: bases.join('; '),
+      },
+      totalAttemptsRuntimeEstimatedCostUsd,
+      runtimeEstimatedCostPerScenarioAcceptedTaskUsd: perAccepted,
+      runtimeEstimatedCostPerFullyAcceptedTaskUsd: perFullyAccepted,
+      runtimeEstimatedCostPerScenarioPassUsd: perScenarioPass,
+      runtimeEstimatedCostBasis,
+      costCoverage,
+      costSourceCounts,
       accounting,
       cache: { controlled: rs.every((r) => r.cache?.controlled === true), experiment: cacheExp(rs[0]), readShareOfProcessed: { median: median(rs.map(share).filter((v) => v != null)) } },
       // Final-result quality from the run's own verification, not from the agent's claims.
@@ -1058,7 +1754,8 @@ function summarize(dir) {
         return { probesPassRate: mean(done.map(frac).filter((v) => v != null)), newTestsMedian: median(done.map((r) => (r.verification?.finalTests?.tests ?? NaN) - (r.verification?.baselineTests?.tests ?? NaN)).filter(Number.isFinite)),
           buildPasses: done.filter((r) => r.verification?.checks?.buildPasses === true).length, buildChecked: done.filter((r) => 'buildPasses' in (r.verification?.checks || {})).length };
       })(),
-      cacheRead: { median: median(col((r) => r.totals.cacheRead)) }, costUsd: { median: median(col((r) => r.totals.costUsd)) },
+      cacheRead: { median: median(col((r) => r.totals.cacheRead)) },
+      runtimeEstimatedCostUsd: { median: median(done.map(recordCost).filter((v) => v !== null)) },
       agents: { median: median(col((r) => r.totals.agentsInvoked.length)) }, tools: { median: median(col((r) => r.totals.toolInvocations)) }, retries: col((r) => r.totals.retries).reduce((a, b) => a + b, 0),
       // Only runs that carry methodology evidence (records made before it was added are left out, not counted as failures).
       methodology: (() => {
@@ -1070,8 +1767,9 @@ function summarize(dir) {
       })() };
   });
   fs.writeFileSync(path.join(dir, 'summary.json'), `${JSON.stringify(rows, null, 2)}\n`);
-  for (const r of rows) console.log(`${r.group}: n=${r.runs} pass=${r.pass} timeout=${r.timeout} blocked=${r.blocked} accepted=${r.acceptance.acceptedTask} costPerAccepted=${r.costPerAcceptedTaskUsd} latency median=${r.latencyS.median}s mean=${r.latencyS.mean?.toFixed(1)}s processed median=${r.processed.median} nonCached median=${r.nonCached.median} cacheReadShare=${r.cache.readShareOfProcessed.median} agents median=${r.agents.median}`);
+  for (const r of rows) console.log(`${r.group}: n=${r.runs} pass=${r.pass} timeout=${r.timeout} blocked=${r.blocked} scenarioAccepted=${r.acceptance.scenarioAccepted} fullyAccepted=${r.acceptance.fullyAcceptedTask} runtimeEstimatedCostPerScenarioAccepted=${r.runtimeEstimatedCostPerScenarioAcceptedTaskUsd} latency median=${r.latencyS.median}s mean=${r.latencyS.mean?.toFixed(1)}s processed median=${r.processed.median} nonCached median=${r.nonCached.median} cacheReadShare=${r.cache.readShareOfProcessed.median} agents median=${r.agents.median}`);
 }
+
 
 if (require.main === module) (async () => {
   if (cmd === 'summarize') return summarize(argv[0]);
@@ -1084,4 +1782,4 @@ if (require.main === module) (async () => {
   }
 })();
 
-module.exports = { HOST_ERROR, tokens, claudeAccounting, aggregateAccounting, incrementalTurnAccountings, evaluateAcceptance, tokensFromAccounting, analyzeTrace, diffStats, referenceSrcChange, probe, summarize, validateApprovalGate, runOnce, claudeArgs, deniedTool, LIMITED_TOOLS, PERMISSIONS };
+module.exports = { HOST_ERROR, tokens, claudeAccounting, aggregateAccounting, incrementalTurnAccountings, verifyCumulativeResume, evaluateAcceptance, tokensFromAccounting, analyzeTrace, diffStats, referenceSrcChange, probe, summarize, validateApprovalGate, runOnce, claudeArgs, deniedTool, LIMITED_TOOLS, PERMISSIONS };

@@ -7,7 +7,8 @@ const cp = require('node:child_process');
 const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
-const { analyzeTrace, diffStats, referenceSrcChange, runOnce } = require('../benchmark/native-e2e/run.js');
+const { analyzeTrace, diffStats, referenceSrcChange, runOnce, evaluateAcceptance } = require('../benchmark/native-e2e/run.js');
+const SCENARIOS = require('../benchmark/native-e2e/scenarios.json');
 
 const DIR = path.join(os.tmpdir(), 'sf-meth-project');
 let n = 0;
@@ -227,7 +228,12 @@ test('a warm-up turn controls cache before the measured turns and its usage stay
     assert.equal(record.cache.controlled, true);
     assert.equal(record.cache.warmup.tokens.input, 1000);
     assert.equal(record.totals.input, 10, 'warm-up tokens are not in the run totals');
-    assert.equal(record.totals.costUsd, 0.01);
+    assert.equal(record.totals.runtimeEstimatedCostUsd, 0.01);
+    assert.equal('costUsd' in record.totals, false, 'v3 totals use runtimeEstimatedCostUsd, not legacy costUsd');
+    assert.equal(record.totals.providerInvoiceCostUsd, null);
+    assert.equal(record.cache.warmup.tokens.runtimeEstimatedCostUsd, 0.01);
+    assert.equal(record.cache.warmup.tokens.providerInvoiceCostUsd, null);
+    assert.equal('costUsd' in record.cache.warmup.tokens, false);
     const cold = await runOnce('claude', 'Q', 'test-model', 2, out, { rawDir: raw, setup: () => { project = repo(); return project; }, runTurn: async () => ({ ...turn([]), result: usage(10, 20) }) });
     assert.equal(cold.cache.controlled, false);
     assert.equal(cold.cache.warmup, null);
@@ -251,31 +257,131 @@ test('runOnce records whole-tree accounting from raw stream events and keeps acc
       runTurn: async () => ({ ...turn(events.map((e) => JSON.stringify(e))), session: 's1' }),
     });
     assert.equal(record.status, 'FAIL');
+    assert.equal(record.schema_version, 3);
     assert.equal(record.accounting.accountingStatus, 'COMPLETE');
     assert.equal(record.accounting.wholeTreeStatus, 'COMPLETE');
+    assert.equal(record.accounting.schemaValidity, 'VALID');
+    assert.equal(record.accounting.accountingValidity, 'VALID');
     assert.equal(record.accounting.agentAllocationStatus, 'PARTIAL', 'observed split leaves 50 output tokens unallocated');
+    assert.equal(record.accounting.sessionIdentity, 'COMPLETE');
+    assert.equal(record.accounting.resultSnapshotVerification.status, 'VERIFIED');
+    assert.equal(record.accounting.resultSnapshotVerification.usedSnapshot, true);
+    assert.equal(record.accounting.dedupe.snapshotVerificationStatus, 'VERIFIED');
     assert.equal(record.totals.input, 15);
     assert.equal(record.totals.output, 200);
     assert.equal(record.totals.cacheCreation, 600);
     assert.equal(record.totals.cacheRead, 2500);
+    assert.equal(record.totals.nonCached, 815);
     assert.equal(record.totals.processed, 3315);
-    assert.equal(record.totals.costUsd, 0.05);
-    assert.equal(record.accounting.mainAgentUsage.outputTokens, 100);
+    assert.equal(record.totals.runtimeEstimatedCostUsd, 0.05);
+    assert.equal(record.totals.providerInvoiceCostUsd, null);
+    assert.equal('costUsd' in record.totals, false);
+    assert.equal(record.accounting.mainAgentUsage.inputTokens, 10);
+    assert.equal(record.accounting.mainAgentUsage.outputTokens, null, 'observed output placeholder is never attributed');
+    assert.equal(record.accounting.mainAgentUsage.nonCached, null);
+    assert.equal(record.accounting.mainAgentUsage.processed, null);
+    assert.equal(record.accounting.mainAgentUsage.messages, 1);
+    assert.equal(record.accounting.mainAgentUsage.completeness, 'COMPLETE');
+    assert.equal(record.accounting.mainAgentUsage.fieldProvenance.outputTokens, 'UNKNOWN');
     assert.equal(record.accounting.subagents.length, 1);
     assert.equal(record.accounting.subagents[0].agentId, 'backend-engineer');
-    assert.equal(record.accounting.unallocatedUsage.outputTokens, 50);
+    assert.equal(record.accounting.subagents[0].inputTokens, 5);
+    assert.equal(record.accounting.subagents[0].outputTokens, null);
+    assert.equal(record.accounting.subagents[0].messages, 1);
+    assert.equal(record.accounting.subagentUsage.inputTokens, 5);
+    assert.equal(record.accounting.subagentUsage.outputTokens, null);
+    assert.equal(record.accounting.subagentUsage.processed, null);
+    assert.equal(record.accounting.unallocatedUsage.inputTokens, 0);
+    assert.equal(record.accounting.unallocatedUsage.cacheCreationInputTokens, 0);
+    assert.equal(record.accounting.unallocatedUsage.cacheReadInputTokens, 0);
+    assert.equal(record.accounting.unallocatedUsage.outputTokens, null);
+    assert.equal(record.accounting.unallocatedUsage.processed, null);
+    assert.match(record.accounting.unallocatedUsage.basis, /wholeTreeUsage/);
+    assert.deepEqual([record.accounting.wholeTreeUsage.inputTokens, record.accounting.wholeTreeUsage.outputTokens,
+      record.accounting.wholeTreeUsage.cacheCreationInputTokens, record.accounting.wholeTreeUsage.cacheReadInputTokens,
+      record.accounting.wholeTreeUsage.nonCached, record.accounting.wholeTreeUsage.processed, record.accounting.wholeTreeUsage.runtimeEstimatedCostUsd],
+    [15, 200, 600, 2500, 815, 3315, 0.05]);
+    assert.equal(record.accounting.runtimeEstimatedCostUsd, 0.05);
+    assert.equal('totalCostUsd' in record.accounting, false);
+    assert.equal(record.accounting.perModelUsage['claude-sonnet-5-5'].inputTokens, 15);
+    assert.equal(record.accounting.perModelUsage['claude-sonnet-5-5'].outputTokens, 200);
+    assert.equal(record.accounting.perModelUsage['claude-sonnet-5-5'].costUSD, 0.05);
+    assert.equal(record.accounting.cost.runtimeEstimatedCostUsd, 0.05);
+    assert.equal(record.accounting.cost.providerInvoiceCostUsd, null);
+    assert.equal(record.accounting.cost.runtimeEstimateConsistency, 'RECONCILED');
+    assert.match(record.accounting.cost.runtimeEstimateBasis, /reconciled with sum\(result\.modelUsage\[\]\.costUSD\)/);
+    assert.equal(record.accounting.cost.runtimeEstimateSource, 'result.total_cost_usd + result.modelUsage[].costUSD');
+    assert.equal(record.accounting.cost.costScope, 'single-cli-invocation');
+    assert.equal(record.accounting.cost.currency, 'USD');
+    assert.deepEqual(record.accounting.cost.reasons, []);
+    for (const legacy of ['providerReportedCost', 'estimatedCost', 'costAccountingStatus']) assert.equal(legacy in record.accounting.cost, false);
     assert.equal(record.turns[0].accounting.accountingStatus, 'COMPLETE', 'per-turn accounting is kept');
-    assert.equal(record.accounting.cost.providerReportedCost, 0.05);
-    assert.equal(record.accounting.cost.estimatedCost, null);
+    assert.equal(record.turns[0].tokens.runtimeEstimatedCostUsd, 0.05);
+    assert.equal(record.turns[0].tokens.providerInvoiceCostUsd, null);
+    assert.equal(record.turns[0].tokens.processed, 3315);
+    assert.equal('costUsd' in record.turns[0].tokens, false);
+    assert.equal(record.acceptance.policy, 'automated-scenario-checks');
+    assert.equal(record.acceptance.reviewRequired, false);
+    assert.equal(record.acceptance.qaRequired, false);
     assert.equal(record.acceptance.scenarioPass, false);
-    assert.equal(record.acceptance.acceptedTask, false);
-    assert.equal(record.acceptance.reviewPass, null);
-    assert.equal(record.acceptance.qaPass, null);
+    assert.equal(record.acceptance.scenarioAccepted, false);
+    assert.equal(record.acceptance.fullyAcceptedTask, false);
+    assert.equal(record.acceptance.fullyAcceptedTaskStatus, 'NOT_ACCEPTED');
+    assert.equal(record.acceptance.reviewAccepted, null);
     assert.equal(record.acceptance.reviewStatus, 'NOT_EVALUATED');
+    assert.equal(record.acceptance.qaAccepted, null);
     assert.equal(record.acceptance.qaStatus, 'NOT_EVALUATED');
-    assert.match(record.acceptance.basis, /independent reviewer and QA verdicts are not evaluated/);
+    assert.equal(record.acceptance.policyValid, true);
+    assert.deepEqual(record.acceptance.policyReasons, []);
+    assert.deepEqual(record.acceptance.profileRules, SCENARIOS.Q.acceptance.profileRules);
+    assert.ok(Array.isArray(record.acceptance.requiredChecks) && record.acceptance.requiredChecks.length > 0);
+    assert.match(record.acceptance.basis, /independent reviewer and QA verdicts are not evaluated by this harness \(NOT_EVALUATED\)/);
+    for (const legacy of ['acceptedTask', 'reviewPass', 'qaPass']) assert.equal(legacy in record.acceptance, false);
     assert.equal(record.cache.experiment, 'uncontrolled');
   } finally { for (const x of [out, raw, project]) if (x) fs.rmSync(x, { recursive: true, force: true }); }
+});
+
+test('FULL acceptance requires mandatory agents and an approval gate, and never invents reviewer or QA verdicts', () => {
+  const allChecks = Object.fromEntries(SCENARIOS.F.acceptance.requiredChecks.map((c) => [c, true]));
+  const accepted = evaluateAcceptance({ status: 'PASS', checks: allChecks, scenario: SCENARIOS.F });
+  assert.equal(accepted.policyValid, true);
+  assert.deepEqual(accepted.policyReasons, []);
+  assert.equal(accepted.scenarioPass, true);
+  assert.equal(accepted.scenarioAccepted, true);
+  assert.equal(accepted.reviewRequired, true);
+  assert.equal(accepted.qaRequired, true);
+  assert.equal(accepted.reviewAccepted, null);
+  assert.equal(accepted.reviewStatus, 'NOT_EVALUATED');
+  assert.equal(accepted.qaAccepted, null);
+  assert.equal(accepted.qaStatus, 'NOT_EVALUATED');
+  assert.equal(accepted.fullyAcceptedTask, false, 'a FULL scenario is never fully accepted without independent verdicts');
+  assert.equal(accepted.fullyAcceptedTaskStatus, 'NOT_EVALUATED');
+  assert.deepEqual(accepted.profileRules, SCENARIOS.F.acceptance.profileRules);
+  assert.match(accepted.basis, /NOT_EVALUATED/);
+
+  const missingAgent = evaluateAcceptance({ status: 'PASS', checks: allChecks,
+    scenario: { ...SCENARIOS.F, expectAllAgents: SCENARIOS.F.expectAllAgents.filter((a) => a !== 'qa-engineer') } });
+  assert.equal(missingAgent.policyValid, false);
+  assert.match(missingAgent.policyReasons.join('\n'), /FULL requires expected agent qa-engineer/);
+  assert.equal(missingAgent.scenarioAccepted, false);
+  assert.equal(missingAgent.fullyAcceptedTaskStatus, 'NOT_ACCEPTED');
+
+  const missingApprovalTurn = evaluateAcceptance({ status: 'PASS', checks: allChecks,
+    scenario: { ...SCENARIOS.F, approvalAfterTurn: undefined, acceptance: { ...SCENARIOS.F.acceptance, profileRules: undefined } } });
+  assert.equal(missingApprovalTurn.policyValid, false);
+  assert.match(missingApprovalTurn.policyReasons.join('\n'), /FULL requires an approval gate turn/);
+  assert.equal(missingApprovalTurn.scenarioAccepted, false);
+
+  const gateCheckFailed = evaluateAcceptance({ status: 'PASS', checks: { ...allChecks, gateBeforeEdits: false }, scenario: SCENARIOS.F });
+  assert.equal(gateCheckFailed.policyValid, true);
+  assert.equal(gateCheckFailed.scenarioAccepted, false);
+  assert.equal(gateCheckFailed.fullyAcceptedTaskStatus, 'NOT_ACCEPTED');
+
+  const missingReviewPolicy = evaluateAcceptance({ status: 'PASS', checks: allChecks,
+    scenario: { ...SCENARIOS.F, acceptance: { ...SCENARIOS.F.acceptance, reviewRequired: false, profileRules: undefined } } });
+  assert.equal(missingReviewPolicy.policyValid, false);
+  assert.match(missingReviewPolicy.policyReasons.join('\n'), /FULL requires reviewRequired: true/);
+  assert.equal(missingReviewPolicy.scenarioAccepted, false);
 });
 
 test('the final src and test change is saved next to the run record', async () => {
