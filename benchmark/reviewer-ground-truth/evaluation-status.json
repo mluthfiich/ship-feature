@@ -1638,6 +1638,7 @@
     "within_one_severity_matches": 71
   },
   "limitations": [
+    "case-03 (DRY, WET, SOLID, anti-overengineering, safeguard preservation) is seeded in expected-findings.json but has no recorded run: NOT RUN. No reviewer metric in this file covers the engineering-principles prompt; the figures above are from case-01 and case-02 and the earlier reviewer text.",
     "Three runs per reviewer-case cell provide a repeat-stability estimate on one historical runtime/model configuration; variance across runtimes or models is untested.",
     "Recorded runs cover one runtime/model (Antigravity CLI 1.5.31 / Gemini 4 Neon High); Claude Code is blocked by a real 429 weekly limit and an Antigravity real workflow request at current head is also 429-blocked, so no cross-runtime comparison exists.",
     "Runs 02 and 03 used a reconstructed prompt (the original run-01 prompt is not recoverable); a pilot run with a looser format instruction was discarded before the official campaign.",

@@ -20,8 +20,8 @@ Tag a simplicity finding `YAGNI`, `KISS`, `DRY`, `WET`, `SOLID`, `REUSE`, or `AN
 
 - [ ] YAGNI: every addition traces to an acceptance criterion; no unused option, extension point, or scope growth.
 - [ ] KISS: no multi-job function, tangled conditional, or indirection that adds no value; the simpler form is also correct.
-- [ ] DRY: one source of truth per business rule, validation, and constant. Duplicated knowledge is a finding.
-- [ ] WET: similar-looking code with a different rule or lifecycle is left alone. Duplicated implementation alone is not a finding.
+- [ ] DRY: one definition per business rule, validation rule, and constant. Duplicated knowledge is a finding; a check repeated at each trust boundary (frontend and backend) is not, and removing one of them is.
+- [ ] WET: similar-looking code with a different rule or lifecycle is left alone. Duplicated implementation alone is not a finding, and a third copy only prompts a reuse evaluation.
 - [ ] SOLID: raised only when it explains a concrete problem (mixed concerns, a broken substitution, a forced dependency); never as a reason to add a layer.
 - [ ] REUSE: an existing helper, component, or dependency that fits was used; none was stretched past its contract.
 - [ ] ANTI_OVERENGINEERING: a layer, wrapper, or abstraction must earn its place; a legitimate one is not a finding.

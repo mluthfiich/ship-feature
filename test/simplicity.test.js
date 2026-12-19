@@ -198,7 +198,7 @@ test('audit checklist covers dependencies, architecture, verified dead-code evid
 
 test('DRY, WET, and SOLID have operational rules; the reviewer tags principles and keeps SOLID contextual', () => {
   const dry = section(RULES, 'DRY and WET');
-  for (const s of ['duplicated knowledge', 'duplicated implementation', 'source of truth', 'third', 'Keep intentional duplication', 'never excuses']) {
+  for (const s of ['duplicated knowledge', 'duplicated implementation', 'source of truth', 'prompt to evaluate reuse', 'not an order to abstract', 'A shared invariant alone is not enough', 'does not remove enforcement', 'trust boundary', 'Keep intentional duplication', 'never excuses']) {
     assert.match(dry, new RegExp(s, 'i'), `DRY/WET missing "${s}"`);
   }
   const solid = section(RULES, 'SOLID as a Design Lens');

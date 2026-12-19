@@ -4,29 +4,29 @@ This is the only document that states the **current** verification status. Every
 
 Status vocabulary: `PASS` (run, passed, on the stated commit) · `HISTORICAL PASS` (passed on an earlier commit) · `PARTIALLY VERIFIED` · `NOT RUN` · `BLOCKED` (external condition, e.g. HTTP 429 quota) · `FAIL`. CI results and local results are never merged into one number.
 
-## 0. Current state — CI-verified product tree at `faf4641` (CI #97, 7/7), plus a docs-only sync commit
+## 0. Current state — CI-verified product tree at `3dc2a51` (CI #104, 7/7), plus uncommitted working-tree changes
 
 | Field | Value |
 |---|---|
-| CI-verified product commit | **`faf4641`** on `main`, pushed to `origin/main`. CI run [#97](https://github.com/mluthfiich/ship-feature/actions/runs/50270464787) (`50270464787`, `push`): **7/7 `success`** (`ubuntu`/`windows` × Node `18`/`22`/`24`, `macos` × Node `22`); adds the Superpowers + Ponytail 5 methodology rules, `workflow-check.js debt` CLI, and new tests on top of `660875f`. |
-| Docs-only sync commit | `main` also carries a commit on top of `faf4641` that changes only this file (recording CI #97). The product tree CI tested at `faf4641` is unchanged; this sync commit's own CI run does not replace #97 as the product verification. |
-| Previous local commit now CI-verified | `660875f` (approval-gate remediation, limited-permission FULL campaign records, reviewer upgrade) is an ancestor of `faf4641` and was exercised by CI #97. Working tree was clean at the tested SHA. |
-| Local full suite | `cmd /c "npm test"` on Windows 11, Node `v22.23.2`: **259/259 pass, 0 fail, 0 skipped** (248 before this round: +8 in `test/debt.test.js`, +3 in `test/simplicity.test.js`). RED before implementation: `node --test test/debt.test.js test/simplicity.test.js` gave 19 tests, 15 fail (missing debt API/CLI and missing methodology clauses). CI test counts are in the job logs and are not merged with this local number. |
+| CI-verified product commit | **`3dc2a51`** on `main`, pushed to `origin/main`. CI run [#104](https://github.com/mluthfiich/ship-feature/actions/runs/50424059384) (`50424059384`, `push`): **7/7 `success`** (`ubuntu`/`windows` × Node `18`/`22`/`24`, `macos` × Node `22`), read from the public Actions API. It adds the DRY, WET, and SOLID rules and the principle-tagged reviewer categories on top of `6f6df58` (CI #103, success). |
+| Working tree after `3dc2a51` | **Not yet committed or CI-verified.** It tightens the DRY/WET wording (a third copy prompts a reuse evaluation; a shared invariant alone does not justify a merge; DRY removes no trust-boundary validation), aligns the Frontend profile with Backend, and adds reviewer-benchmark `case-03` (see below). CI has not run on these changes, so nothing here is CI-verified until a push produces a run. |
+| Local full suite | `node --test` on Windows 10, Node `v22`: **279/279 pass, 0 fail, 0 skipped** on the working tree above (278 at `3dc2a51`; +1 case-03 test in `test/reviewer-ground-truth.test.js`). CI test counts are in the job logs and are not merged with this local number. |
 | Agent generation | `node scripts/build-agents.js --check`: exit 0, `agent files are up to date` (all 18 files regenerated from `agent-roles.md`). |
-| Debt ledger on this repo | `node skills/ship-feature/scripts/workflow-check.js debt . --compact`: exit 0, `count: 1`, `noTriggerCount: 0`, `malformedCount: 0` (`benchmark/native-e2e/run.js:39`). |
-| Native benchmarks | **`NOT RUN`** this round (no cost/quota budget; no approval-gate or runner product change this round). No token or cost saving is claimed. |
+| Debt ledger on this repo | `node skills/ship-feature/scripts/workflow-check.js debt . --compact`: exit 0, `count: 2`, `noTriggerCount: 0`, `malformedCount: 0` (`benchmark/native-e2e/run.js:39` and `:242`). |
+| Reviewer dataset | `node benchmark/reviewer-ground-truth/check-dataset.js`: `ok: true`, 3 cases, 15 expected findings, 8 known non-findings, 12 recorded runs. The historical metrics are unchanged (precision 0.818182, recall 1). **`case-03` (DRY, WET, SOLID, safeguard preservation) is seeded but `NOT RUN`**: no reviewer has been executed on it, so no figure measures the reviewer's new DRY/WET/SOLID behavior. |
+| Native benchmarks | **`NOT RUN`** this round (no cost/quota budget). The reviewer prompt text changed after the 12-run baseline, so those metrics describe the earlier reviewer, not the current one. No token or cost saving is claimed. |
 
 ## 1. Verified commit
 
 | Field | Value |
 |---|---|
-| Last CI-verified commit | **`faf4641`** (`main`, package `1.5.2`) — CI #97 run [`50270464787`](https://github.com/mluthfiich/ship-feature/actions/runs/50270464787): **7/7 `success`** (`ubuntu`/`windows` × Node `18`/`22`/`24`, `macos` × Node `22`). It includes `660875f` (approval-gate fixes, limited-permission FULL campaign records, reviewer upgrade), the Superpowers + Ponytail 5 methodology rules, the `workflow-check.js debt` CLI, and the extended tests (§0) |
+| Last CI-verified commit | **`3dc2a51`** (`main`, package `1.5.2`) — CI #104 run [`50424059384`](https://github.com/mluthfiich/ship-feature/actions/runs/50424059384): **7/7 `success`**. The earlier milestone `faf4641` — CI #97 run [`50270464787`](https://github.com/mluthfiich/ship-feature/actions/runs/50270464787): **7/7 `success`** (`ubuntu`/`windows` × Node `18`/`22`/`24`, `macos` × Node `22`). It includes `660875f` (approval-gate fixes, limited-permission FULL campaign records, reviewer upgrade), the Superpowers + Ponytail 5 methodology rules, the `workflow-check.js debt` CLI, and the extended tests (§0) |
 | Earlier CI milestones | `0110a94` (CI #96 `50207887194`, 7/7) · `f608f2a` (CI #93 `50179587424`, 7/7) · `913cdc3` (CI #92 `50179267056`, 7/7) · `f07dd57` (CI #91 `50170373477`, 7/7) · `ff60d46` (CI #90 `50132188194`, 7/7 after macOS capacity rerun) · `740ad53` (CI #89 `50101496423`, 7/7) · `74c0382` (CI #88 `50080167446`, 7/7) |
 | Earlier CI failure | **`883b9a0`**: CI #95 run [`50201240288`](https://github.com/mluthfiich/ship-feature/actions/runs/50201240288) was `cancelled` with 6/7 `success`: `Node 22 on windows-latest` ran `npm test` for 9 min 45 s and hit the job's `timeout-minutes: 10` (the step normally takes about 25 s). That is a hang, not runner capacity. It was not re-run, and one later green run (#96) does not show that an intermittent hang is gone. Cause **unknown** (see §2) |
 | Local verification (working tree) | Windows 11, Node `v22.23.2`, `0110a94` + the working-tree changes in §6: **248/248** tests passed, 0 failed, 0 skipped (235 before the remediation below: +12 in `test/approval-gate.test.js`, +1 in `test/skill.test.js`). Before the SKILL and runner changes, six consecutive `npm test` runs gave 228/228 (67 to 71 s each, no hang). Those changes were committed as `660875f` and then `faf4641`; §0 records the current 259/259 local run. |
 | Version | `package.json`, `.claude-plugin/*`, `.antigravity-plugin/plugin.json` all `1.5.2` (`test/manifests.test.js`) |
 
-## 2. CI history — `PASS` at `0110a94` (#96) and `faf4641` (#97), 7/7 each
+## 2. CI history — `PASS` at `0110a94` (#96), `faf4641` (#97), and `3dc2a51` (#104), 7/7 each
 
 CI history on `main` (all failures are explained, none hidden):
 
@@ -45,6 +45,10 @@ CI history on `main` (all failures are explained, none hidden):
 | `883b9a0` | 50201240288 | `cancelled` (6/7 `success`) | `Node 22 on windows-latest`: `npm test` hit the 10-minute job timeout (hang). Not a runner-capacity cancel: the step had been running for 9 min 45 s. It was **not** re-run |
 | `0110a94` | 50207887194 | `success` 7/7 | approval-gate tests; `Node 22 on windows-latest` 57 s, `Node 18` 70 s, `Node 24` 50 s |
 | `faf4641` | 50270464787 | `success` 7/7 | `660875f` + Superpowers/Ponytail 5 methodology + `debt` ledger; six jobs finished in 19–55 s, macOS queued ~5 min then 30 s |
+| `d345ac9` | 50325718694 | `success` | CI #101, read from the public Actions API; commits between `faf4641` and `d345ac9` are not listed |
+| `3e44529` | 50327404632 | `failure` (6/7 `success`) | CI #102: `Node 22 on macos-latest` ended `cancelled`; the cause was not read from logs and the job was not re-run. The next push (`6f6df58`) was green |
+| `6f6df58` | 50335501112 | `success` | CI #103 |
+| `3dc2a51` | 50424059384 | `success` 7/7 | CI #104: DRY, WET, and SOLID rules and principle-tagged reviewer categories; all seven jobs `success` |
 
 **Open CI item (`883b9a0`).** Six local Windows Node 22.23.2 runs of the same `npm test` did not hang (228/228 each), so the hang is not reproduced and not explained. The job log was not readable from this host (no authenticated GitHub access), so the test that stalled is unknown. A re-run of that one job on the same SHA needs repository access, so it was not done; the next push (`0110a94`) created a new run on a new SHA and it was 7/7 (#96). That makes CI `PASS` at `0110a94`, but it does not explain or rule out an intermittent Windows hang, so the hang stays an open risk. Candidates, not findings: the `powershell.exe` `FileShare` locker tests and the racer-process handshake in `test/risk-classification.test.js`, which run only on Windows.
 
@@ -259,6 +263,7 @@ Details live in `docs/operations-guide.md` §8 and `benchmark/results/benchmark-
 - QA isolation is a disposable workspace copy. There is no OS-level filesystem sandbox and no network isolation; do not run QA on untrusted repositories without an external sandbox.
 - Antigravity web retrieval (`read_url_content`) is unavailable; Researcher and SEO mark direct HTML/header checks `NOT RUN`.
 - No Git tag, npm publish or GitHub Release exists.
+- The reviewer's DRY/WET/SOLID and principle-tagging behavior is unmeasured: the tests check that the rules and tags are present, and `case-03` has no recorded run. The 12-run reviewer metrics predate the current reviewer text.
 
 ## 8. Release gate
 

@@ -64,10 +64,11 @@ KISS signals to fix: a function that does several unrelated jobs; nested conditi
 
 Duplicated knowledge and duplicated implementation are different things.
 
-- **DRY applies to knowledge**: one business rule, validation, constant, or contract shape has one source of truth. Two copies that must change together are a defect; extract or reference the one source, even on the second occurrence.
-- **WET applies to implementation**: code that only looks alike may be left duplicated. Tolerate a second copy; extract on the third, or earlier if the copies share an invariant.
+- **DRY applies to knowledge**: one business rule, validation rule, constant, or contract shape has one source of truth, meaning one place that defines it. Two copies of the definition that must change together are a defect; reference the one source.
+- **DRY does not remove enforcement**: a rule is defined once, but each trust boundary still runs its own check. Frontend validation never replaces backend validation, and the backend check is never dropped because a form already makes it. The checks may share the definition (a schema, a constant, a contract) and still be separate implementations.
+- **WET applies to implementation**: code that only looks alike may stay duplicated. Two copies may stay separate. A third copy is a prompt to evaluate reuse, not an order to abstract.
 
-Before merging two pieces of code, all five must hold: same business rule; related lifecycle and reasons to change; same contract and needs; the shared version is simpler, with no flags or branches per caller; a change to one cannot break the other. If any fails, keep the copies.
+Merge or extract only when all five hold: same business rule; related lifecycle and reasons to change; same contract and needs; the shared version is simpler, with no flags or branches per caller and no new cross-module dependency; a change to one cannot break the other. A shared invariant alone is not enough. If any fails, or coupling or complexity would grow, keep the copies.
 
 Keep intentional duplication when the modules differ in business need or lifecycle and are expected to evolve apart, when one shared helper would need extra parameters and conditionals, or when sharing would add a cross-domain dependency or let a local change leak. Record the reason only when the decision is material. WET never excuses copying a rule that needs one source of truth.
 

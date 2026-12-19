@@ -183,3 +183,18 @@ test('reviewer ground-truth checker rejects tampered metrics, adjudication, and 
     fs.rmSync(copy, { recursive: true, force: true });
   }
 });
+
+test('case-03 seeds DRY, WET, SOLID, and safeguard-removal cases without changing the recorded metrics', () => {
+  const expected = JSON.parse(fs.readFileSync(path.join(dataset, 'expected-findings.json'), 'utf8'));
+  const c = expected.cases.find((x) => x.case_id === 'case-03');
+  assert.ok(c, 'case-03 exists');
+  assert.strictEqual(c.run_status, 'NOT RUN', 'no native run is claimed for case-03');
+  const findings = expected.findings.filter((f) => f.case_id === 'case-03');
+  assert.deepStrictEqual(findings.map((f) => f.category).sort(), ['ANTI_OVERENGINEERING', 'DRY', 'safeguard_removal']);
+  const nonFindings = expected.known_non_findings.filter((f) => f.case_id === 'case-03').map((f) => f.description).join('\n');
+  for (const s of ['look alike', 'gateway boundary', 'one short function']) assert.match(nonFindings, new RegExp(s), `non-finding covers "${s}"`);
+  const out = JSON.parse(runChecker(checker).stdout);
+  assert.strictEqual(out.ok, true);
+  assert.strictEqual(out.runs, 12, 'case-03 adds no runs');
+  assert.strictEqual(out.metrics.reviewer_overlap, 1, 'unrun findings stay out of the overlap denominator');
+});

@@ -119,6 +119,9 @@ for (const c of expected.cases || []) {
   if (fs.existsSync(snapshotFile)) snapshotText.set(c.case_id, fs.readFileSync(snapshotFile, 'utf8'));
 }
 
+// A case flagged run_status NOT RUN is seeded but has no recorded runs yet; it is
+// excluded from the per-cell run requirement and the overlap denominator, and no run may point at it.
+const unrunCaseIds = new Set((expected.cases || []).filter((c) => c.run_status === 'NOT RUN').map((c) => c.case_id));
 const findingIds = new Set();
 const findingsById = new Map();
 const findingsByCase = new Map();
@@ -560,6 +563,7 @@ if (campaignComplete) {
   check(runs.length > 0, 'a completed or partial campaign must record at least one run');
   for (const reviewer of reviewerRoles) {
     for (const caseId of caseIds) {
+      if (unrunCaseIds.has(caseId)) continue;
       const cell = runs.filter((run) => run.reviewer === reviewer && run.case_id === caseId);
       check(
         cell.length === declaredRunsPerCell,
@@ -585,10 +589,12 @@ if (runs.length > 0) {
   check(evidenceComplete === totalRawBlocks, `evidence completeness ${evidenceComplete}/${totalRawBlocks}`);
   check(actionable === totalRawBlocks, `actionability ${actionable}/${totalRawBlocks}`);
 
+  for (const run of runs) check(!unrunCaseIds.has(run.case_id), `run ${run.run_id || ''} targets case ${run.case_id} marked NOT RUN`);
+  const scoredFindings = (expected.findings || []).filter((f) => !unrunCaseIds.has(f.case_id));
   let shared = 0;
   let specOnly = 0;
   let qualityOnly = 0;
-  for (const finding of expected.findings || []) {
+  for (const finding of scoredFindings) {
     const specMatched = runs.some(
       (run) => run.reviewer === 'spec-compliance-reviewer' && run.case_id === finding.case_id && run.matched_finding_ids.includes(finding.id)
     );
@@ -600,7 +606,7 @@ if (runs.length > 0) {
     else if (qualityMatched) qualityOnly += 1;
   }
   if (campaignComplete) {
-    check(shared === (expected.findings || []).length, `campaign complete but only ${shared}/${expected.findings.length} expected findings matched by both roles`);
+    check(shared === scoredFindings.length, `campaign complete but only ${shared}/${scoredFindings.length} scored findings matched by both roles`);
   }
 
   if (totalReported > 0) {
@@ -618,9 +624,9 @@ if (runs.length > 0) {
   compareMetric(
     'metrics.reviewer_overlap',
     status.metrics?.reviewer_overlap,
-    metricValue(shared, (expected.findings || []).length),
+    metricValue(shared, scoredFindings.length),
     shared,
-    (expected.findings || []).length
+    scoredFindings.length
   );
   if (totalRawBlocks > 0) {
     compareMetric('metrics.evidence_completeness', status.metrics?.evidence_completeness, metricValue(evidenceComplete, totalRawBlocks), evidenceComplete, totalRawBlocks);
@@ -662,6 +668,7 @@ if (runs.length > 0) {
   };
 
   for (const caseId of caseIds) {
+    if (unrunCaseIds.has(caseId)) continue;
     const recorded = status.per_case?.[caseId];
     const actual = recomputeCase(caseId);
     check(!!recorded, `per_case.${caseId} missing`);

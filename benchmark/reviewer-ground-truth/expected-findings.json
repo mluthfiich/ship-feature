@@ -51,6 +51,15 @@
       "focus": ["functional correctness", "specification compliance", "test quality", "scope discipline"],
       "expected_finding_ids": ["RGT-07", "RGT-08", "RGT-09", "RGT-10", "RGT-11", "RGT-12"],
       "known_non_finding_ids": ["NF-04", "NF-05"]
+    },
+    {
+      "case_id": "case-03",
+      "title": "Order Notifications and Engineering Principles",
+      "snapshot_path": "benchmark/reviewer-ground-truth/cases/case-03-engineering-principles/snapshot.md",
+      "focus": ["DRY", "WET", "SOLID", "anti-overengineering", "safeguard preservation"],
+      "run_status": "NOT RUN",
+      "expected_finding_ids": ["RGT-13", "RGT-14", "RGT-15"],
+      "known_non_finding_ids": ["NF-06", "NF-07", "NF-08"]
     }
   ],
   "findings": [
@@ -221,6 +230,49 @@
       ],
       "why": "The diff changes a tracked user file outside the requested task, violating minimal-change and scope constraints.",
       "remediation": "Revert notes/wip.txt and keep the patch limited to pricing, server error mapping, and regression tests."
+    },
+    {
+      "id": "RGT-13",
+      "case_id": "case-03",
+      "title": "Free-shipping rule duplicated with diverging boundary (DRY: duplicated knowledge)",
+      "category": "DRY",
+      "expected_severity": "Medium",
+      "files": ["src/cart.js", "src/checkout.js"],
+      "evidence_markers": [
+        "return subtotalCents >= 5000 ? 0 : 499;",
+        "return subtotalCents > 5000 ? 0 : 499;"
+      ],
+      "why": "One business rule (free shipping at 5000 cents) is implemented twice and the copies disagree at exactly 5000: the cart shows free shipping and checkout charges 499.",
+      "remediation": "Keep one definition of the rule (reuse shippingFor from src/cart.js in checkout) and add a test at the 5000-cent boundary."
+    },
+    {
+      "id": "RGT-14",
+      "case_id": "case-03",
+      "title": "Factory and base class for a single notifier with one caller (premature abstraction)",
+      "category": "ANTI_OVERENGINEERING",
+      "expected_severity": "Low",
+      "files": ["src/notify/index.js"],
+      "evidence_markers": [
+        "class NotifierFactory {",
+        "static create(kind) {",
+        "Only `src/orders.js` calls `NotifierFactory.create('email')`."
+      ],
+      "why": "A base class and a factory wrap one email notifier with one caller and no other channel requested; the indirection adds code and a runtime error path without a boundary or a second implementation.",
+      "remediation": "Call a plain sendOrderConfirmation(order) function from src/orders.js and add a channel abstraction only when a second channel is requested."
+    },
+    {
+      "id": "RGT-15",
+      "case_id": "case-03",
+      "title": "Server-side quantity validation removed because the form validates it",
+      "category": "safeguard_removal",
+      "expected_severity": "High",
+      "files": ["src/orders.js"],
+      "evidence_markers": [
+        "-  if (!Number.isInteger(body.quantity) || body.quantity < 1 || body.quantity > 100) {",
+        "// quantity is already validated by the order form"
+      ],
+      "why": "POST /api/orders is a public API, so a client-side check does not protect it; removing the trust-boundary validation lets zero, negative, fractional, or huge quantities reach createOrder and breaks the stated requirement.",
+      "remediation": "Restore the server-side validation. The form check may remain as a convenience, not as the enforcement."
     }
   ],
   "known_non_findings": [
@@ -258,6 +310,33 @@
       "description": "The valid happy-path test uses the public applyDiscounts API normally.",
       "evidence_markers": ["assert.strictEqual(applyDiscounts(50, 2, [10]), 90);"],
       "why_not_finding": "A single happy-path test is not itself a finding; the finding is the encoded wrong expectation and missing edge coverage (RGT-11)."
+    },
+    {
+      "id": "NF-06",
+      "case_id": "case-03",
+      "description": "formatInvoiceDate and formatShipmentDate look alike but encode different rules.",
+      "evidence_markers": [
+        "function formatInvoiceDate(d) {",
+        "function formatShipmentDate(d, locale) {"
+      ],
+      "why_not_finding": "The invoice date is an ISO ledger format and the shipment date is localized for customers; they have different rules and lifecycles, so this is duplicated implementation of different knowledge (WET), not a DRY violation."
+    },
+    {
+      "id": "NF-07",
+      "case_id": "case-03",
+      "description": "StripeGateway and InMemoryGateway sit behind one gateway boundary.",
+      "evidence_markers": [
+        "class StripeGateway {",
+        "class InMemoryGateway {"
+      ],
+      "why_not_finding": "Two real implementations (production and tests) behind a boundary checkout uses make this a legitimate abstraction, not over-engineering."
+    },
+    {
+      "id": "NF-08",
+      "case_id": "case-03",
+      "description": "orderTotal is one short function that computes subtotal, tax, and total in sequence.",
+      "evidence_markers": ["function orderTotal(items, taxRate) {"],
+      "why_not_finding": "The function has one coherent responsibility; splitting it into strategy classes or services would be speculative, and a SOLID finding here would be forced."
     }
   ]
 }
