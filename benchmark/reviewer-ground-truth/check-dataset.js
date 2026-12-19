@@ -119,9 +119,10 @@ for (const c of expected.cases || []) {
   if (fs.existsSync(snapshotFile)) snapshotText.set(c.case_id, fs.readFileSync(snapshotFile, 'utf8'));
 }
 
-// A case flagged run_status NOT RUN is seeded but has no recorded runs yet; it is
-// excluded from the per-cell run requirement and the overlap denominator, and no run may point at it.
-const unrunCaseIds = new Set((expected.cases || []).filter((c) => c.run_status === 'NOT RUN').map((c) => c.case_id));
+// A case flagged run_status NOT RUN (no runs yet) or RECORDED SEPARATELY (runs in
+// status.separate_case_runs) is outside the baseline campaign: it is excluded from the per-cell
+// run requirement and the overlap denominator, and no baseline run may point at it.
+const unrunCaseIds = new Set((expected.cases || []).filter((c) => c.run_status === 'NOT RUN' || c.run_status === 'RECORDED SEPARATELY').map((c) => c.case_id));
 const findingIds = new Set();
 const findingsById = new Map();
 const findingsByCase = new Map();
@@ -752,6 +753,79 @@ if (runs.length > 0) {
   }
 }
 
+// Cases recorded outside the baseline campaign: counts, severities, and metrics are recomputed.
+for (const c of expected.cases || []) {
+  const has = !!status.separate_case_runs?.[c.case_id];
+  if (c.run_status === 'NOT RUN') check(!has, `case ${c.case_id} is NOT RUN but has a separate run record`);
+  if (c.run_status === 'RECORDED SEPARATELY') check(has, `case ${c.case_id} is RECORDED SEPARATELY but has no record`);
+}
+const separateSummary = {};
+for (const [caseId, rec] of Object.entries(status.separate_case_runs || {})) {
+  const label = `separate_case_runs.${caseId}`;
+  const expIds = findingsByCase.get(caseId) || [];
+  const nfIds = nonFindingsByCase.get(caseId) || [];
+  check(unrunCaseIds.has(caseId) && expIds.length > 0, `${label}: case must be seeded and flagged RECORDED SEPARATELY`);
+  check(['VERIFIED', 'PARTIALLY VERIFIED'].includes(rec.status), `${label}: invalid status`);
+  const rs = Array.isArray(rec.runs) ? rec.runs : [];
+  check(rs.length > 0, `${label}: no runs`);
+  const seen = new Set();
+  const tally = (list) => list.reduce((a, r) => ({
+    reported: a.reported + r.reported_finding_count, matched: a.matched + r.matched_finding_ids.length,
+    fp: a.fp + r.false_positive_ids.length, exact: a.exact + r.severity_exact_matches, within: a.within + r.severity_within_one_matches,
+    flags: a.flags + r.non_finding_flags.length, runs: a.runs + 1,
+  }), { reported: 0, matched: 0, fp: 0, exact: 0, within: 0, flags: 0, runs: 0 });
+  for (const run of rs) {
+    const rl = `${label}.${run.run_id}`;
+    check(typeof run.run_id === 'string' && !seen.has(run.run_id), `${rl}: run_id missing or duplicate`);
+    seen.add(run.run_id);
+    check(reviewerRoles.includes(run.reviewer) && run.case_id === caseId, `${rl}: reviewer or case_id invalid`);
+    check(typeof run.duration_seconds === 'number' && run.duration_seconds > 0, `${rl}: duration_seconds invalid`);
+    const matched = run.matched_finding_ids || [];
+    const fp = run.false_positive_ids || [];
+    check(new Set(matched).size === matched.length && matched.every((id) => expIds.includes(id)), `${rl}: matched ids must be unique seeded findings of ${caseId}`);
+    check(new Set(fp).size === fp.length && (run.false_positive_details || []).length === fp.length, `${rl}: false-positive ids and details disagree`);
+    for (const d of run.false_positive_details || []) {
+      check(fp.includes(d.id) && !matched.includes(d.id) && d.title && d.note, `${rl}: bad false-positive detail ${d.id}`);
+    }
+    const missed = expIds.filter((id) => !matched.includes(id));
+    check(JSON.stringify(run.missed_finding_ids) === JSON.stringify(missed), `${rl}: missed_finding_ids mismatch`);
+    check(run.reported_finding_count === matched.length + fp.length, `${rl}: reported_finding_count mismatch`);
+    check(Number.isInteger(run.reported_raw_finding_count) && run.reported_raw_finding_count >= run.reported_finding_count, `${rl}: reported_raw_finding_count invalid`);
+    check(Array.isArray(run.non_finding_flags) && run.non_finding_flags.every((id) => nfIds.includes(id)), `${rl}: non_finding_flags must list known non-findings`);
+    const ids = new Set();
+    for (const m of run.severity_mismatches || []) {
+      const finding = findingsById.get(m.finding_id);
+      check(!!finding && matched.includes(m.finding_id) && !ids.has(m.finding_id), `${rl}: bad severity mismatch ${m.finding_id}`);
+      ids.add(m.finding_id);
+      if (finding) {
+        const apart = Math.abs(severityRank[m.reported] - severityRank[finding.expected_severity]);
+        check(m.expected === finding.expected_severity && apart > 0 && m.levels_apart === apart, `${rl}: severity mismatch ${m.finding_id} does not recompute`);
+      }
+    }
+    const far = (run.severity_mismatches || []).filter((m) => m.levels_apart > 1).length;
+    check(run.severity_exact_matches === matched.length - (run.severity_mismatches || []).length, `${rl}: severity_exact_matches mismatch`);
+    check(run.severity_within_one_matches === matched.length - far, `${rl}: severity_within_one_matches mismatch`);
+    const raw = path.resolve(repoRoot, run.output_file || '');
+    check(raw.startsWith(path.join(runsRoot, caseId) + path.sep) && fs.existsSync(raw), `${rl}: output_file missing or outside runs/${caseId}`);
+    if (fs.existsSync(raw)) check(fs.readFileSync(raw, 'utf8').includes('STATUS: COMPLETED'), `${rl}: raw report lacks STATUS: COMPLETED`);
+  }
+  const metricsFor = (a, label2, m) => {
+    compareMetric(`${label2}.precision`, m.precision, metricValue(a.matched, a.reported), a.matched, a.reported);
+    compareMetric(`${label2}.recall`, m.recall, metricValue(a.matched, a.runs * expIds.length), a.matched, a.runs * expIds.length);
+    compareMetric(`${label2}.false_positive_rate`, m.false_positive_rate, metricValue(a.fp, a.reported), a.fp, a.reported);
+    compareMetric(`${label2}.severity_accuracy`, m.severity_accuracy, metricValue(a.exact, a.matched), a.exact, a.matched);
+    compareMetric(`${label2}.within_one_level_severity`, m.within_one_level_severity, metricValue(a.within, a.matched), a.within, a.matched);
+  };
+  const all = tally(rs);
+  metricsFor(all, `${label}.metrics`, rec.metrics || {});
+  const nfa = rec.metrics?.non_finding_false_alarms;
+  check(nfa && nfa.numerator === all.flags && nfa.denominator === all.runs * nfIds.length, `${label}.metrics.non_finding_false_alarms does not recompute`);
+  for (const reviewer of reviewerRoles) {
+    metricsFor(tally(rs.filter((r) => r.reviewer === reviewer)), `${label}.per_reviewer.${reviewer}`, rec.per_reviewer?.[reviewer] || {});
+  }
+  separateSummary[caseId] = { runs: rs.length, precision: rec.metrics?.precision?.value, recall: rec.metrics?.recall?.value, non_finding_false_alarms: `${all.flags}/${all.runs * nfIds.length}` };
+}
+
 if (errors.length) {
   console.error(JSON.stringify({ ok: false, errors }, null, 2));
   process.exit(1);
@@ -778,6 +852,7 @@ console.log(
       metrics: summaryMetrics,
       adjudication: adjudicationSummary,
       cross_runtime: crossRuntimeSummary,
+      separate_case_runs: separateSummary,
       scope:
         'deterministic dataset and run-record integrity plus adjudication coverage/marker checks; metric arithmetic recomputed from recorded raw runs; adjudication judgments are recorded offline by a single adjudicator and are not independently re-scored by this checker; reviewer accuracy remains partial when the campaign uses declared repeated runs per reviewer-case cell on one runtime/model and main-agent role variants',
     },

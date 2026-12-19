@@ -36,6 +36,8 @@ module.exports = { checkout };
 ## File: `src/notify/index.js` (new)
 
 ```js
+const { mailer } = require('../mailer');
+
 class Notifier {
   send() {
     throw new Error('not implemented');

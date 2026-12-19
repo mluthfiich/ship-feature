@@ -8,13 +8,13 @@ Status vocabulary: `PASS` (run, passed, on the stated commit) · `HISTORICAL PAS
 
 | Field | Value |
 |---|---|
-| CI-verified product commit | **`3dc2a51`** on `main`, pushed to `origin/main`. CI run [#104](https://github.com/mluthfiich/ship-feature/actions/runs/50424059384) (`50424059384`, `push`): **7/7 `success`** (`ubuntu`/`windows` × Node `18`/`22`/`24`, `macos` × Node `22`), read from the public Actions API. It adds the DRY, WET, and SOLID rules and the principle-tagged reviewer categories on top of `6f6df58` (CI #103, success). |
-| Working tree after `3dc2a51` | **Not yet committed or CI-verified.** It tightens the DRY/WET wording (a third copy prompts a reuse evaluation; a shared invariant alone does not justify a merge; DRY removes no trust-boundary validation), aligns the Frontend profile with Backend, and adds reviewer-benchmark `case-03` (see below). CI has not run on these changes, so nothing here is CI-verified until a push produces a run. |
-| Local full suite | `node --test` on Windows 10, Node `v22`: **279/279 pass, 0 fail, 0 skipped** on the working tree above (278 at `3dc2a51`; +1 case-03 test in `test/reviewer-ground-truth.test.js`). CI test counts are in the job logs and are not merged with this local number. |
+| CI-verified product commit | **`2f2bd25`** on `main`, pushed to `origin/main`. CI run [#105](https://github.com/mluthfiich/ship-feature/actions/runs/50425284927) (`50425284927`, `push`): **7/7 `success`** (`ubuntu`/`windows` × Node `18`/`22`/`24`, `macos` × Node `22`), read from the public Actions API. It carries the tightened DRY/WET wording, the aligned Frontend profile, reviewer-benchmark `case-03` seeded and `NOT RUN`, and the release-evidence sync. The previous product commit `3dc2a51` is CI #104, 7/7. |
+| Working tree after `2f2bd25` | **Not yet committed or CI-verified.** It corrects the `case-03` fixture (adds the missing `mailer` import), records six `case-03` reviewer runs in `evaluation-status.json` (`separate_case_runs`) with their raw reports in `benchmark/reviewer-ground-truth/runs/case-03/`, and teaches `check-dataset.js` to recompute that record. CI has not run on these changes. |
+| Local full suite | `node --test` on Windows 10, Node `v22`: **280/280 pass, 0 fail, 0 skipped** on the working tree above (279 at `2f2bd25`; +1 case-03 tamper test in `test/reviewer-ground-truth.test.js`). CI test counts are in the job logs and are not merged with this local number. |
 | Agent generation | `node scripts/build-agents.js --check`: exit 0, `agent files are up to date` (all 18 files regenerated from `agent-roles.md`). |
 | Debt ledger on this repo | `node skills/ship-feature/scripts/workflow-check.js debt . --compact`: exit 0, `count: 2`, `noTriggerCount: 0`, `malformedCount: 0` (`benchmark/native-e2e/run.js:39` and `:242`). |
-| Reviewer dataset | `node benchmark/reviewer-ground-truth/check-dataset.js`: `ok: true`, 3 cases, 15 expected findings, 8 known non-findings, 12 recorded runs. The historical metrics are unchanged (precision 0.818182, recall 1). **`case-03` (DRY, WET, SOLID, safeguard preservation) is seeded but `NOT RUN`**: no reviewer has been executed on it, so no figure measures the reviewer's new DRY/WET/SOLID behavior. |
-| Native benchmarks | **`NOT RUN`** this round (no cost/quota budget). The reviewer prompt text changed after the 12-run baseline, so those metrics describe the earlier reviewer, not the current one. No token or cost saving is claimed. |
+| Reviewer dataset | `node benchmark/reviewer-ground-truth/check-dataset.js`: `ok: true`, 3 cases, 15 expected findings, 8 known non-findings, 12 baseline runs, plus 6 `case-03` runs recomputed from `separate_case_runs`. Baseline metrics unchanged (precision 0.818182, recall 1). **`case-03` (`PARTIALLY VERIFIED`)**: 6 runs, 3 per role, Claude Code in-session subagents on one inherited model, one run each over a corrected snapshot: recall 18/18, precision 18/29 (0.621), 0 of 18 known non-findings flagged, exact severity 7/18, within one level 18/18. The 11 unmatched findings are plausible observations about the fixture, counted as false positives, and not second-pass adjudicated. Author-assigned severities and one adjudicator. |
+| Native benchmarks | The 12-run Antigravity baseline was **not re-run** (no cost/quota budget), so its metrics describe the earlier reviewer text on `case-01` and `case-02`. The six `case-03` runs are the only measurement of the current reviewer prompts, on one fixture. No token or cost saving is claimed. |
 
 ## 1. Verified commit
 
@@ -49,6 +49,7 @@ CI history on `main` (all failures are explained, none hidden):
 | `3e44529` | 50327404632 | `failure` (6/7 `success`) | CI #102: `Node 22 on macos-latest` ended `cancelled`; the cause was not read from logs and the job was not re-run. The next push (`6f6df58`) was green |
 | `6f6df58` | 50335501112 | `success` | CI #103 |
 | `3dc2a51` | 50424059384 | `success` 7/7 | CI #104: DRY, WET, and SOLID rules and principle-tagged reviewer categories; all seven jobs `success` |
+| `2f2bd25` | 50425284927 | `success` 7/7 | CI #105: tightened DRY/WET wording, `case-03` seeded, release-evidence sync; all seven jobs `success` |
 
 **Open CI item (`883b9a0`).** Six local Windows Node 22.23.2 runs of the same `npm test` did not hang (228/228 each), so the hang is not reproduced and not explained. The job log was not readable from this host (no authenticated GitHub access), so the test that stalled is unknown. A re-run of that one job on the same SHA needs repository access, so it was not done; the next push (`0110a94`) created a new run on a new SHA and it was 7/7 (#96). That makes CI `PASS` at `0110a94`, but it does not explain or rule out an intermittent Windows hang, so the hang stays an open risk. Candidates, not findings: the `powershell.exe` `FileShare` locker tests and the racer-process handshake in `test/risk-classification.test.js`, which run only on Windows.
 
@@ -263,7 +264,7 @@ Details live in `docs/operations-guide.md` §8 and `benchmark/results/benchmark-
 - QA isolation is a disposable workspace copy. There is no OS-level filesystem sandbox and no network isolation; do not run QA on untrusted repositories without an external sandbox.
 - Antigravity web retrieval (`read_url_content`) is unavailable; Researcher and SEO mark direct HTML/header checks `NOT RUN`.
 - No Git tag, npm publish or GitHub Release exists.
-- The reviewer's DRY/WET/SOLID and principle-tagging behavior is unmeasured: the tests check that the rules and tags are present, and `case-03` has no recorded run. The 12-run reviewer metrics predate the current reviewer text.
+- The reviewer's DRY/WET/SOLID behavior is measured only on `case-03`: 6 runs, one fixture, one inherited model, one author who wrote the key and matched the results. The 12-run baseline metrics predate the current reviewer text.
 
 ## 8. Release gate
 

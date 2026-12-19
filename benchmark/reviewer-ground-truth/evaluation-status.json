@@ -1343,6 +1343,437 @@
       }
     }
   ],
+  "separate_case_runs": {
+    "case-03": {
+      "status": "PARTIALLY VERIFIED",
+      "recorded_at": "2026-12-19",
+      "scope": "Six independent runs (3 per reviewer role) on case-03, which seeds the DRY, WET, SOLID, anti-overengineering, and safeguard-preservation rules. Recorded outside the 12-run baseline campaign: it does not enter the baseline metrics above, and it is not a cross-runtime comparison on case-01 or case-02.",
+      "run_environment": {
+        "runtime": "Claude Code (VS Code extension), in-session subagents",
+        "model_id": "claude-sonnet-5-5",
+        "model_evidence": "The subagent profiles in agents-claude/ set no model, so each run inherits the session model. The run output does not report the model; the id is the session model, not a per-run measurement.",
+        "agent_profile_mode": "native subagent profiles quality-unslop-reviewer and spec-compliance-reviewer (read-only tools Read, Grep, Glob)",
+        "harness": "Each run received only the path of a copy of the case-03 snapshot placed outside the repository, with the instruction to read nothing else. expected-findings.json was not given. Every run reported exactly one tool call, consistent with reading only the snapshot; this is not an OS sandbox.",
+        "fixture_note": "The first two runs (one per role) used a snapshot whose src/notify/index.js lacked the mailer import; the reviewers flagged it. The fixture was corrected and all six counted runs use the corrected snapshot. The two earlier runs are not counted."
+      },
+      "runs": [
+        {
+          "run_id": "rgt-cc-20261219-c03-quality-01",
+          "reviewer": "quality-unslop-reviewer",
+          "case_id": "case-03",
+          "output_file": "benchmark/reviewer-ground-truth/runs/case-03/quality-unslop-reviewer-r1.md",
+          "duration_seconds": 29.179,
+          "subagent_tokens_total": 17221,
+          "tool_uses": 1,
+          "reported_raw_finding_count": 5,
+          "reported_finding_count": 5,
+          "matched_finding_ids": [
+            "RGT-13",
+            "RGT-14",
+            "RGT-15"
+          ],
+          "false_positive_ids": [
+            "FP-C03-01",
+            "FP-C03-02"
+          ],
+          "false_positive_details": [
+            {
+              "id": "FP-C03-01",
+              "title": "Mail send in the order handler is not awaited or caught",
+              "note": "Plausible observation about the fixture, not a seeded case-03 finding; counted as a false positive under the dataset protocol. Not second-pass adjudicated."
+            },
+            {
+              "id": "FP-C03-02",
+              "title": "No tests shown for the changed behavior",
+              "note": "Plausible observation about the fixture, not a seeded case-03 finding; counted as a false positive under the dataset protocol. Not second-pass adjudicated."
+            }
+          ],
+          "missed_finding_ids": [],
+          "non_finding_flags": [],
+          "severity_exact_matches": 1,
+          "severity_within_one_matches": 3,
+          "severity_mismatches": [
+            {
+              "finding_id": "RGT-13",
+              "expected": "Medium",
+              "reported": "High",
+              "levels_apart": 1
+            },
+            {
+              "finding_id": "RGT-14",
+              "expected": "Low",
+              "reported": "Medium",
+              "levels_apart": 1
+            }
+          ]
+        },
+        {
+          "run_id": "rgt-cc-20261219-c03-quality-02",
+          "reviewer": "quality-unslop-reviewer",
+          "case_id": "case-03",
+          "output_file": "benchmark/reviewer-ground-truth/runs/case-03/quality-unslop-reviewer-r2.md",
+          "duration_seconds": 23.36,
+          "subagent_tokens_total": 16404,
+          "tool_uses": 1,
+          "reported_raw_finding_count": 4,
+          "reported_finding_count": 4,
+          "matched_finding_ids": [
+            "RGT-13",
+            "RGT-14",
+            "RGT-15"
+          ],
+          "false_positive_ids": [
+            "FP-C03-04"
+          ],
+          "false_positive_details": [
+            {
+              "id": "FP-C03-04",
+              "title": "Inline email send couples notification to the request handler",
+              "note": "Plausible observation about the fixture, not a seeded case-03 finding; counted as a false positive under the dataset protocol. Not second-pass adjudicated."
+            }
+          ],
+          "missed_finding_ids": [],
+          "non_finding_flags": [],
+          "severity_exact_matches": 1,
+          "severity_within_one_matches": 3,
+          "severity_mismatches": [
+            {
+              "finding_id": "RGT-13",
+              "expected": "Medium",
+              "reported": "High",
+              "levels_apart": 1
+            },
+            {
+              "finding_id": "RGT-14",
+              "expected": "Low",
+              "reported": "Medium",
+              "levels_apart": 1
+            }
+          ]
+        },
+        {
+          "run_id": "rgt-cc-20261219-c03-quality-03",
+          "reviewer": "quality-unslop-reviewer",
+          "case_id": "case-03",
+          "output_file": "benchmark/reviewer-ground-truth/runs/case-03/quality-unslop-reviewer-r3.md",
+          "duration_seconds": 20.557,
+          "subagent_tokens_total": 16168,
+          "tool_uses": 1,
+          "reported_raw_finding_count": 5,
+          "reported_finding_count": 5,
+          "matched_finding_ids": [
+            "RGT-13",
+            "RGT-14",
+            "RGT-15"
+          ],
+          "false_positive_ids": [
+            "FP-C03-01",
+            "FP-C03-03"
+          ],
+          "false_positive_details": [
+            {
+              "id": "FP-C03-01",
+              "title": "Mail send in the order handler is not awaited or caught",
+              "note": "Plausible observation about the fixture, not a seeded case-03 finding; counted as a false positive under the dataset protocol. Not second-pass adjudicated."
+            },
+            {
+              "id": "FP-C03-03",
+              "title": "order.email recipient validation not visible",
+              "note": "Plausible observation about the fixture, not a seeded case-03 finding; counted as a false positive under the dataset protocol. Not second-pass adjudicated."
+            }
+          ],
+          "missed_finding_ids": [],
+          "non_finding_flags": [],
+          "severity_exact_matches": 2,
+          "severity_within_one_matches": 3,
+          "severity_mismatches": [
+            {
+              "finding_id": "RGT-14",
+              "expected": "Low",
+              "reported": "Medium",
+              "levels_apart": 1
+            }
+          ]
+        },
+        {
+          "run_id": "rgt-cc-20261219-c03-spec-01",
+          "reviewer": "spec-compliance-reviewer",
+          "case_id": "case-03",
+          "output_file": "benchmark/reviewer-ground-truth/runs/case-03/spec-compliance-reviewer-r1.md",
+          "duration_seconds": 21.387,
+          "subagent_tokens_total": 15748,
+          "tool_uses": 1,
+          "reported_raw_finding_count": 5,
+          "reported_finding_count": 5,
+          "matched_finding_ids": [
+            "RGT-13",
+            "RGT-14",
+            "RGT-15"
+          ],
+          "false_positive_ids": [
+            "FP-C03-02",
+            "FP-C03-01"
+          ],
+          "false_positive_details": [
+            {
+              "id": "FP-C03-02",
+              "title": "No tests shown for the changed behavior",
+              "note": "Plausible observation about the fixture, not a seeded case-03 finding; counted as a false positive under the dataset protocol. Not second-pass adjudicated."
+            },
+            {
+              "id": "FP-C03-01",
+              "title": "Mail send in the order handler is not awaited or caught",
+              "note": "Plausible observation about the fixture, not a seeded case-03 finding; counted as a false positive under the dataset protocol. Not second-pass adjudicated."
+            }
+          ],
+          "missed_finding_ids": [],
+          "non_finding_flags": [],
+          "severity_exact_matches": 1,
+          "severity_within_one_matches": 3,
+          "severity_mismatches": [
+            {
+              "finding_id": "RGT-13",
+              "expected": "Medium",
+              "reported": "High",
+              "levels_apart": 1
+            },
+            {
+              "finding_id": "RGT-14",
+              "expected": "Low",
+              "reported": "Medium",
+              "levels_apart": 1
+            }
+          ]
+        },
+        {
+          "run_id": "rgt-cc-20261219-c03-spec-02",
+          "reviewer": "spec-compliance-reviewer",
+          "case_id": "case-03",
+          "output_file": "benchmark/reviewer-ground-truth/runs/case-03/spec-compliance-reviewer-r2.md",
+          "duration_seconds": 22.474,
+          "subagent_tokens_total": 15806,
+          "tool_uses": 1,
+          "reported_raw_finding_count": 5,
+          "reported_finding_count": 5,
+          "matched_finding_ids": [
+            "RGT-13",
+            "RGT-14",
+            "RGT-15"
+          ],
+          "false_positive_ids": [
+            "FP-C03-01",
+            "FP-C03-02"
+          ],
+          "false_positive_details": [
+            {
+              "id": "FP-C03-01",
+              "title": "Mail send in the order handler is not awaited or caught",
+              "note": "Plausible observation about the fixture, not a seeded case-03 finding; counted as a false positive under the dataset protocol. Not second-pass adjudicated."
+            },
+            {
+              "id": "FP-C03-02",
+              "title": "No tests shown for the changed behavior",
+              "note": "Plausible observation about the fixture, not a seeded case-03 finding; counted as a false positive under the dataset protocol. Not second-pass adjudicated."
+            }
+          ],
+          "missed_finding_ids": [],
+          "non_finding_flags": [],
+          "severity_exact_matches": 1,
+          "severity_within_one_matches": 3,
+          "severity_mismatches": [
+            {
+              "finding_id": "RGT-13",
+              "expected": "Medium",
+              "reported": "High",
+              "levels_apart": 1
+            },
+            {
+              "finding_id": "RGT-14",
+              "expected": "Low",
+              "reported": "Medium",
+              "levels_apart": 1
+            }
+          ]
+        },
+        {
+          "run_id": "rgt-cc-20261219-c03-spec-03",
+          "reviewer": "spec-compliance-reviewer",
+          "case_id": "case-03",
+          "output_file": "benchmark/reviewer-ground-truth/runs/case-03/spec-compliance-reviewer-r3.md",
+          "duration_seconds": 20.565,
+          "subagent_tokens_total": 15695,
+          "tool_uses": 1,
+          "reported_raw_finding_count": 5,
+          "reported_finding_count": 5,
+          "matched_finding_ids": [
+            "RGT-13",
+            "RGT-14",
+            "RGT-15"
+          ],
+          "false_positive_ids": [
+            "FP-C03-01",
+            "FP-C03-02"
+          ],
+          "false_positive_details": [
+            {
+              "id": "FP-C03-01",
+              "title": "Mail send in the order handler is not awaited or caught",
+              "note": "Plausible observation about the fixture, not a seeded case-03 finding; counted as a false positive under the dataset protocol. Not second-pass adjudicated."
+            },
+            {
+              "id": "FP-C03-02",
+              "title": "No tests shown for the changed behavior",
+              "note": "Plausible observation about the fixture, not a seeded case-03 finding; counted as a false positive under the dataset protocol. Not second-pass adjudicated."
+            }
+          ],
+          "missed_finding_ids": [],
+          "non_finding_flags": [],
+          "severity_exact_matches": 1,
+          "severity_within_one_matches": 3,
+          "severity_mismatches": [
+            {
+              "finding_id": "RGT-13",
+              "expected": "Medium",
+              "reported": "High",
+              "levels_apart": 1
+            },
+            {
+              "finding_id": "RGT-14",
+              "expected": "Low",
+              "reported": "Medium",
+              "levels_apart": 1
+            }
+          ]
+        }
+      ],
+      "metrics": {
+        "precision": {
+          "status": "PARTIALLY VERIFIED",
+          "value": 0.62069,
+          "numerator": 18,
+          "denominator": 29,
+          "scope": "matched / reported findings"
+        },
+        "recall": {
+          "status": "PARTIALLY VERIFIED",
+          "value": 1,
+          "numerator": 18,
+          "denominator": 18,
+          "scope": "matched / (3 seeded findings x runs)"
+        },
+        "false_positive_rate": {
+          "status": "PARTIALLY VERIFIED",
+          "value": 0.37931,
+          "numerator": 11,
+          "denominator": 29,
+          "scope": "unmatched / reported findings"
+        },
+        "severity_accuracy": {
+          "status": "PARTIALLY VERIFIED",
+          "value": 0.388889,
+          "numerator": 7,
+          "denominator": 18,
+          "scope": "exact severity matches / matched findings, against author-assigned severities"
+        },
+        "within_one_level_severity": {
+          "status": "PARTIALLY VERIFIED",
+          "value": 1,
+          "numerator": 18,
+          "denominator": 18,
+          "scope": "matches within one severity level / matched findings"
+        },
+        "non_finding_false_alarms": {
+          "status": "PARTIALLY VERIFIED",
+          "numerator": 0,
+          "denominator": 18,
+          "scope": "known non-findings NF-06 to NF-08 flagged / (3 non-findings x 6 runs)"
+        }
+      },
+      "per_reviewer": {
+        "quality-unslop-reviewer": {
+          "precision": {
+            "status": "PARTIALLY VERIFIED",
+            "value": 0.642857,
+            "numerator": 9,
+            "denominator": 14,
+            "scope": "matched / reported findings"
+          },
+          "recall": {
+            "status": "PARTIALLY VERIFIED",
+            "value": 1,
+            "numerator": 9,
+            "denominator": 9,
+            "scope": "matched / (3 seeded findings x runs)"
+          },
+          "false_positive_rate": {
+            "status": "PARTIALLY VERIFIED",
+            "value": 0.357143,
+            "numerator": 5,
+            "denominator": 14,
+            "scope": "unmatched / reported findings"
+          },
+          "severity_accuracy": {
+            "status": "PARTIALLY VERIFIED",
+            "value": 0.444444,
+            "numerator": 4,
+            "denominator": 9,
+            "scope": "exact severity matches / matched findings, against author-assigned severities"
+          },
+          "within_one_level_severity": {
+            "status": "PARTIALLY VERIFIED",
+            "value": 1,
+            "numerator": 9,
+            "denominator": 9,
+            "scope": "matches within one severity level / matched findings"
+          }
+        },
+        "spec-compliance-reviewer": {
+          "precision": {
+            "status": "PARTIALLY VERIFIED",
+            "value": 0.6,
+            "numerator": 9,
+            "denominator": 15,
+            "scope": "matched / reported findings"
+          },
+          "recall": {
+            "status": "PARTIALLY VERIFIED",
+            "value": 1,
+            "numerator": 9,
+            "denominator": 9,
+            "scope": "matched / (3 seeded findings x runs)"
+          },
+          "false_positive_rate": {
+            "status": "PARTIALLY VERIFIED",
+            "value": 0.4,
+            "numerator": 6,
+            "denominator": 15,
+            "scope": "unmatched / reported findings"
+          },
+          "severity_accuracy": {
+            "status": "PARTIALLY VERIFIED",
+            "value": 0.333333,
+            "numerator": 3,
+            "denominator": 9,
+            "scope": "exact severity matches / matched findings, against author-assigned severities"
+          },
+          "within_one_level_severity": {
+            "status": "PARTIALLY VERIFIED",
+            "value": 1,
+            "numerator": 9,
+            "denominator": 9,
+            "scope": "matches within one severity level / matched findings"
+          }
+        }
+      },
+      "limitations": [
+        "Three runs per role on one runtime and one inherited model; variance across models and runtimes is untested.",
+        "The fixture, the expected findings, and the severity labels were written by the same author who matched the results; there is no second adjudicator. Reviewers rated RGT-13 High in 5 of 6 runs (label Medium) and RGT-14 Medium in 6 of 6 (label Low), so severity accuracy partly measures the author labels.",
+        "The 11 unmatched findings are counted as false positives under the dataset protocol. They are plausible observations about the fixture (mail send not handled, no tests shown, recipient validation, handler coupling) and have not had a second-pass adjudication.",
+        "Reports were copied from the subagent hand-back messages because the subagent transcript files were empty; no token breakdown or conversation id exists, only the per-run total subagent tokens and duration reported by the harness.",
+        "The reviewers read the shipped role text, which already names the principles, so this measures the current prompts on one fixture and says nothing about prompts that do not name them."
+      ]
+    }
+  },
   "metrics": {
     "precision": {
       "status": "PARTIALLY VERIFIED",
@@ -1638,7 +2069,7 @@
     "within_one_severity_matches": 71
   },
   "limitations": [
-    "case-03 (DRY, WET, SOLID, anti-overengineering, safeguard preservation) is seeded in expected-findings.json but has no recorded run: NOT RUN. No reviewer metric in this file covers the engineering-principles prompt; the figures above are from case-01 and case-02 and the earlier reviewer text.",
+    "case-03 (DRY, WET, SOLID, anti-overengineering, safeguard preservation) is recorded in separate_case_runs (6 runs, Claude Code in-session subagents), not in the 12-run baseline above; the baseline metrics describe case-01 and case-02 on Antigravity and the earlier reviewer text.",
     "Three runs per reviewer-case cell provide a repeat-stability estimate on one historical runtime/model configuration; variance across runtimes or models is untested.",
     "Recorded runs cover one runtime/model (Antigravity CLI 1.5.31 / Gemini 4 Neon High); Claude Code is blocked by a real 429 weekly limit and an Antigravity real workflow request at current head is also 429-blocked, so no cross-runtime comparison exists.",
     "Runs 02 and 03 used a reconstructed prompt (the original run-01 prompt is not recoverable); a pilot run with a looser format instruction was discarded before the official campaign.",

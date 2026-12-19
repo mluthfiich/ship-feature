@@ -57,7 +57,7 @@
       "title": "Order Notifications and Engineering Principles",
       "snapshot_path": "benchmark/reviewer-ground-truth/cases/case-03-engineering-principles/snapshot.md",
       "focus": ["DRY", "WET", "SOLID", "anti-overengineering", "safeguard preservation"],
-      "run_status": "NOT RUN",
+      "run_status": "RECORDED SEPARATELY",
       "expected_finding_ids": ["RGT-13", "RGT-14", "RGT-15"],
       "known_non_finding_ids": ["NF-06", "NF-07", "NF-08"]
     }
