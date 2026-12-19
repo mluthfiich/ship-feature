@@ -195,3 +195,28 @@ test('audit checklist covers dependencies, architecture, verified dead-code evid
   assert.match(audit, /malformed/i);
   assert.match(audit, /expected load/i);
 });
+
+test('DRY, WET, and SOLID have operational rules; the reviewer tags principles and keeps SOLID contextual', () => {
+  const dry = section(RULES, 'DRY and WET');
+  for (const s of ['duplicated knowledge', 'duplicated implementation', 'source of truth', 'third', 'Keep intentional duplication', 'never excuses']) {
+    assert.match(dry, new RegExp(s, 'i'), `DRY/WET missing "${s}"`);
+  }
+  const solid = section(RULES, 'SOLID as a Design Lens');
+  for (const s of ['single responsibility', 'open/closed', 'Liskov', 'interface segregation', 'dependency inversion', 'NOT APPLICABLE', 'never a mandate']) {
+    assert.match(solid, new RegExp(s, 'i'), `SOLID missing "${s}"`);
+  }
+  assert.match(section(RULES, 'Reuse Before Rebuilding'), /Forced reuse/);
+  assert.match(section(RULES, 'Necessity First (YAGNI)'), /extension point/);
+
+  const checklist = read('skills', 'ship-feature', 'references', 'unslop-checklist.md');
+  const principles = ['YAGNI', 'KISS', 'DRY', 'WET', 'SOLID', 'REUSE', 'ANTI_OVERENGINEERING'];
+  for (const p of principles) assert.ok(checklist.includes(`${p}:`), `checklist has a ${p} line`);
+
+  for (const dir of ['agents', 'agents-claude']) {
+    const body = read(dir, 'quality-unslop-reviewer.md');
+    for (const p of principles) assert.ok(body.includes(`\`${p}\``), `${dir}: reviewer category names ${p}`);
+    assert.match(body, /premature abstraction from legitimate abstraction/);
+    assert.match(body, /duplicated knowledge .* from duplicated implementation/);
+    assert.match(body, /NOT APPLICABLE otherwise/);
+  }
+});

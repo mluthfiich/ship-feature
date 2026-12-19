@@ -13,14 +13,17 @@ Before writing anything, answer these from the code and the approved contract:
 3. Can an existing function or component be modified instead?
 4. Is the abstraction needed today, or is it future-proofing?
 5. Does it solve the actual requirement or an imagined one?
+6. Is the configuration option or extension point used by a caller today?
+7. Does the change widen scope past what the contract approved?
 
-Build nothing the approved contract does not require.
+Build nothing the approved contract does not require: no feature, abstraction, dependency, architecture change, or extra acceptance criterion without a concrete need. Every significant addition names its basis: a requirement, a technical constraint, or evidence in the codebase.
 
 ## Reuse Before Rebuilding
 
-- Search for existing functions, utilities, components, types, and patterns, and follow the project's conventions.
+- Search for existing functions, utilities, hooks, components, services, repositories, types, and patterns, in the changed module and its neighbours, and follow the project's conventions.
 - Reuse validated dependencies and native platform capabilities.
 - Never add a replacement for an implementation that is already sufficient, and never duplicate logic that exists.
+- Reuse only what fits: confirm the candidate's semantics and contract match your need. Forced reuse is a defect too: one utility stretched over different business needs, a shared component grown special-case flags, or modules merged to save files. Prefer the right reuse, not the most reuse.
 
 ## Simplest Correct Implementation
 
@@ -45,6 +48,7 @@ Reject, unless a concrete requirement today justifies it:
 - A generic framework for one use case; configuration that never changes; speculative extensibility.
 - A wrapper that adds no behavior; duplicate utilities or business logic.
 - A dependency added to save a few lines.
+- State, hooks, effects, or component hierarchy the behavior does not need.
 - Defensive code that repeats a guarantee the caller or type system already gives (trust-boundary validation is not this; see Safeguards).
 - Architecture changes unrelated to the feature.
 
@@ -53,6 +57,29 @@ A pattern that solves a real problem is fine. Do not call an abstraction over-en
 ## Readability Over Cleverness
 
 Prefer straightforward control flow, clear names, small focused functions, explicit logic when easier to read, and existing conventions. Avoid nested ternaries, cryptic one-liners, deep callback nesting, needless indirection, and over-compressed code. Fewer lines are not automatically simpler.
+
+KISS signals to fix: a function that does several unrelated jobs; nested conditionals a reader must trace; indirection or a wrapper that hides rather than removes work; an option nobody sets; error handling repeated where one handler at the boundary does the job. Short is not simple: choose readability, correctness, and maintainability over line count.
+
+## DRY and WET
+
+Duplicated knowledge and duplicated implementation are different things.
+
+- **DRY applies to knowledge**: one business rule, validation, constant, or contract shape has one source of truth. Two copies that must change together are a defect; extract or reference the one source, even on the second occurrence.
+- **WET applies to implementation**: code that only looks alike may be left duplicated. Tolerate a second copy; extract on the third, or earlier if the copies share an invariant.
+
+Before merging two pieces of code, all five must hold: same business rule; related lifecycle and reasons to change; same contract and needs; the shared version is simpler, with no flags or branches per caller; a change to one cannot break the other. If any fails, keep the copies.
+
+Keep intentional duplication when the modules differ in business need or lifecycle and are expected to evolve apart, when one shared helper would need extra parameters and conditionals, or when sharing would add a cross-domain dependency or let a local change leak. Record the reason only when the decision is material. WET never excuses copying a rule that needs one source of truth.
+
+## SOLID as a Design Lens
+
+SOLID is a way to evaluate a design, never a mandate to add interfaces, factories, services, repositories, or layers. Raise a point only when it explains a real problem in the code under review; otherwise mark it NOT APPLICABLE.
+
+- **S, single responsibility**: does the module or function change for one coherent reason? Split only when the split removes a real tangle (unrelated concerns, unrelated changes forced together), not to make small functions.
+- **O, open/closed**: add an extension point only for a variation that already exists or a change pattern already seen. No plugin system, strategy registry, or hook for a hypothetical.
+- **L, Liskov substitution**: a subtype or implementation must honor the parent contract: no stronger preconditions, no broken postconditions or invariants. NOT APPLICABLE where nothing is substitutable.
+- **I, interface segregation**: flag a consumer forced to depend on methods it never uses when that causes real coupling. Do not pre-split interfaces.
+- **D, dependency inversion**: keep business logic off infrastructure details where isolation, testing, or swapping is actually needed. An interface between two classes with one implementation and no boundary is not inversion.
 
 ## Root-Cause Fixing
 
@@ -90,7 +117,7 @@ Simplicity is never a reason to drop: input validation at trust boundaries; auth
 
 ## Implementer Report (non-trivial changes)
 
-Add one compact `DECISIONS` entry: existing code or utilities reused; new abstractions or dependencies and why; complexity deliberately avoided; commands actually run and their results; unresolved limits. Skip it for trivial edits. Leave a runnable test or verification for every non-trivial change.
+Add one compact `DECISIONS` entry: existing code or utilities reused; new functions, modules, abstractions, or dependencies and why; duplication kept or removed and why; a SOLID consideration only when the design change is material; complexity deliberately avoided; commands actually run and their results; unresolved limits. Skip it for trivial edits. Leave a runnable test or verification for every non-trivial change.
 
 ## Shortcut Markers
 

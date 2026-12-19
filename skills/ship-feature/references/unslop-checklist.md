@@ -14,6 +14,19 @@ Used by implementation agents before they report done, and by `quality-unslop-re
 - [ ] No duplicated business logic.
 - [ ] Naming is consistent with the repository.
 
+## Design Principles (rules in `ponytail-rules.md`)
+
+Tag a simplicity finding `YAGNI`, `KISS`, `DRY`, `WET`, `SOLID`, `REUSE`, or `ANTI_OVERENGINEERING`. Read the changed code with its callers and dependencies, not the diff alone. A principle that does not apply is NOT APPLICABLE, not a finding.
+
+- [ ] YAGNI: every addition traces to an acceptance criterion; no unused option, extension point, or scope growth.
+- [ ] KISS: no multi-job function, tangled conditional, or indirection that adds no value; the simpler form is also correct.
+- [ ] DRY: one source of truth per business rule, validation, and constant. Duplicated knowledge is a finding.
+- [ ] WET: similar-looking code with a different rule or lifecycle is left alone. Duplicated implementation alone is not a finding.
+- [ ] SOLID: raised only when it explains a concrete problem (mixed concerns, a broken substitution, a forced dependency); never as a reason to add a layer.
+- [ ] REUSE: an existing helper, component, or dependency that fits was used; none was stretched past its contract.
+- [ ] ANTI_OVERENGINEERING: a layer, wrapper, or abstraction must earn its place; a legitimate one is not a finding.
+- [ ] Any fix proposed is the smallest correct one and keeps validation, security, accessibility, error handling, and tests.
+
 ## Anti-Slop UI
 
 - [ ] No stack of uniform cards without an information/UX reason.
