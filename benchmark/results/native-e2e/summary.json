@@ -1,151 +1,198 @@
 [
   {
-    "group": "claude | claude-sonnet-5-5 | Q (QUICK)",
-    "runs": 15,
-    "pass": 15,
+    "group": "claude | claude-sonnet-5-5 | Q (QUICK) | 38f1084",
+    "campaign": {
+      "commit": "38f10844245e82c9071346c0962ab9cb23ac2587",
+      "dirty": false
+    },
+    "runs": 5,
+    "pass": 5,
+    "fail": 0,
     "blocked": 0,
     "timeout": 0,
     "latencyS": {
-      "median": 29.2,
-      "mean": 27.83333333333333,
+      "median": 23.3,
+      "mean": 22.86,
+      "range": {
+        "min": 19.9,
+        "max": 26
+      },
       "p95": null
     },
     "nonCached": {
       "median": 2678,
-      "mean": 2691.4666666666667
+      "mean": 2684.6,
+      "range": {
+        "min": 2556,
+        "max": 2845
+      }
     },
     "processed": {
-      "median": 88918,
-      "mean": 87701.8
+      "median": 84281,
+      "mean": 84371.6
     },
-    "cacheConditions": {
-      "warm": 15
+    "cache": {
+      "controlled": false,
+      "readShareOfProcessed": {
+        "median": 0.968
+      }
     },
     "cacheRead": {
-      "median": 86253
+      "median": 81603
     },
     "costUsd": {
-      "median": 0.1657
+      "median": 0.1558
     },
     "agents": {
       "median": 1
     },
     "tools": {
-      "median": 10
+      "median": 9
     },
     "retries": 0,
-    "methodology": {
-      "runs": 10,
-      "tddRedFirst": "7/10",
-      "tddGreenAfterLastEdit": "10/10",
-      "srcRatioMedian": 3
-    }
+    "methodology": null
   },
   {
-    "group": "claude | claude-sonnet-5-5 | C (COORDINATED)",
-    "runs": 15,
-    "pass": 15,
+    "group": "claude | claude-sonnet-5-5 | C (COORDINATED) | 740ad53",
+    "campaign": {
+      "commit": "740ad53cb10792a0962710b36d2be8995e0f76cb",
+      "dirty": false
+    },
+    "runs": 5,
+    "pass": 5,
+    "fail": 0,
     "blocked": 0,
     "timeout": 0,
     "latencyS": {
-      "median": 62.7,
-      "mean": 70.88000000000001,
+      "median": 45.8,
+      "mean": 47.339999999999996,
+      "range": {
+        "min": 38.3,
+        "max": 62.9
+      },
       "p95": null
     },
     "nonCached": {
-      "median": 4793,
-      "mean": 4600.8
+      "median": 4504,
+      "mean": 4433,
+      "range": {
+        "min": 3303,
+        "max": 5529
+      }
     },
     "processed": {
-      "median": 100904,
-      "mean": 100651.26666666666
+      "median": 97126,
+      "mean": 96413.2
     },
-    "cacheConditions": {
-      "warm": 15
+    "cache": {
+      "controlled": false,
+      "readShareOfProcessed": {
+        "median": 0.954
+      }
     },
     "cacheRead": {
-      "median": 97241
+      "median": 92032
     },
     "costUsd": {
-      "median": 0.3235
+      "median": 0.2826
     },
     "agents": {
       "median": 2
     },
     "tools": {
-      "median": 24
+      "median": 14
     },
     "retries": 0,
-    "methodology": {
-      "runs": 10,
-      "tddRedFirst": "8/10",
-      "tddGreenAfterLastEdit": "10/10",
-      "srcRatioMedian": 1.025
-    }
+    "methodology": null
   },
   {
-    "group": "claude | claude-sonnet-5-5 | F (FULL)",
-    "runs": 17,
-    "pass": 15,
+    "group": "claude | claude-sonnet-5-5 | F (FULL) | 740ad53",
+    "campaign": {
+      "commit": "740ad53cb10792a0962710b36d2be8995e0f76cb",
+      "dirty": false
+    },
+    "runs": 7,
+    "pass": 5,
+    "fail": 1,
     "blocked": 1,
     "timeout": 0,
     "latencyS": {
-      "median": 261.9,
-      "mean": 285.63124999999997,
+      "median": 220.05,
+      "mean": 224.20000000000002,
+      "range": {
+        "min": 199.3,
+        "max": 256.9
+      },
       "p95": null
     },
     "nonCached": {
-      "median": 18912,
-      "mean": 26350.625
+      "median": 15873,
+      "mean": 17079.333333333332,
+      "range": {
+        "min": 12009,
+        "max": 27852
+      }
     },
     "processed": {
-      "median": 365035.5,
-      "mean": 706815.625
+      "median": 251229.5,
+      "mean": 249358
     },
-    "cacheConditions": {
-      "warm": 17
+    "cache": {
+      "controlled": false,
+      "readShareOfProcessed": {
+        "median": 0.934
+      }
     },
     "cacheRead": {
-      "median": 348252
+      "median": 231013.5
     },
     "costUsd": {
-      "median": 1.28965
+      "median": 1.1648
     },
     "agents": {
       "median": 5
     },
     "tools": {
-      "median": 62.5
+      "median": 48
     },
     "retries": 0,
-    "methodology": {
-      "runs": 5,
-      "tddRedFirst": "5/5",
-      "tddGreenAfterLastEdit": "5/5",
-      "srcRatioMedian": 0.97
-    }
+    "methodology": null
   },
   {
-    "group": "agy | gemini-4-carbon-medium | C (COORDINATED)",
+    "group": "agy | gemini-4-carbon-medium | C (COORDINATED) | 740ad53+dirty",
+    "campaign": {
+      "commit": "740ad53cb10792a0962710b36d2be8995e0f76cb",
+      "dirty": true
+    },
     "runs": 1,
     "pass": 1,
+    "fail": 0,
     "blocked": 0,
     "timeout": 0,
     "latencyS": {
       "median": 522.2,
       "mean": 522.2,
+      "range": {
+        "min": 522.2,
+        "max": 522.2
+      },
       "p95": null
     },
     "nonCached": {
-      "median": 53081,
-      "mean": 53081
+      "median": null,
+      "mean": null,
+      "note": "UNVERIFIED accounting"
     },
     "processed": {
-      "median": 191593,
-      "mean": 191593
+      "median": null,
+      "mean": null,
+      "note": "UNVERIFIED accounting"
     },
-    "cacheConditions": {
-      "warm": 1
+    "cache": {
+      "controlled": false,
+      "readShareOfProcessed": {
+        "median": null
+      }
     },
     "cacheRead": {
       "median": 641016
@@ -161,5 +208,348 @@
     },
     "retries": 0,
     "methodology": null
+  },
+  {
+    "group": "claude | claude-sonnet-5-5 | F (FULL) | f608f2a",
+    "campaign": {
+      "commit": "f608f2ad1b87ada74a30e0528fa80bb258b12209",
+      "dirty": false
+    },
+    "runs": 5,
+    "pass": 5,
+    "fail": 0,
+    "blocked": 0,
+    "timeout": 0,
+    "latencyS": {
+      "median": 266.9,
+      "mean": 288.84000000000003,
+      "range": {
+        "min": 227.3,
+        "max": 425
+      },
+      "p95": null
+    },
+    "nonCached": {
+      "median": 17116,
+      "mean": 22404,
+      "range": {
+        "min": 16194,
+        "max": 41551
+      }
+    },
+    "processed": {
+      "median": 400783,
+      "mean": 569878.2
+    },
+    "cache": {
+      "controlled": false,
+      "readShareOfProcessed": {
+        "median": 0.957
+      }
+    },
+    "cacheRead": {
+      "median": 383667
+    },
+    "costUsd": {
+      "median": 1.3052
+    },
+    "agents": {
+      "median": 5
+    },
+    "tools": {
+      "median": 59
+    },
+    "retries": 0,
+    "methodology": null
+  },
+  {
+    "group": "claude | claude-sonnet-5-5 | Q (QUICK) | 5ec27ac",
+    "campaign": {
+      "commit": "5ec27ac11a96b86a0abc8c90db6ab8aec343e237",
+      "dirty": false
+    },
+    "runs": 5,
+    "pass": 5,
+    "fail": 0,
+    "blocked": 0,
+    "timeout": 0,
+    "latencyS": {
+      "median": 30.9,
+      "mean": 31,
+      "range": {
+        "min": 28.7,
+        "max": 33.1
+      },
+      "p95": null
+    },
+    "nonCached": {
+      "median": 2699,
+      "mean": 2717.4,
+      "range": {
+        "min": 2648,
+        "max": 2804
+      }
+    },
+    "processed": {
+      "median": 89192,
+      "mean": 89397.2
+    },
+    "cache": {
+      "controlled": false,
+      "readShareOfProcessed": {
+        "median": 0.97
+      }
+    },
+    "cacheRead": {
+      "median": 86493
+    },
+    "costUsd": {
+      "median": 0.1672
+    },
+    "agents": {
+      "median": 1
+    },
+    "tools": {
+      "median": 11
+    },
+    "retries": 0,
+    "methodology": {
+      "runs": 5,
+      "tddRedFirst": "2/5",
+      "tddGreenAfterLastEdit": "5/5",
+      "srcRatioMedian": 3
+    }
+  },
+  {
+    "group": "claude | claude-sonnet-5-5 | C (COORDINATED) | 5ec27ac",
+    "campaign": {
+      "commit": "5ec27ac11a96b86a0abc8c90db6ab8aec343e237",
+      "dirty": false
+    },
+    "runs": 5,
+    "pass": 5,
+    "fail": 0,
+    "blocked": 0,
+    "timeout": 0,
+    "latencyS": {
+      "median": 61.4,
+      "mean": 70.05999999999999,
+      "range": {
+        "min": 57.7,
+        "max": 92.6
+      },
+      "p95": null
+    },
+    "nonCached": {
+      "median": 5022,
+      "mean": 4981.4,
+      "range": {
+        "min": 3517,
+        "max": 6313
+      }
+    },
+    "processed": {
+      "median": 102932,
+      "mean": 102547.2
+    },
+    "cache": {
+      "controlled": false,
+      "readShareOfProcessed": {
+        "median": 0.951
+      }
+    },
+    "cacheRead": {
+      "median": 97838
+    },
+    "costUsd": {
+      "median": 0.3235
+    },
+    "agents": {
+      "median": 2
+    },
+    "tools": {
+      "median": 25
+    },
+    "retries": 0,
+    "methodology": {
+      "runs": 5,
+      "tddRedFirst": "4/5",
+      "tddGreenAfterLastEdit": "5/5",
+      "srcRatioMedian": 1.05
+    }
+  },
+  {
+    "group": "claude | claude-sonnet-5-5 | Q (QUICK) | 3e44529",
+    "campaign": {
+      "commit": "3e445290dd3cf77f1c79d0603643a64d81c14447",
+      "dirty": false
+    },
+    "runs": 5,
+    "pass": 5,
+    "fail": 0,
+    "blocked": 0,
+    "timeout": 0,
+    "latencyS": {
+      "median": 29.8,
+      "mean": 29.639999999999997,
+      "range": {
+        "min": 26.7,
+        "max": 32.3
+      },
+      "p95": null
+    },
+    "nonCached": {
+      "median": 2624,
+      "mean": 2672.4,
+      "range": {
+        "min": 2563,
+        "max": 2923
+      }
+    },
+    "processed": {
+      "median": 88918,
+      "mean": 89336.6
+    },
+    "cache": {
+      "controlled": false,
+      "readShareOfProcessed": {
+        "median": 0.97
+      }
+    },
+    "cacheRead": {
+      "median": 86290
+    },
+    "costUsd": {
+      "median": 0.1694
+    },
+    "agents": {
+      "median": 1
+    },
+    "tools": {
+      "median": 11
+    },
+    "retries": 0,
+    "methodology": {
+      "runs": 5,
+      "tddRedFirst": "5/5",
+      "tddGreenAfterLastEdit": "5/5",
+      "srcRatioMedian": 3
+    }
+  },
+  {
+    "group": "claude | claude-sonnet-5-5 | C (COORDINATED) | 3e44529",
+    "campaign": {
+      "commit": "3e445290dd3cf77f1c79d0603643a64d81c14447",
+      "dirty": false
+    },
+    "runs": 5,
+    "pass": 5,
+    "fail": 0,
+    "blocked": 0,
+    "timeout": 0,
+    "latencyS": {
+      "median": 67.9,
+      "mean": 95.24000000000001,
+      "range": {
+        "min": 62.7,
+        "max": 194.4
+      },
+      "p95": null
+    },
+    "nonCached": {
+      "median": 4793,
+      "mean": 4388,
+      "range": {
+        "min": 3019,
+        "max": 4985
+      }
+    },
+    "processed": {
+      "median": 103112,
+      "mean": 102993.4
+    },
+    "cache": {
+      "controlled": false,
+      "readShareOfProcessed": {
+        "median": 0.954
+      }
+    },
+    "cacheRead": {
+      "median": 98319
+    },
+    "costUsd": {
+      "median": 0.3443
+    },
+    "agents": {
+      "median": 2
+    },
+    "tools": {
+      "median": 27
+    },
+    "retries": 0,
+    "methodology": {
+      "runs": 5,
+      "tddRedFirst": "4/5",
+      "tddGreenAfterLastEdit": "5/5",
+      "srcRatioMedian": 1
+    }
+  },
+  {
+    "group": "claude | claude-sonnet-5-5 | F (FULL) | 3e44529",
+    "campaign": {
+      "commit": "3e445290dd3cf77f1c79d0603643a64d81c14447",
+      "dirty": false
+    },
+    "runs": 5,
+    "pass": 5,
+    "fail": 0,
+    "blocked": 0,
+    "timeout": 0,
+    "latencyS": {
+      "median": 343.3,
+      "mean": 356.14,
+      "range": {
+        "min": 273.7,
+        "max": 437.9
+      },
+      "p95": null
+    },
+    "nonCached": {
+      "median": 34258,
+      "mean": 41422.8,
+      "range": {
+        "min": 26725,
+        "max": 62327
+      }
+    },
+    "processed": {
+      "median": 1316500,
+      "mean": 1392702.2
+    },
+    "cache": {
+      "controlled": false,
+      "readShareOfProcessed": {
+        "median": 0.974
+      }
+    },
+    "cacheRead": {
+      "median": 1280481
+    },
+    "costUsd": {
+      "median": 1.7017
+    },
+    "agents": {
+      "median": 5
+    },
+    "tools": {
+      "median": 95
+    },
+    "retries": 0,
+    "methodology": {
+      "runs": 5,
+      "tddRedFirst": "5/5",
+      "tddGreenAfterLastEdit": "5/5",
+      "srcRatioMedian": 0.97
+    }
   }
 ]

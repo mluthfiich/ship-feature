@@ -138,7 +138,7 @@ Raw historical source files [`results/baseline-results.json`](results/baseline-r
 
 - **Runtime wall time:** from CLI JSON telemetry (`duration_seconds` / `duration_ms`), plus per-agent ISO-8601 intervals from `workflow-check.js timing` where recorded. If the runtime does not expose per-phase splits, `duration_scope` states the partial scope and splits are `NOT AVAILABLE`.
 - **Time accounting:** wall clock, active execution, planning, implementation, review, QA, human approval waiting, provider waiting, retry, and blocked time are recorded as separate fields under `time_accounting`; they are never inferred from one another. See §7.2.
-- **Tokens:** runtime-reported fields only. Claude Code exposes input/output/cache-read/cache-creation usage including subagents; Antigravity reports `total_tokens = input_tokens + output_tokens` with cache reads separate. Partial or quota-stopped usage is retained as raw telemetry but is never treated as a completed treatment total.
+- **Tokens:** runtime-reported fields only. Claude Code exposes input/output/cache-read/cache-creation usage including subagents, where `input_tokens` excludes cache reads and creation. Antigravity reports `total_tokens = input_tokens + output_tokens` plus cache-read and thinking counts; whether its input includes cache reads, and whether thinking is inside output, is **`UNVERIFIED`** (one native record has cache-read 641016 above input 138512, which an "included" reading cannot explain). See §7.5. Partial or quota-stopped usage is retained as raw telemetry but is never treated as a completed treatment total.
 - **Quality and scope:** `npm test` pass/fail counts, build status, `git diff --stat`, untouched user-file checks, and rubric scoring (current 0–5 scale for new runs; legacy 0–10 scores preserved for historical runs).
 - **Rework:** review/QA-driven rework loops or defect cycles for completed runs. Historical exploratory records have no completed review/QA cycle, so `rework.status` is `NOT AVAILABLE` with `value: null`.
 - **Deterministic overhead:** exact UTF-8 stdout bytes and wall-clock milliseconds for shipped CLIs (`workflow-check.js`, `context-pack.js`, `qa-isolate.js`) and file sizes such as `SKILL.md`. These measure deterministic orchestration/context overhead only — not model tokens or end-to-end feature time.
@@ -181,6 +181,37 @@ A formula is evaluated only when completed same-runtime paired runs exist (`work
 ### 7.4 Separating deterministic measurements from runtime results
 
 Deterministic CLI measurements are exact and reproducible locally, but they do not substitute for a live model run. They are never combined with runtime token totals or used to claim end-to-end speed or quality effects.
+
+### 7.5 Token field definitions and provenance
+
+| Field | Meaning | Claude Code | Antigravity | Missing value |
+|---|---|---|---|---|
+| `input` | runtime-reported input tokens | integer | integer | `null` |
+| `output` | runtime-reported output tokens | integer | integer | `null` |
+| `cacheRead` / `cacheCreation` | cache tokens as reported | integer | `cacheRead` only | `null` |
+| `thinking` | reported thinking tokens, never added to another field | not reported | integer | `null` |
+| `nonCached` | `input + output + cacheCreation` | computed only if all parts are present | `null`, semantics `UNVERIFIED` | `null` |
+| `processed` | `nonCached + cacheRead` | computed only if all parts are present | `null`, semantics `UNVERIFIED` | `null` |
+| `costUsd` | runtime-reported `total_cost_usd` | number | not reported | `null`, never `0` |
+
+- A missing value stays `null`. It is never converted to `0`, and a total with a missing part is `null`, not a partial sum.
+- `workflow-check.js` token telemetry from agent reports is `provenance: agent-declared`, `verified: false`. A declared total that differs from input + output is a warning. Transcript extraction is `provenance: runtime-transcript`; its total is calculated from input + output, duplicate events are counted once, invalid numbers are reported and not summed, and an aggregate record mixed with per-turn records is rejected as overlapping. Cache semantics are `UNKNOWN` in both paths.
+- Cache state is not controlled in any native run. `cache.readShareOfProcessed` is an observation, and the earlier inferred warm/cold label was removed.
+- The native E2E summary (`results/native-e2e/summary.json`, `schema_version: 2`) is grouped by runtime, model, scenario and source commit, with a dirty-tree flag. The earlier pooled summary is preserved as `summary-pooled-legacy.json` and is not used for claims. A comparison across two campaigns is an uncontrolled observation (different skill revisions, N=5, no quality delta), not evidence of a token saving or regression.
+
+### 7.6 Evidence index (five benchmark families)
+
+| Family | Location | What it supports | Status |
+|---|---|---|---|
+| Native E2E (Claude Code, `claude -p`, N=5 per cell) | `results/native-e2e/` | per-campaign pass/fail, latency, tokens, cost | `PARTIALLY VERIFIED`: single runtime, cache uncontrolled, agy accounting `UNVERIFIED` |
+| TDD methodology (RED-first, fresh GREEN) | `results/native-e2e/summary.json` methodology columns | whether tests were seen failing first | per campaign; `5ec27ac` and `3e44529` are different rule revisions and must not be pooled |
+| Standalone C0–C3 protocol | `results/protocol-status.json` | nothing yet | `BLOCKED`, 0/12 pilot cells (HTTP 429), cells `NOT RUN` |
+| Deterministic tests and byte measurements | `test/`, `results/post-improvement-results.json` | contract and tooling behavior, bytes (not tokens) | `VERIFIED` for the commit named |
+| Reviewer ground truth | `reviewer-ground-truth/` | reviewer precision, recall, severity on three small fixtures | `PARTIALLY VERIFIED`; adjudication single-adjudicator; see [`docs/reviewer-evaluation.md`](../docs/reviewer-evaluation.md) |
+
+No token or cost saving is claimed anywhere in these families: no controlled before/after pair exists.
+
+---
 
 ---
 

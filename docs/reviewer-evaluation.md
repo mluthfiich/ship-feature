@@ -57,6 +57,16 @@ Location: [`benchmark/reviewer-ground-truth/`](../benchmark/reviewer-ground-trut
 
 **`case-03` result (`PARTIALLY VERIFIED`, 2026-12-19):** six runs, three per reviewer role, Claude Code in-session subagents on the inherited session model, each given only a copy of the snapshot. Every run found all three seeded defects (recall 18/18) and none flagged the three known non-findings (0/18): the look-alike date formatters (`NF-06`), the two-implementation gateway (`NF-07`), and the cohesive `orderTotal` (`NF-08`). Precision was 18/29 (0.621; quality 9/14, spec 9/15). Exact severity was 7/18 and within one level 18/18: reviewers rated `RGT-13` High in 5 of 6 runs (label Medium) and `RGT-14` Medium in 6 of 6 (label Low), so this partly measures the author labels. The 11 unmatched findings (mail send not handled 5, no tests shown 4, recipient validation 1, handler coupling 1) are plausible observations about the fixture and are counted as false positives under the dataset protocol without second-pass adjudication. Limits: one fixture, three runs per role, one adjudicator who also wrote the key, and a first pass of two runs on an earlier snapshot (missing `mailer` import) that is not counted.
 
+**`case-03` adjudication and calibration (`PARTIALLY VERIFIED`, [`adjudication-case-03.json`](../benchmark/reviewer-ground-truth/adjudication-case-03.json)):** one adjudicator, not independent of the fixture author, judged the 11 unmatched findings as four topics. `FP-C03-01` (mail send not awaited or caught, 5 occurrences) and `FP-C03-02` (no tests shown, 4) are `valid_additional_finding`, adjudicated Low. `FP-C03-03` (recipient validation, 1) and `FP-C03-04` (inline send coupling, 1) are `unsupported_finding`. That makes 9 valid additional and 2 unsupported occurrences. The protocol precision stays 18/29 (0.621) and the ground truth is unchanged. Adjudicated precision is 27/29 (0.931) overall, quality 12/14 (0.857), spec 15/15 (1.0). The number depends on two judgments: if `FP-C03-01` and `FP-C03-02` were unsupported, adjudicated precision would fall back to 18/29. Do not quote 0.931 without the protocol number beside it.
+
+| Finding | Author label | Reviewers said | Rubric basis (`audit-checklist.md#severity`) |
+|---|---|---|---|
+| `RGT-13` | Medium | High in 5 of 6 runs | "Demonstrably wrong calculation": proposed label High |
+| `RGT-14` | Low | Medium in 6 of 6 runs | Not a defect: reviewers over-classify, label stays Low |
+| `RGT-15` | High | High in 6 of 6 runs | "Broken core contract behavior": label stays High |
+
+Exact severity is 7/18 under the author labels (11 over, 0 under) and would be 11/18 under the proposed `v1.1` labels (6 over, 1 under). The relabel is a proposal only and was not applied, so the 7/18 figure stays the recorded one. Complementarity on this case: both roles found all three seeded findings in every run, so neither role adds recall over the other here. Spec raised both valid extras in 3/3 runs, quality in 2/3 and 1/3, and only quality produced the unsupported topics. One fixture cannot show whether the two-stage design pays off. Run provenance is now recorded per run: snapshot SHA-256 (matches the committed snapshot), prompt SHA-256 per role, `execution_mode: native-subagent`, `runtime_version: NOT AVAILABLE`, `conversation_id: null` (the runtime exposed none). `check-dataset.js` verifies the hashes and the adjudication arithmetic, and 20 mutation tests (`test/reviewer-ground-truth.test.js`) confirm it rejects tampered copies. It cannot verify that the adjudicator's judgments are right.
+
 Fixtures are intentionally defective, inert Markdown snapshots for review only. They are not shipped code, are not executed by `npm test`, and must not be copied or deployed.
 
 ### 3.1 Expected findings
@@ -329,6 +339,7 @@ Historical reviewer-boundary observations (for example both reviewers running in
 9. **Small fixtures:** two manually authored snapshots; results do not establish performance on large repositories or long conversations.
 10. **Not a sandbox:** read-only behavior was instructed and the tool list was limited, but not enforced by an OS sandbox.
 11. **Model ID mapping is inferred:** the per-run JSON has no model field; the label-to-ID mapping comes from `agy models`.
+12. **`case-03` has one fixture, three runs per role, one non-independent adjudicator and author-assigned severities.** A held-out case written by someone other than the rule author, plus a blind second adjudicator, would be needed before the DRY/WET/SOLID reviewer rules can be called measured.
 
 ---
 

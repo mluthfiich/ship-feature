@@ -1354,7 +1354,9 @@
         "model_evidence": "The subagent profiles in agents-claude/ set no model, so each run inherits the session model. The run output does not report the model; the id is the session model, not a per-run measurement.",
         "agent_profile_mode": "native subagent profiles quality-unslop-reviewer and spec-compliance-reviewer (read-only tools Read, Grep, Glob)",
         "harness": "Each run received only the path of a copy of the case-03 snapshot placed outside the repository, with the instruction to read nothing else. expected-findings.json was not given. Every run reported exactly one tool call, consistent with reading only the snapshot; this is not an OS sandbox.",
-        "fixture_note": "The first two runs (one per role) used a snapshot whose src/notify/index.js lacked the mailer import; the reviewers flagged it. The fixture was corrected and all six counted runs use the corrected snapshot. The two earlier runs are not counted."
+        "fixture_note": "The first two runs (one per role) used a snapshot whose src/notify/index.js lacked the mailer import; the reviewers flagged it. The fixture was corrected and all six counted runs use the corrected snapshot. The two earlier runs are not counted.",
+        "runtime_version": "NOT AVAILABLE (the claude CLI is not on PATH in the shell that ran the benchmark; the runs came from the VS Code extension session)",
+        "snapshot_identity": "All six counted runs read a copy of the case-03 snapshot whose SHA-256 equals the committed file (verified 2026-12-19)."
       },
       "runs": [
         {
@@ -1405,7 +1407,14 @@
               "reported": "Medium",
               "levels_apart": 1
             }
-          ]
+          ],
+          "snapshot_sha256": "f7af40441290789cc752e88bf6f9cbb7b864da9481e74a5c9f0fe16c100779c3",
+          "prompt_sha256": "44716699752bb7a289ac041b732021743aea343a417bff7f077b4def1d691c00",
+          "prompt_ref": "agents-claude/quality-unslop-reviewer.md at 2f2bd25 (unchanged through 3202413)",
+          "execution_mode": "native-subagent",
+          "runtime_version": "NOT AVAILABLE",
+          "conversation_id": null,
+          "repo_head_at_run": "2f2bd25 (benchmark files modified but uncommitted; agents-claude unchanged)"
         },
         {
           "run_id": "rgt-cc-20261219-c03-quality-02",
@@ -1449,7 +1458,14 @@
               "reported": "Medium",
               "levels_apart": 1
             }
-          ]
+          ],
+          "snapshot_sha256": "f7af40441290789cc752e88bf6f9cbb7b864da9481e74a5c9f0fe16c100779c3",
+          "prompt_sha256": "44716699752bb7a289ac041b732021743aea343a417bff7f077b4def1d691c00",
+          "prompt_ref": "agents-claude/quality-unslop-reviewer.md at 2f2bd25 (unchanged through 3202413)",
+          "execution_mode": "native-subagent",
+          "runtime_version": "NOT AVAILABLE",
+          "conversation_id": null,
+          "repo_head_at_run": "2f2bd25 (benchmark files modified but uncommitted; agents-claude unchanged)"
         },
         {
           "run_id": "rgt-cc-20261219-c03-quality-03",
@@ -1493,7 +1509,14 @@
               "reported": "Medium",
               "levels_apart": 1
             }
-          ]
+          ],
+          "snapshot_sha256": "f7af40441290789cc752e88bf6f9cbb7b864da9481e74a5c9f0fe16c100779c3",
+          "prompt_sha256": "44716699752bb7a289ac041b732021743aea343a417bff7f077b4def1d691c00",
+          "prompt_ref": "agents-claude/quality-unslop-reviewer.md at 2f2bd25 (unchanged through 3202413)",
+          "execution_mode": "native-subagent",
+          "runtime_version": "NOT AVAILABLE",
+          "conversation_id": null,
+          "repo_head_at_run": "2f2bd25 (benchmark files modified but uncommitted; agents-claude unchanged)"
         },
         {
           "run_id": "rgt-cc-20261219-c03-spec-01",
@@ -1543,7 +1566,14 @@
               "reported": "Medium",
               "levels_apart": 1
             }
-          ]
+          ],
+          "snapshot_sha256": "f7af40441290789cc752e88bf6f9cbb7b864da9481e74a5c9f0fe16c100779c3",
+          "prompt_sha256": "436a7ee3d01d7b3d0990f19c49577cb3582417b23620be7f67086ce82102bda7",
+          "prompt_ref": "agents-claude/spec-compliance-reviewer.md at 2f2bd25 (unchanged through 3202413)",
+          "execution_mode": "native-subagent",
+          "runtime_version": "NOT AVAILABLE",
+          "conversation_id": null,
+          "repo_head_at_run": "2f2bd25 (benchmark files modified but uncommitted; agents-claude unchanged)"
         },
         {
           "run_id": "rgt-cc-20261219-c03-spec-02",
@@ -1593,7 +1623,14 @@
               "reported": "Medium",
               "levels_apart": 1
             }
-          ]
+          ],
+          "snapshot_sha256": "f7af40441290789cc752e88bf6f9cbb7b864da9481e74a5c9f0fe16c100779c3",
+          "prompt_sha256": "436a7ee3d01d7b3d0990f19c49577cb3582417b23620be7f67086ce82102bda7",
+          "prompt_ref": "agents-claude/spec-compliance-reviewer.md at 2f2bd25 (unchanged through 3202413)",
+          "execution_mode": "native-subagent",
+          "runtime_version": "NOT AVAILABLE",
+          "conversation_id": null,
+          "repo_head_at_run": "2f2bd25 (benchmark files modified but uncommitted; agents-claude unchanged)"
         },
         {
           "run_id": "rgt-cc-20261219-c03-spec-03",
@@ -1643,7 +1680,14 @@
               "reported": "Medium",
               "levels_apart": 1
             }
-          ]
+          ],
+          "snapshot_sha256": "f7af40441290789cc752e88bf6f9cbb7b864da9481e74a5c9f0fe16c100779c3",
+          "prompt_sha256": "436a7ee3d01d7b3d0990f19c49577cb3582417b23620be7f67086ce82102bda7",
+          "prompt_ref": "agents-claude/spec-compliance-reviewer.md at 2f2bd25 (unchanged through 3202413)",
+          "execution_mode": "native-subagent",
+          "runtime_version": "NOT AVAILABLE",
+          "conversation_id": null,
+          "repo_head_at_run": "2f2bd25 (benchmark files modified but uncommitted; agents-claude unchanged)"
         }
       ],
       "metrics": {
@@ -1771,7 +1815,15 @@
         "The 11 unmatched findings are counted as false positives under the dataset protocol. They are plausible observations about the fixture (mail send not handled, no tests shown, recipient validation, handler coupling) and have not had a second-pass adjudication.",
         "Reports were copied from the subagent hand-back messages because the subagent transcript files were empty; no token breakdown or conversation id exists, only the per-run total subagent tokens and duration reported by the harness.",
         "The reviewers read the shipped role text, which already names the principles, so this measures the current prompts on one fixture and says nothing about prompts that do not name them."
-      ]
+      ],
+      "adjudication_ref": "benchmark/reviewer-ground-truth/adjudication-case-03.json",
+      "adjudicated": {
+        "ref": "benchmark/reviewer-ground-truth/adjudication-case-03.json",
+        "status": "PARTIALLY VERIFIED",
+        "independent": false,
+        "precision_all_runs": 0.931034,
+        "protocol_precision_all_runs": 0.62069
+      }
     }
   },
   "metrics": {

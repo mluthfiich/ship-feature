@@ -242,3 +242,61 @@ test('checker rejects a tampered case-03 record and a baseline run that targets 
     fs.rmSync(copy, { recursive: true, force: true });
   }
 });
+
+// Mutation tests: each mutation breaks one property of a copied dataset and the checker must reject it.
+// The checker validates structure and arithmetic; it does not judge the adjudicator's reasoning.
+function mutate(fn) {
+  const copy = fs.mkdtempSync(path.join(repo, 'benchmark', 'reviewer-ground-truth-check-'));
+  try {
+    fs.cpSync(dataset, copy, { recursive: true });
+    const rel = path.relative(repo, copy).split(path.sep).join('/');
+    const readJson = (n) => JSON.parse(fs.readFileSync(path.join(copy, n), 'utf8'));
+    const status = readJson('evaluation-status.json');
+    const exp = readJson('expected-findings.json');
+    const adj = readJson('adjudication-case-03.json');
+    for (const run of status.runs) run.output_file = `${rel}/runs/${path.basename(run.output_file)}`;
+    for (const run of status.separate_case_runs['case-03'].runs) run.output_file = `${rel}/runs/case-03/${path.basename(run.output_file)}`;
+    fn({ status, exp, adj, copy, rel });
+    for (const [n, v] of [['evaluation-status.json', status], ['expected-findings.json', exp], ['adjudication-case-03.json', adj]]) {
+      fs.writeFileSync(path.join(copy, n), JSON.stringify(v, null, 2) + '\n');
+    }
+    return runChecker(path.join(copy, 'check-dataset.js'));
+  } finally {
+    fs.rmSync(copy, { recursive: true, force: true });
+  }
+}
+
+const MUTATIONS = [
+  ['an untouched copy passes', () => {}, 0, null],
+  ['a missing raw report', ({ copy }) => fs.rmSync(path.join(copy, 'runs', 'case-03', 'spec-compliance-reviewer-r1.md')), 1, /output_file missing/],
+  ['a duplicate case-03 run id', ({ status }) => { const r = status.separate_case_runs['case-03'].runs; r[1].run_id = r[0].run_id; }, 1, /run_id missing or duplicate/],
+  ['a duplicate baseline conversation id', ({ status }) => { status.runs[1].conversation_id = status.runs[0].conversation_id; }, 1, /duplicate conversation_id/],
+  ['a duplicate case-03 conversation id', ({ status }) => { const r = status.separate_case_runs['case-03'].runs; r[0].conversation_id = 'x'; r[1].conversation_id = 'x'; }, 1, /duplicate conversation_id/],
+  ['a finding linked to the wrong case', ({ status }) => { status.separate_case_runs['case-03'].runs[0].matched_finding_ids[0] = 'RGT-01'; }, 1, /matched ids must be unique seeded findings/],
+  ['an invalid severity', ({ status }) => { status.separate_case_runs['case-03'].runs[0].severity_mismatches[0].reported = 'Severe'; }, 1, /does not recompute|bad severity mismatch/],
+  ['a missing evidence marker', ({ exp }) => { exp.findings.find((f) => f.id === 'RGT-13').evidence_markers[0] = 'text that is not in the snapshot'; }, 1, /marker not found/],
+  ['a changed snapshot without a matching hash', ({ copy, exp, rel }) => {
+    const p = path.join(copy, 'cases', 'case-03-engineering-principles', 'snapshot.md');
+    fs.appendFileSync(p, '\nan extra line\n');
+    exp.cases.find((c) => c.case_id === 'case-03').snapshot_path = `${rel}/cases/case-03-engineering-principles/snapshot.md`;
+  }, 1, /snapshot_sha256/],
+  ['a missing adjudication topic', ({ adj }) => { adj.topics.pop(); }, 1, /adjudication must cover exactly the unmatched findings|summary counts do not recompute/],
+  ['a duplicate adjudication topic', ({ adj }) => { adj.topics.push(JSON.parse(JSON.stringify(adj.topics[0]))); }, 1, /duplicate topic/],
+  ['an invalid adjudication classification', ({ adj }) => { adj.topics[0].classification = 'plausible_maybe'; }, 1, /invalid classification/],
+  ['an adjudication that changes the ground truth', ({ adj }) => { adj.ground_truth_changed = true; }, 1, /must not change ground truth/],
+  ['an incorrect adjudicated denominator', ({ adj }) => { adj.adjudicated_metrics.all_runs.reported = 28; }, 1, /adjudicated_metrics.all_runs does not recompute/],
+  ['an incorrect case-03 metric denominator', ({ status }) => { status.separate_case_runs['case-03'].metrics.precision.denominator = 30; }, 1, /metrics.precision/],
+  ['a prompt revision that differs within one role', ({ status }) => { status.separate_case_runs['case-03'].runs[1].prompt_sha256 = 'f'.repeat(64); }, 1, /prompt_sha256 differs/],
+  ['a missing baseline model provenance field', ({ status }) => { delete status.runs[0].model_id; }, 1, /model_id missing/],
+  ['a NOT RUN case that still has run records', ({ exp }) => { exp.cases.find((c) => c.case_id === 'case-03').run_status = 'NOT RUN'; }, 1, /NOT RUN but has a separate run record/],
+  ['a baseline run that targets case-03', ({ status }) => { status.runs[0].case_id = 'case-03'; }, 1, /targets case case-03/],
+  ['a blocked campaign that still reports runs', ({ status, exp }) => { status.status = 'BLOCKED'; exp.native_reviewer_evaluation_status = 'BLOCKED'; }, 1, /cannot record 12 run/],
+];
+
+for (const [name, fn, code, pattern] of MUTATIONS) {
+  test(`dataset checker: ${name}`, () => {
+    const res = mutate(fn);
+    assert.strictEqual(res.status, code, `${name}: expected exit ${code}, got ${res.status}: ${res.stderr.slice(0, 300)}`);
+    if (pattern) assert.match(res.stderr, pattern);
+  });
+}

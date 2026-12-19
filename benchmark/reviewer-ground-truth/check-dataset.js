@@ -6,6 +6,7 @@
 
 const fs = require('node:fs');
 const path = require('node:path');
+const crypto = require('node:crypto');
 
 const root = __dirname;
 const repoRoot = path.resolve(root, '..', '..');
@@ -560,6 +561,7 @@ if (stability) {
   check(typeof stability.scope === 'string' && stability.scope.length > 0, 'stability.scope missing');
 }
 
+check(campaignComplete || runs.length === 0, `evaluation status ${status.status} cannot record ${runs.length} run(s): only a VERIFIED or PARTIALLY VERIFIED campaign records runs`);
 if (campaignComplete) {
   check(runs.length > 0, 'a completed or partial campaign must record at least one run');
   for (const reviewer of reviewerRoles) {
@@ -760,6 +762,95 @@ for (const c of expected.cases || []) {
   if (c.run_status === 'RECORDED SEPARATELY') check(has, `case ${c.case_id} is RECORDED SEPARATELY but has no record`);
 }
 const separateSummary = {};
+// Deterministic checks of an adjudication file for a separately recorded case: structure, references, and arithmetic.
+// The judgment itself (classification, severity) is one adjudicator's and is not validated here.
+function validateCaseAdjudication(caseId, rec, rs, snapshotHash, expIds) {
+  const label = `adjudication-${caseId}`;
+  const file = path.join(root, `adjudication-${caseId}.json`);
+  check(rec.adjudication_ref === `benchmark/reviewer-ground-truth/adjudication-${caseId}.json` && fs.existsSync(file), `${label}: file missing or adjudication_ref wrong`);
+  if (!fs.existsSync(file)) return;
+  let a;
+  try { a = JSON.parse(fs.readFileSync(file, 'utf8')); } catch (e) { errors.push(`${label}: invalid JSON: ${e.message}`); return; }
+  check(a.case_id === caseId && a.dataset_version === expected.dataset_version, `${label}: case_id or dataset_version mismatch`);
+  check(a.snapshot_sha256 === snapshotHash, `${label}: snapshot_sha256 is not the committed snapshot`);
+  check(a.ground_truth_changed === false && a.protocol_metrics_changed === false, `${label}: must not change ground truth or protocol metrics`);
+  check(typeof a.independence === 'string' && /NOT INDEPENDENT|independent/i.test(a.independence), `${label}: independence statement missing`);
+  const taxonomy = new Set(expected.finding_taxonomy?.categories || []);
+  const text = snapshotText.get(caseId) || '';
+  const fpOcc = new Map();
+  for (const run of rs) for (const d of run.false_positive_details || []) {
+    if (!fpOcc.has(d.id)) fpOcc.set(d.id, new Map());
+    fpOcc.get(d.id).set(run.run_id, true);
+  }
+  const topics = Array.isArray(a.topics) ? a.topics : [];
+  const topicIds = new Set();
+  const classCount = {};
+  let valid = 0; let exactV = 0; let overV = 0; let underV = 0;
+  const validByRun = new Map();
+  for (const tp of topics) {
+    check(!topicIds.has(tp.id), `${label}: duplicate topic ${tp.id}`);
+    topicIds.add(tp.id);
+    check(taxonomy.has(tp.classification) && tp.classification !== 'expected_true_positive', `${label}: ${tp.id} has an invalid classification ${tp.classification}`);
+    check(typeof tp.rationale === 'string' && tp.rationale.length > 0, `${label}: ${tp.id} has no rationale`);
+    check(Array.isArray(tp.evidence_markers) && tp.evidence_markers.length > 0 && tp.evidence_markers.every((m) => text.includes(m)), `${label}: ${tp.id} evidence marker not found in the snapshot`);
+    const recorded = fpOcc.get(tp.id);
+    check(!!recorded, `${label}: topic ${tp.id} is not an unmatched finding of any run`);
+    const runIds = (tp.occurrences || []).map((o) => o.run_id);
+    check(recorded && runIds.length === recorded.size && runIds.every((id) => recorded.has(id)) && new Set(runIds).size === runIds.length, `${label}: ${tp.id} occurrences do not match the recorded runs`);
+    const isValid = tp.classification === 'valid_additional_finding';
+    check(isValid ? severityRank[tp.adjudicated_severity] !== undefined : tp.adjudicated_severity === null, `${label}: ${tp.id} adjudicated_severity invalid for ${tp.classification}`);
+    classCount[tp.classification] = (classCount[tp.classification] || 0) + runIds.length;
+    for (const o of tp.occurrences || []) {
+      check(severityRank[o.reported_severity] !== undefined, `${label}: ${tp.id} reported_severity invalid`);
+      if (isValid) {
+        valid += 1;
+        const d = severityRank[o.reported_severity] - severityRank[tp.adjudicated_severity];
+        if (d === 0) exactV += 1; else if (d > 0) overV += 1; else underV += 1;
+        validByRun.set(o.run_id, (validByRun.get(o.run_id) || 0) + 1);
+      }
+    }
+  }
+  const allFp = new Set(rs.flatMap((r) => r.false_positive_ids));
+  check([...allFp].every((id) => topicIds.has(id)) && topicIds.size === allFp.size, `${label}: adjudication must cover exactly the unmatched findings`);
+  const totalUnmatched = rs.reduce((n, r) => n + r.false_positive_ids.length, 0);
+  const s = a.summary || {};
+  check(s.unmatched_topics === topics.length && s.unmatched_occurrences === totalUnmatched, `${label}: summary counts do not recompute`);
+  for (const k of ['valid_additional_finding', 'unsupported_finding', 'duplicate_finding', 'incorrect_finding']) {
+    check((s.occurrences_by_classification || {})[k] === (classCount[k] || 0), `${label}: occurrences_by_classification.${k} does not recompute`);
+  }
+  check(JSON.stringify(s.valid_additional_severity_vs_adjudicated) === JSON.stringify({ exact: exactV, over_classified: overV, under_classified: underV }), `${label}: valid-additional severity summary does not recompute`);
+  const prec = (list) => {
+    const reported = list.reduce((n, r) => n + r.reported_finding_count, 0);
+    const matched = list.reduce((n, r) => n + r.matched_finding_ids.length, 0);
+    const va = list.reduce((n, r) => n + (validByRun.get(r.run_id) || 0), 0);
+    return { reported, matched, valid_additional: va, protocol_precision: round6(matched / reported), adjudicated_precision: round6((matched + va) / reported) };
+  };
+  const am = a.adjudicated_metrics || {};
+  check(JSON.stringify(am.all_runs) === JSON.stringify(prec(rs)), `${label}: adjudicated_metrics.all_runs does not recompute`);
+  for (const [key, role] of [['quality_unslop_reviewer', 'quality-unslop-reviewer'], ['spec_compliance_reviewer', 'spec-compliance-reviewer']]) {
+    check(JSON.stringify(am[key]) === JSON.stringify(prec(rs.filter((r) => r.reviewer === role))), `${label}: adjudicated_metrics.${key} does not recompute`);
+  }
+  // Severity of the seeded findings under the original labels and under the proposed revision.
+  const reportedSev = (run, id) => (run.severity_mismatches.find((m) => m.finding_id === id)?.reported) || findingsById.get(id).expected_severity;
+  const proposed = Object.fromEntries((a.severity_review?.findings || []).map((f) => [f.id, f.proposed_label_v1_1]));
+  const stats = (list, labelOf) => {
+    let exact = 0; let over = 0; let under = 0; let n = 0;
+    for (const r of list) for (const id of r.matched_finding_ids) {
+      const d = severityRank[reportedSev(r, id)] - severityRank[labelOf(id)];
+      n += 1; if (d === 0) exact += 1; else if (d > 0) over += 1; else under += 1;
+    }
+    return { exact, over_classified: over, under_classified: under, matched: n, exact_accuracy: round6(exact / n) };
+  };
+  const sr = a.severity_review || {};
+  for (const [key, labelOf] of [['original_labels', (id) => findingsById.get(id).expected_severity], ['proposed_labels_v1_1', (id) => proposed[id]]]) {
+    check(expIds.every((id) => severityRank[labelOf(id)] !== undefined), `${label}: ${key} lacks a label for every seeded finding`);
+    check(JSON.stringify(sr[key]?.all_runs) === JSON.stringify(stats(rs, labelOf)), `${label}: severity_review.${key}.all_runs does not recompute`);
+    for (const [k2, role] of [['quality_unslop_reviewer', 'quality-unslop-reviewer'], ['spec_compliance_reviewer', 'spec-compliance-reviewer']]) {
+      check(JSON.stringify(sr[key]?.[k2]) === JSON.stringify(stats(rs.filter((r) => r.reviewer === role), labelOf)), `${label}: severity_review.${key}.${k2} does not recompute`);
+    }
+  }
+  for (const f of sr.findings || []) check(findingsById.get(f.id)?.expected_severity === f.original_label, `${label}: severity_review ${f.id} original_label differs from expected-findings.json`);
+}
 for (const [caseId, rec] of Object.entries(status.separate_case_runs || {})) {
   const label = `separate_case_runs.${caseId}`;
   const expIds = findingsByCase.get(caseId) || [];
@@ -769,6 +860,10 @@ for (const [caseId, rec] of Object.entries(status.separate_case_runs || {})) {
   const rs = Array.isArray(rec.runs) ? rec.runs : [];
   check(rs.length > 0, `${label}: no runs`);
   const seen = new Set();
+  const promptByRole = {};
+  const convSeen = new Set();
+  const caseDef = (expected.cases || []).find((c) => c.case_id === caseId);
+  const snapshotHash = caseDef && fs.existsSync(path.join(repoRoot, caseDef.snapshot_path)) ? crypto.createHash('sha256').update(fs.readFileSync(path.join(repoRoot, caseDef.snapshot_path))).digest('hex') : null;
   const tally = (list) => list.reduce((a, r) => ({
     reported: a.reported + r.reported_finding_count, matched: a.matched + r.matched_finding_ids.length,
     fp: a.fp + r.false_positive_ids.length, exact: a.exact + r.severity_exact_matches, within: a.within + r.severity_within_one_matches,
@@ -805,6 +900,12 @@ for (const [caseId, rec] of Object.entries(status.separate_case_runs || {})) {
     const far = (run.severity_mismatches || []).filter((m) => m.levels_apart > 1).length;
     check(run.severity_exact_matches === matched.length - (run.severity_mismatches || []).length, `${rl}: severity_exact_matches mismatch`);
     check(run.severity_within_one_matches === matched.length - far, `${rl}: severity_within_one_matches mismatch`);
+    check(/^[0-9a-f]{64}$/.test(run.snapshot_sha256 || '') && run.snapshot_sha256 === snapshotHash, `${rl}: snapshot_sha256 missing or not the committed snapshot`);
+    check(/^[0-9a-f]{64}$/.test(run.prompt_sha256 || ''), `${rl}: prompt_sha256 missing`);
+    if (promptByRole[run.reviewer] === undefined) promptByRole[run.reviewer] = run.prompt_sha256;
+    check(promptByRole[run.reviewer] === run.prompt_sha256, `${rl}: prompt_sha256 differs from another ${run.reviewer} run; counted runs must share one prompt revision`);
+    check(typeof run.execution_mode === 'string' && run.execution_mode.length > 0, `${rl}: execution_mode missing`);
+    if (run.conversation_id != null) { check(!convSeen.has(run.conversation_id), `${rl}: duplicate conversation_id`); convSeen.add(run.conversation_id); }
     const raw = path.resolve(repoRoot, run.output_file || '');
     check(raw.startsWith(path.join(runsRoot, caseId) + path.sep) && fs.existsSync(raw), `${rl}: output_file missing or outside runs/${caseId}`);
     if (fs.existsSync(raw)) check(fs.readFileSync(raw, 'utf8').includes('STATUS: COMPLETED'), `${rl}: raw report lacks STATUS: COMPLETED`);
@@ -823,6 +924,7 @@ for (const [caseId, rec] of Object.entries(status.separate_case_runs || {})) {
   for (const reviewer of reviewerRoles) {
     metricsFor(tally(rs.filter((r) => r.reviewer === reviewer)), `${label}.per_reviewer.${reviewer}`, rec.per_reviewer?.[reviewer] || {});
   }
+  if (rec.adjudication_ref) validateCaseAdjudication(caseId, rec, rs, snapshotHash, expIds);
   separateSummary[caseId] = { runs: rs.length, precision: rec.metrics?.precision?.value, recall: rec.metrics?.recall?.value, non_finding_false_alarms: `${all.flags}/${all.runs * nfIds.length}` };
 }
 

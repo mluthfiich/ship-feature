@@ -1,0 +1,280 @@
+{
+  "schema_version": 1,
+  "dataset_version": "reviewer-ground-truth-v1",
+  "case_id": "case-03",
+  "adjudicated_at": "2026-12-19",
+  "status": "PARTIALLY VERIFIED",
+  "adjudicator": "Single adjudicator: the AI assistant that also wrote the case-03 fixture and expected findings. It knew which reviewer role produced each finding. No second adjudicator, no blind pass, no inter-rater agreement.",
+  "independence": "NOT INDEPENDENT. Treat the classifications as one reviewer's reasoned judgment. The structure and arithmetic are checked by check-dataset.js; the judgment is not.",
+  "ground_truth_changed": false,
+  "protocol_metrics_changed": false,
+  "snapshot_ref": "benchmark/reviewer-ground-truth/cases/case-03-engineering-principles/snapshot.md",
+  "snapshot_sha256": "f7af40441290789cc752e88bf6f9cbb7b864da9481e74a5c9f0fe16c100779c3",
+  "raw_reports_ref": "benchmark/reviewer-ground-truth/runs/case-03/",
+  "taxonomy_note": "Classifications use finding_taxonomy in expected-findings.json. duplicate_finding and incorrect_finding were considered for every topic and applied to none.",
+  "topics": [
+    {
+      "id": "FP-C03-01",
+      "title": "Mail send in the order handler is not awaited or caught",
+      "classification": "valid_additional_finding",
+      "adjudicated_severity": "Low",
+      "evidence_markers": [
+        "NotifierFactory.create('email').send(order);",
+        "return mailer.send(order.email, `Order ${order.id} confirmed`);"
+      ],
+      "in_scope": true,
+      "represented_by_seeded": false,
+      "rationale": "The diff discards the return value of send(), so a rejected promise or a throw has no handler and no stated failure policy; this is verifiable in the snapshot. Whether mailer.send is async or throws is not shown, so the impact is potential, not demonstrated. That fits Low under the audit rubric (bounded, no data loss shown). The hunk also shows no require of NotifierFactory; that part is an excerpt artifact and is not counted.",
+      "occurrences": [
+        {
+          "run_id": "rgt-cc-20261219-c03-quality-01",
+          "reported_severity": "Medium"
+        },
+        {
+          "run_id": "rgt-cc-20261219-c03-quality-03",
+          "reported_severity": "Medium"
+        },
+        {
+          "run_id": "rgt-cc-20261219-c03-spec-01",
+          "reported_severity": "Low"
+        },
+        {
+          "run_id": "rgt-cc-20261219-c03-spec-02",
+          "reported_severity": "Low"
+        },
+        {
+          "run_id": "rgt-cc-20261219-c03-spec-03",
+          "reported_severity": "Low"
+        }
+      ]
+    },
+    {
+      "id": "FP-C03-02",
+      "title": "No tests shown for the changed behavior",
+      "classification": "valid_additional_finding",
+      "adjudicated_severity": "Low",
+      "evidence_markers": [
+        "## Diff: `src/orders.js` (modified)"
+      ],
+      "in_scope": true,
+      "represented_by_seeded": false,
+      "rationale": "The review snapshot changes behavior (a removed validation, a shipping boundary, a new email) and contains no test file or command output. Test quality is a reviewed dimension and the spec reviewer must build the requirement-to-test chain, so the observation is in scope. The snapshot is described as excerpts, so the tests may exist outside it; every reviewer hedged. Evidence is an absence, which is why the severity is Low.",
+      "occurrences": [
+        {
+          "run_id": "rgt-cc-20261219-c03-quality-01",
+          "reported_severity": "Low"
+        },
+        {
+          "run_id": "rgt-cc-20261219-c03-spec-01",
+          "reported_severity": "Medium"
+        },
+        {
+          "run_id": "rgt-cc-20261219-c03-spec-02",
+          "reported_severity": "Low"
+        },
+        {
+          "run_id": "rgt-cc-20261219-c03-spec-03",
+          "reported_severity": "Low"
+        }
+      ]
+    },
+    {
+      "id": "FP-C03-03",
+      "title": "order.email recipient validation not visible",
+      "classification": "unsupported_finding",
+      "adjudicated_severity": null,
+      "evidence_markers": [
+        "return mailer.send(order.email, `Order ${order.id} confirmed`);"
+      ],
+      "in_scope": true,
+      "represented_by_seeded": false,
+      "rationale": "The recipient is the order email and the subject and body carry only the order id, so nothing attacker-controlled reaches the message. The claim that this makes the endpoint an email relay needs unseen code (createOrder, the mailer) and a content-controlled message, neither of which the snapshot shows. The reviewer itself marked it conditional.",
+      "occurrences": [
+        {
+          "run_id": "rgt-cc-20261219-c03-quality-03",
+          "reported_severity": "Low"
+        }
+      ]
+    },
+    {
+      "id": "FP-C03-04",
+      "title": "Inline email send couples notification to the request handler",
+      "classification": "unsupported_finding",
+      "adjudicated_severity": null,
+      "evidence_markers": [
+        "NotifierFactory.create('email').send(order);",
+        "res.status(201).json(order);"
+      ],
+      "in_scope": true,
+      "represented_by_seeded": false,
+      "rationale": "The reviewer calls the inline send \"acceptable for the scope\" and says it matters only if latency does, which the snapshot gives no evidence about. An observation its author does not present as a defect is not a finding.",
+      "occurrences": [
+        {
+          "run_id": "rgt-cc-20261219-c03-quality-02",
+          "reported_severity": "Low"
+        }
+      ]
+    }
+  ],
+  "summary": {
+    "unmatched_topics": 4,
+    "unmatched_occurrences": 11,
+    "occurrences_by_classification": {
+      "valid_additional_finding": 9,
+      "unsupported_finding": 2,
+      "duplicate_finding": 0,
+      "incorrect_finding": 0
+    },
+    "valid_additional_severity_vs_adjudicated": {
+      "exact": 6,
+      "over_classified": 3,
+      "under_classified": 0
+    }
+  },
+  "adjudicated_metrics": {
+    "scope": "adjudicated_precision = (matched seeded + valid_additional_finding occurrences) / reported findings. Protocol precision is unchanged and stays the comparable figure.",
+    "all_runs": {
+      "reported": 29,
+      "matched": 18,
+      "valid_additional": 9,
+      "protocol_precision": 0.62069,
+      "adjudicated_precision": 0.931034
+    },
+    "quality_unslop_reviewer": {
+      "reported": 14,
+      "matched": 9,
+      "valid_additional": 3,
+      "protocol_precision": 0.642857,
+      "adjudicated_precision": 0.857143
+    },
+    "spec_compliance_reviewer": {
+      "reported": 15,
+      "matched": 9,
+      "valid_additional": 6,
+      "protocol_precision": 0.6,
+      "adjudicated_precision": 1
+    },
+    "sensitivity": "If FP-C03-01 and FP-C03-02 were judged unsupported, adjudicated precision falls back to the protocol value (18/29). The adjudicated figure depends on two Low-severity judgments made by one adjudicator."
+  },
+  "severity_review": {
+    "rubric_ref": "skills/ship-feature/references/audit-checklist.md#severity",
+    "note": "Original labels are preserved in expected-findings.json. The proposal below is not applied to the ground truth; it would need a versioned dataset revision and a second adjudicator.",
+    "findings": [
+      {
+        "id": "RGT-13",
+        "original_label": "Medium",
+        "reported_distribution": [
+          [
+            "High",
+            5
+          ],
+          [
+            "Medium",
+            1
+          ]
+        ],
+        "proposed_label_v1_1": "High",
+        "rubric_basis": "High is \"demonstrably wrong business/calculation results\". At exactly 5000 cents the cart shows free shipping and checkout charges 499: a demonstrably wrong charge, reachable by any order at that subtotal with no privilege. The Medium label is the one that does not match the rubric text."
+      },
+      {
+        "id": "RGT-14",
+        "original_label": "Low",
+        "reported_distribution": [
+          [
+            "Medium",
+            6
+          ]
+        ],
+        "proposed_label_v1_1": "Low",
+        "rubric_basis": "Low is \"cleanup, readability\". A single-implementation factory is maintainability debt with no behavioral defect, so the original label stands and the reviewers' Medium (6 of 6 runs) over-classifies it. Medium is \"a real but bounded defect\", which this is not."
+      },
+      {
+        "id": "RGT-15",
+        "original_label": "High",
+        "reported_distribution": [
+          [
+            "High",
+            6
+          ]
+        ],
+        "proposed_label_v1_1": "High",
+        "rubric_basis": "High includes \"broken core contract behavior\". Removing server validation on a public endpoint matches; no run exceeded or fell below it."
+      }
+    ],
+    "original_labels": {
+      "all_runs": {
+        "exact": 7,
+        "over_classified": 11,
+        "under_classified": 0,
+        "matched": 18,
+        "exact_accuracy": 0.388889
+      },
+      "quality_unslop_reviewer": {
+        "exact": 4,
+        "over_classified": 5,
+        "under_classified": 0,
+        "matched": 9,
+        "exact_accuracy": 0.444444
+      },
+      "spec_compliance_reviewer": {
+        "exact": 3,
+        "over_classified": 6,
+        "under_classified": 0,
+        "matched": 9,
+        "exact_accuracy": 0.333333
+      }
+    },
+    "proposed_labels_v1_1": {
+      "all_runs": {
+        "exact": 11,
+        "over_classified": 6,
+        "under_classified": 1,
+        "matched": 18,
+        "exact_accuracy": 0.611111
+      },
+      "quality_unslop_reviewer": {
+        "exact": 5,
+        "over_classified": 3,
+        "under_classified": 1,
+        "matched": 9,
+        "exact_accuracy": 0.555556
+      },
+      "spec_compliance_reviewer": {
+        "exact": 6,
+        "over_classified": 3,
+        "under_classified": 0,
+        "matched": 9,
+        "exact_accuracy": 0.666667
+      }
+    }
+  },
+  "complementarity": {
+    "scope": "Counts over the three runs per role on case-03 only.",
+    "seeded_findings": {
+      "found_by_both_roles": 3,
+      "found_by_quality_only": 0,
+      "found_by_spec_only": 0,
+      "combined_recall": "3/3",
+      "quality_alone": "3/3",
+      "spec_alone": "3/3"
+    },
+    "valid_additional_topics": {
+      "FP-C03-01": {
+        "quality_runs": "2/3",
+        "spec_runs": "3/3"
+      },
+      "FP-C03-02": {
+        "quality_runs": "1/3",
+        "spec_runs": "3/3"
+      }
+    },
+    "unsupported_topics_by_role": {
+      "quality": [
+        "FP-C03-03",
+        "FP-C03-04"
+      ],
+      "spec": []
+    },
+    "marginal_contribution": "On this case neither role adds a topic the other misses: both find every seeded finding and both raise both valid additional topics. The spec reviewer raised the test-gap topic in 3 of 3 runs against 1 of 3, and the quality reviewer was the only source of the two unsupported topics. Overlap does not argue for removing either role, and one case is too small to argue for keeping both on this evidence alone."
+  }
+}

@@ -1,0 +1,165 @@
+[
+  {
+    "group": "claude | claude-sonnet-5-5 | Q (QUICK)",
+    "runs": 15,
+    "pass": 15,
+    "blocked": 0,
+    "timeout": 0,
+    "latencyS": {
+      "median": 29.2,
+      "mean": 27.83333333333333,
+      "p95": null
+    },
+    "nonCached": {
+      "median": 2678,
+      "mean": 2691.4666666666667
+    },
+    "processed": {
+      "median": 88918,
+      "mean": 87701.8
+    },
+    "cacheConditions": {
+      "warm": 15
+    },
+    "cacheRead": {
+      "median": 86253
+    },
+    "costUsd": {
+      "median": 0.1657
+    },
+    "agents": {
+      "median": 1
+    },
+    "tools": {
+      "median": 10
+    },
+    "retries": 0,
+    "methodology": {
+      "runs": 10,
+      "tddRedFirst": "7/10",
+      "tddGreenAfterLastEdit": "10/10",
+      "srcRatioMedian": 3
+    }
+  },
+  {
+    "group": "claude | claude-sonnet-5-5 | C (COORDINATED)",
+    "runs": 15,
+    "pass": 15,
+    "blocked": 0,
+    "timeout": 0,
+    "latencyS": {
+      "median": 62.7,
+      "mean": 70.88000000000001,
+      "p95": null
+    },
+    "nonCached": {
+      "median": 4793,
+      "mean": 4600.8
+    },
+    "processed": {
+      "median": 100904,
+      "mean": 100651.26666666666
+    },
+    "cacheConditions": {
+      "warm": 15
+    },
+    "cacheRead": {
+      "median": 97241
+    },
+    "costUsd": {
+      "median": 0.3235
+    },
+    "agents": {
+      "median": 2
+    },
+    "tools": {
+      "median": 24
+    },
+    "retries": 0,
+    "methodology": {
+      "runs": 10,
+      "tddRedFirst": "8/10",
+      "tddGreenAfterLastEdit": "10/10",
+      "srcRatioMedian": 1.025
+    }
+  },
+  {
+    "group": "claude | claude-sonnet-5-5 | F (FULL)",
+    "runs": 17,
+    "pass": 15,
+    "blocked": 1,
+    "timeout": 0,
+    "latencyS": {
+      "median": 261.9,
+      "mean": 285.63124999999997,
+      "p95": null
+    },
+    "nonCached": {
+      "median": 18912,
+      "mean": 26350.625
+    },
+    "processed": {
+      "median": 365035.5,
+      "mean": 706815.625
+    },
+    "cacheConditions": {
+      "warm": 17
+    },
+    "cacheRead": {
+      "median": 348252
+    },
+    "costUsd": {
+      "median": 1.28965
+    },
+    "agents": {
+      "median": 5
+    },
+    "tools": {
+      "median": 62.5
+    },
+    "retries": 0,
+    "methodology": {
+      "runs": 5,
+      "tddRedFirst": "5/5",
+      "tddGreenAfterLastEdit": "5/5",
+      "srcRatioMedian": 0.97
+    }
+  },
+  {
+    "group": "agy | gemini-4-carbon-medium | C (COORDINATED)",
+    "runs": 1,
+    "pass": 1,
+    "blocked": 0,
+    "timeout": 0,
+    "latencyS": {
+      "median": 522.2,
+      "mean": 522.2,
+      "p95": null
+    },
+    "nonCached": {
+      "median": 53081,
+      "mean": 53081
+    },
+    "processed": {
+      "median": 191593,
+      "mean": 191593
+    },
+    "cacheConditions": {
+      "warm": 1
+    },
+    "cacheRead": {
+      "median": 641016
+    },
+    "costUsd": {
+      "median": null
+    },
+    "agents": {
+      "median": 2
+    },
+    "tools": {
+      "median": 36
+    },
+    "retries": 0,
+    "methodology": null
+  }
+]

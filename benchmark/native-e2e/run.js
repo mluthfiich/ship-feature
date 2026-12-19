@@ -123,15 +123,20 @@ function runTurn({ runtime, model, prompt, dir, timeoutS, resume, log }) {
   });
 }
 
+// Usage as the runtime reported it. A missing usage object stays null; it is never turned into 0.
+// Claude Code: input_tokens excludes cache reads and cache creation (Anthropic usage semantics), so the four fields are disjoint and add up.
+// Antigravity: whether cache_read_tokens is inside input_tokens is UNVERIFIED (one multi-step run reports cacheRead > input, which cannot hold if it were
+// inside; the single-step reviewer runs cannot tell), and whether thinking_tokens is inside output_tokens is unverified. Only raw fields are kept: nonCached and processed are null.
 function tokens(runtime, r) {
-  if (!r) return null;
-  const u = r.usage || {};
+  if (!r || !r.usage || typeof r.usage !== 'object') return null;
+  const u = r.usage;
+  const n = (x) => (Number.isInteger(x) && x >= 0 ? x : null);
   if (runtime === 'claude') {
-    const t = { input: u.input_tokens || 0, output: u.output_tokens || 0, cacheCreation: u.cache_creation_input_tokens || 0, cacheRead: u.cache_read_input_tokens || 0 };
-    return { ...t, nonCached: t.input + t.output + t.cacheCreation, processed: t.input + t.output + t.cacheCreation + t.cacheRead, costUsd: r.total_cost_usd ?? null };
+    const t = { input: n(u.input_tokens), output: n(u.output_tokens), cacheCreation: n(u.cache_creation_input_tokens), cacheRead: n(u.cache_read_input_tokens) };
+    const all = Object.values(t).every((v) => v !== null);
+    return { ...t, nonCached: all ? t.input + t.output + t.cacheCreation : null, processed: all ? t.input + t.output + t.cacheCreation + t.cacheRead : null, costUsd: typeof r.total_cost_usd === 'number' ? r.total_cost_usd : null };
   }
-  const t = { input: u.input_tokens || 0, output: u.output_tokens || 0, thinking: u.thinking_tokens || 0, cacheRead: u.cache_read_tokens || 0 };
-  return { ...t, nonCached: Math.max(0, t.input - t.cacheRead) + t.output + t.thinking, processed: t.input + t.output + t.thinking, costUsd: null }; // agy input already includes cache reads
+  return { input: n(u.input_tokens), output: n(u.output_tokens), thinking: n(u.thinking_tokens), cacheRead: n(u.cache_read_tokens), nonCached: null, processed: null, costUsd: null, accounting: 'UNVERIFIED' };
 }
 
 const PROBES = {
@@ -361,17 +366,18 @@ async function runOnce(runtime, key, model, n, outDir, deps = {}) {
     ...(builds !== null ? { buildPasses: builds } : {}),
   };
   const status = blocked ? 'BLOCKED' : turns.some((t) => t.timedOut) ? 'TIMEOUT' : Object.values(checks).every(Boolean) ? 'PASS' : 'FAIL';
-  // nonCached depends on what was already cached; processed does not. Cache condition is derived from the data, not from a label.
+  // nonCached depends on what was already cached; processed does not. The cache state was never set or controlled by this runner, so no warm/cold label is recorded.
   const ver = (c, a) => (sh(c, a, ROOT).stdout || '').trim().split('\n')[0];
-  const sum = (f) => turns.reduce((a, t) => a + (t.tokens?.[f] || 0), 0);
+  const vals = (f) => turns.map((t) => t.tokens?.[f]).filter((v) => Number.isFinite(v));
+  const sum = (f) => (vals(f).length ? vals(f).reduce((a, b) => a + b, 0) : null);
   const record = {
-    schema_version: 1, run_id: runId, status, started, finished: new Date().toISOString(),
-    cacheCondition: sum('processed') && sum('cacheRead') / sum('processed') >= 0.5 ? 'warm' : 'cold',
+    schema_version: 2, run_id: runId, status, started, finished: new Date().toISOString(),
+    cache: { controlled: false, readShareOfProcessed: sum('processed') && sum('cacheRead') !== null ? Math.round((sum('cacheRead') / sum('processed')) * 1000) / 1000 : null },
     repo: { head: ver('git', ['rev-parse', 'HEAD']), dirty: ver('git', ['status', '--porcelain', '--untracked-files=no']) !== '' },
     runtime: { name: runtime, version: ver(runtime === 'claude' ? CLAUDE_BIN : 'agy', ['--version']) }, permissions: runtime === 'claude' ? PERMISSIONS : 'agy-flags', model,
     scenario: key, profile: sc.profile, timeoutSecondsPerTurn: sc.timeoutSecondsPerTurn,
     totals: { durationS: Math.round(turns.reduce((a, t) => a + t.durationS, 0) * 10) / 10, nonCached: sum('nonCached'), processed: sum('processed'), input: sum('input'), output: sum('output'), cacheRead: sum('cacheRead'),
-      costUsd: runtime === 'claude' ? Math.round(sum('costUsd') * 10000) / 10000 : null, agentsInvoked: invoked, toolInvocations: turns.reduce((a, t) => a + Object.values(t.toolCounts).reduce((x, y) => x + y, 0), 0), retries: turns.reduce((a, t) => a + t.retries, 0), permissionDenials: turns.reduce((a, t) => a + t.permissionDenials.length, 0) },
+      thinking: sum('thinking'), costUsd: sum('costUsd') === null ? null : Math.round(sum('costUsd') * 10000) / 10000, agentsInvoked: invoked, toolInvocations: turns.reduce((a, t) => a + Object.values(t.toolCounts).reduce((x, y) => x + y, 0), 0), retries: turns.reduce((a, t) => a + t.retries, 0), permissionDenials: turns.reduce((a, t) => a + t.permissionDenials.length, 0) },
     verification: { baselineTests: baseline, finalTests: final, probes, checks, stage, methodology },
     turns,
   };
@@ -385,15 +391,20 @@ function summarize(dir) {
   const groups = {};
   for (const f of fs.readdirSync(dir).filter((x) => x.endsWith('.json') && !x.startsWith('summary'))) {
     const r = JSON.parse(fs.readFileSync(path.join(dir, f), 'utf8'));
-    (groups[`${r.runtime.name} | ${r.model} | ${r.scenario} (${r.profile})`] ||= []).push(r);
+    (groups[`${r.runtime.name} | ${r.model} | ${r.scenario} (${r.profile}) | ${String(r.repo?.head || 'unknown').slice(0, 7)}${r.repo?.dirty ? '+dirty' : ''}`] ||= []).push(r);
   }
   const rows = Object.entries(groups).map(([k, rs]) => {
     const done = rs.filter((r) => r.status === 'PASS' || r.status === 'FAIL');
     const col = (f) => done.map(f).filter((v) => v != null);
-    return { group: k, runs: rs.length, pass: rs.filter((r) => r.status === 'PASS').length, blocked: rs.filter((r) => r.status === 'BLOCKED').length, timeout: rs.filter((r) => r.status === 'TIMEOUT').length,
-      latencyS: { median: median(col((r) => r.totals.durationS)), mean: mean(col((r) => r.totals.durationS)), p95: p95(col((r) => r.totals.durationS)) },
-      nonCached: { median: median(col((r) => r.totals.nonCached)), mean: mean(col((r) => r.totals.nonCached)) }, processed: { median: median(col((r) => r.totals.processed)), mean: mean(col((r) => r.totals.processed)) },
-      cacheConditions: Object.fromEntries([...new Set(rs.map((r) => r.cacheCondition))].map((c) => [c, rs.filter((r) => r.cacheCondition === c).length])),
+    const range = (v) => (v.length ? { min: Math.min(...v), max: Math.max(...v) } : null);
+    const share = (r) => r.cache?.readShareOfProcessed ?? (r.runtime.name === 'claude' && r.totals.processed ? Math.round((r.totals.cacheRead / r.totals.processed) * 1000) / 1000 : null);
+    const agy = rs.some((r) => r.runtime.name === 'agy');
+    return { group: k, campaign: { commit: String(rs[0].repo?.head || 'unknown'), dirty: rs.some((r) => r.repo?.dirty) }, runs: rs.length, pass: rs.filter((r) => r.status === 'PASS').length, fail: rs.filter((r) => r.status === 'FAIL').length, blocked: rs.filter((r) => r.status === 'BLOCKED').length, timeout: rs.filter((r) => r.status === 'TIMEOUT').length,
+      latencyS: { median: median(col((r) => r.totals.durationS)), mean: mean(col((r) => r.totals.durationS)), range: range(col((r) => r.totals.durationS)), p95: p95(col((r) => r.totals.durationS)) },
+      // Antigravity cache accounting is unverified, so its nonCached and processed are reported as null even where an older record stored a number.
+      nonCached: agy ? { median: null, mean: null, note: 'UNVERIFIED accounting' } : { median: median(col((r) => r.totals.nonCached)), mean: mean(col((r) => r.totals.nonCached)), range: range(col((r) => r.totals.nonCached)) },
+      processed: agy ? { median: null, mean: null, note: 'UNVERIFIED accounting' } : { median: median(col((r) => r.totals.processed)), mean: mean(col((r) => r.totals.processed)) },
+      cache: { controlled: false, readShareOfProcessed: { median: median(rs.map(share).filter((v) => v != null)) } },
       cacheRead: { median: median(col((r) => r.totals.cacheRead)) }, costUsd: { median: median(col((r) => r.totals.costUsd)) },
       agents: { median: median(col((r) => r.totals.agentsInvoked.length)) }, tools: { median: median(col((r) => r.totals.toolInvocations)) }, retries: col((r) => r.totals.retries).reduce((a, b) => a + b, 0),
       // Only runs that carry methodology evidence (records made before it was added are left out, not counted as failures).
@@ -406,7 +417,7 @@ function summarize(dir) {
       })() };
   });
   fs.writeFileSync(path.join(dir, 'summary.json'), `${JSON.stringify(rows, null, 2)}\n`);
-  for (const r of rows) console.log(`${r.group}: n=${r.runs} pass=${r.pass} timeout=${r.timeout} blocked=${r.blocked} latency median=${r.latencyS.median}s mean=${r.latencyS.mean?.toFixed(1)}s processed median=${r.processed.median} nonCached median=${r.nonCached.median} cache=${JSON.stringify(r.cacheConditions)} agents median=${r.agents.median}`);
+  for (const r of rows) console.log(`${r.group}: n=${r.runs} pass=${r.pass} timeout=${r.timeout} blocked=${r.blocked} latency median=${r.latencyS.median}s mean=${r.latencyS.mean?.toFixed(1)}s processed median=${r.processed.median} nonCached median=${r.nonCached.median} cacheReadShare=${r.cache.readShareOfProcessed.median} agents median=${r.agents.median}`);
 }
 
 if (require.main === module) (async () => {
@@ -420,4 +431,4 @@ if (require.main === module) (async () => {
   }
 })();
 
-module.exports = { analyzeTrace, diffStats, referenceSrcChange, probe, summarize, validateApprovalGate, runOnce, claudeArgs, deniedTool, LIMITED_TOOLS, PERMISSIONS };
+module.exports = { tokens, analyzeTrace, diffStats, referenceSrcChange, probe, summarize, validateApprovalGate, runOnce, claudeArgs, deniedTool, LIMITED_TOOLS, PERMISSIONS };

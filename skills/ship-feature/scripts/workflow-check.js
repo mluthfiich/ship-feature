@@ -1964,6 +1964,9 @@ function parseTokenTelemetry(wsText) {
   const agents = [];
   const unavailableAgents = [];
   const problems = [];
+  const warnings = [];
+  const calculatedTotalAgents = [];
+  const seenAgents = new Set();
   let sumInput = 0;
   let sumOutput = 0;
   let sumCached = 0;
@@ -2002,6 +2005,15 @@ function parseTokenTelemetry(wsText) {
       continue;
     }
     const agent = parts[0].replace(/^`|`$/g, '').replace(/^ship-feature:/i, '').trim();
+    if (!ALL_AGENT_IDS.has(agent)) {
+      problems.push(`unknown agent "${agent}" in token telemetry`);
+      continue;
+    }
+    if (seenAgents.has(agent)) {
+      problems.push(`duplicate token telemetry row for agent "${agent}"`);
+      continue;
+    }
+    seenAgents.add(agent);
     if (parts.length === 2 && /^(?:not[_\s-]?available|n\/a|unavailable)$/i.test(parts[1])) {
       unavailableAgents.push(agent);
       agents.push({
@@ -2031,6 +2043,13 @@ function parseTokenTelemetry(wsText) {
     }
     if (totalTokens === null && inputTokens !== null && outputTokens !== null) {
       totalTokens = inputTokens + outputTokens;
+      calculatedTotalAgents.push(agent);
+    } else if (totalTokens !== null && inputTokens !== null && outputTokens !== null && totalTokens !== inputTokens + outputTokens) {
+      // Not an error: whether the declared total includes cache reads or thinking depends on the runtime, which a declared row does not say.
+      warnings.push(`agent "${agent}" declares total ${totalTokens} but input + output is ${inputTokens + outputTokens}; cache semantics unknown`);
+    }
+    if ((inputTokens !== null || outputTokens !== null || cachedTokens !== null || totalTokens !== null) && !model) {
+      warnings.push(`agent "${agent}" declares tokens without a model`);
     }
     const rowAvailable = inputTokens !== null || outputTokens !== null || cachedTokens !== null || totalTokens !== null;
     if (!rowAvailable) unavailableAgents.push(agent);
@@ -2061,6 +2080,12 @@ function parseTokenTelemetry(wsText) {
       totalTokens: hasTotal ? sumTotal : null,
     },
     problems,
+    warnings,
+    // Declared by the agent in Workflow State, not read from the provider: never a verified benchmark metric.
+    provenance: 'agent-declared',
+    verified: false,
+    cacheSemantics: 'UNKNOWN',
+    calculatedTotalAgents,
   };
 }
 
@@ -2068,47 +2093,74 @@ function parseTokenTelemetry(wsText) {
 // Returns available: false with null totals when the transcript does not expose token data.
 function extractTranscriptTelemetry(jsonlText) {
   const lines = lf(jsonlText || '').split('\n').map((l) => l.trim()).filter(Boolean);
-  let inputTokens = 0;
-  let outputTokens = 0;
-  let cachedTokens = 0;
+  const sums = { input: 0, output: 0, cached: 0 };
+  const has = { input: false, output: false, cached: false };
+  const seenIds = new Set();
+  const problems = [];
   let turns = 0;
+  let aggregates = 0;
+  let duplicatesSkipped = 0;
+  let invalidLines = 0;
   let model = null;
-  let hasInput = false;
-  let hasOutput = false;
-  let hasCached = false;
 
   for (const line of lines) {
     let rec;
     try {
       rec = JSON.parse(line);
     } catch {
+      invalidLines += 1;
       continue;
     }
     if (!rec || typeof rec !== 'object') continue;
     const u = rec.usage && typeof rec.usage === 'object' ? rec.usage : rec;
-    const inp = Number.isInteger(u.input_tokens) ? u.input_tokens : null;
-    const out = Number.isInteger(u.output_tokens) ? u.output_tokens : null;
-    const cac = Number.isInteger(u.cache_read_tokens)
-      ? u.cache_read_tokens
-      : (Number.isInteger(u.cache_read_input_tokens) ? u.cache_read_input_tokens : null);
+    const pick = (...keys) => {
+      for (const k of keys) {
+        if (u[k] === undefined || u[k] === null) continue;
+        if (Number.isInteger(u[k]) && u[k] >= 0) return u[k];
+        problems.push(`invalid ${k} ${JSON.stringify(u[k])}`);
+        return null;
+      }
+      return null;
+    };
+    const inp = pick('input_tokens');
+    const out = pick('output_tokens');
+    const cac = pick('cache_read_tokens', 'cache_read_input_tokens');
     if (inp === null && out === null && cac === null) continue;
-    turns += 1;
+    // The same event written twice (one id) is counted once.
+    const id = rec.id ?? rec.message?.id ?? rec.step_index ?? null;
+    if (id !== null) {
+      const key = `${rec.type || ''}:${id}`;
+      if (seenIds.has(key)) { duplicatesSkipped += 1; continue; }
+      seenIds.add(key);
+    }
+    if (rec.type === 'result' || rec.aggregate === true) aggregates += 1; else turns += 1;
     if (!model && (rec.model || u.model)) model = String(rec.model || u.model);
-    if (inp !== null) { inputTokens += inp; hasInput = true; }
-    if (out !== null) { outputTokens += out; hasOutput = true; }
-    if (cac !== null) { cachedTokens += cac; hasCached = true; }
+    if (inp !== null) { sums.input += inp; has.input = true; }
+    if (out !== null) { sums.output += out; has.output = true; }
+    if (cac !== null) { sums.cached += cac; has.cached = true; }
   }
 
-  const available = hasInput || hasOutput || hasCached;
-  const totalTokens = (hasInput && hasOutput) ? (inputTokens + outputTokens) : null;
+  const available = has.input || has.output || has.cached;
+  // An aggregate record already contains the per-turn usage; adding both would count it twice.
+  const mixed = aggregates > 0 && turns > 0;
+  if (mixed) problems.push('aggregate and per-turn usage records are both present; they overlap, so no total is reported');
+  const report = (v, flag) => (flag && !mixed ? v : null);
   return {
-    available,
+    available: available && !mixed,
+    partial: mixed || invalidLines > 0 || problems.length > 0,
     model,
-    turns,
-    inputTokens: hasInput ? inputTokens : null,
-    outputTokens: hasOutput ? outputTokens : null,
-    cachedTokens: hasCached ? cachedTokens : null,
-    totalTokens,
+    turns: turns + aggregates,
+    inputTokens: report(sums.input, has.input),
+    outputTokens: report(sums.output, has.output),
+    cachedTokens: report(sums.cached, has.cached),
+    // Calculated here as input + output; it is not a provider-reported total and says nothing about cache or thinking.
+    totalTokens: report(sums.input + sums.output, has.input && has.output),
+    totalTokensSource: 'calculated: input + output',
+    provenance: 'runtime-transcript',
+    cacheSemantics: 'UNKNOWN',
+    duplicatesSkipped,
+    invalidLines,
+    problems,
   };
 }
 
