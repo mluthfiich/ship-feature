@@ -2070,15 +2070,19 @@ function parseTokenTelemetry(wsText) {
 
   // COMPLETE only when every declared agent reported input and output and nothing was rejected; otherwise the totals are a lower bound.
   const availableCount = agents.filter((a) => a.available).length;
+  const cacheRows = agents.filter((a) => a.available && a.cachedTokens !== null).length;
+  const gaps = [];
+  if (hasCached && cacheRows < availableCount) gaps.push(`cached tokens declared by ${cacheRows} of ${availableCount} agents; the cached total is a lower bound`);
   const rowsLackingCounts = agents.filter((a) => a.available && (a.inputTokens === null || a.outputTokens === null)).length;
   const completeness = availableCount === 0
     ? 'NONE'
-    : (availableCount === agents.length && rowsLackingCounts === 0 && problems.length === 0 ? 'COMPLETE' : 'PARTIAL');
+    : (availableCount === agents.length && rowsLackingCounts === 0 && problems.length === 0 && gaps.length === 0 ? 'COMPLETE' : 'PARTIAL');
   return {
     present: agents.length > 0,
     available: hasInput || hasOutput || hasCached || hasTotal,
     completeness,
     totalsComplete: completeness === 'COMPLETE',
+    gaps,
     agents,
     unavailableAgents,
     totals: {
@@ -2114,6 +2118,9 @@ function extractTranscriptTelemetry(jsonlText, opts = {}) {
   let incompleteTurns = 0;
   let unidentified = 0;
   let outOfScope = 0;
+  let unscoped = 0;
+  let untagged = 0;
+  let cacheRecords = 0;
   const sessions = new Set();
 
   for (const line of lines) {
@@ -2140,11 +2147,16 @@ function extractTranscriptTelemetry(jsonlText, opts = {}) {
     const cac = pick('cache_read_tokens', 'cache_read_input_tokens');
     if (inp === null && out === null && cac === null) continue;
     const session = rec.session_id ?? rec.sessionId ?? null;
-    if (opts.sessionId && session !== null && String(session) !== String(opts.sessionId)) {
+    if (opts.sessionId && session === null) {
+      // A record that names no session cannot be shown to belong to the requested one.
+      unscoped += 1;
+      continue;
+    }
+    if (opts.sessionId && String(session) !== String(opts.sessionId)) {
       outOfScope += 1;
       continue;
     }
-    if (session !== null) sessions.add(String(session));
+    if (session !== null) sessions.add(String(session)); else untagged += 1;
     // The same event written twice is counted once. Identity is session + agent + type + id, so equal ids in two sessions stay distinct.
     const id = rec.id ?? rec.message?.id ?? rec.step_index ?? null;
     if (id !== null) {
@@ -2155,6 +2167,7 @@ function extractTranscriptTelemetry(jsonlText, opts = {}) {
       unidentified += 1;
     }
     if (inp === null || out === null) incompleteTurns += 1;
+    if (cac !== null) cacheRecords += 1;
     if (rec.type === 'result' || rec.aggregate === true) aggregates += 1; else turns += 1;
     if (!model && (rec.model || u.model)) model = String(rec.model || u.model);
     if (inp !== null) { sums.input += inp; has.input = true; }
@@ -2167,18 +2180,26 @@ function extractTranscriptTelemetry(jsonlText, opts = {}) {
   const mixed = aggregates > 0 && turns > 0;
   if (mixed) problems.push('aggregate and per-turn usage records are both present; they overlap, so no total is reported');
   if (outOfScope > 0) problems.push(`${outOfScope} record(s) from another session were excluded`);
+  // Gaps make the total a lower bound or unscoped; they do not make the input invalid, so they do not change the CLI exit code.
+  const gaps = [];
+  if (unscoped > 0) gaps.push(`${unscoped} record(s) carry no session id and were excluded from the requested session`);
+  if (!opts.sessionId && sessions.size > 0 && untagged > 0) gaps.push(`${untagged} record(s) carry no session id while others do; the total is not scoped to one session`);
+  if (unidentified > 0) gaps.push(`${unidentified} record(s) have no id, so a duplicated line cannot be detected`);
+  if (has.cached && cacheRecords < turns + aggregates) gaps.push(`cache-read reported by ${cacheRecords} of ${turns + aggregates} records; cachedTokens is a lower bound`);
   if (sessions.size > 1) problems.push(`records span ${sessions.size} sessions; the total is not scoped to one session`);
   // Without an id a duplicated line cannot be told from a second turn, so it is counted; the count is reported, not hidden.
-  const complete = available && !mixed && invalidLines === 0 && problems.length === 0 && incompleteTurns === 0;
+  const complete = available && !mixed && invalidLines === 0 && problems.length === 0 && gaps.length === 0 && incompleteTurns === 0;
   const report = (v, flag) => (flag && !mixed ? v : null);
   return {
     available: available && !mixed,
-    partial: mixed || invalidLines > 0 || problems.length > 0,
+    partial: mixed || invalidLines > 0 || problems.length > 0 || gaps.length > 0,
     completeness: !available || mixed ? 'NONE' : (complete ? 'COMPLETE' : 'PARTIAL'),
     totalsComplete: complete,
     incompleteTurns,
     unidentifiedRecords: unidentified,
     outOfScopeRecords: outOfScope,
+    unscopedRecords: unscoped,
+    gaps,
     sessions: [...sessions],
     model,
     turns: turns + aggregates,

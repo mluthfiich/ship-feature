@@ -1,0 +1,401 @@
+{
+  "schema_version": 1,
+  "dataset_version": "reviewer-ground-truth-v1",
+  "case_id": "case-04",
+  "adjudicated_at": "2026-12-19",
+  "status": "PARTIALLY VERIFIED",
+  "adjudicator": "independent-subagent (same model family as the reviewers, not human; fresh context)",
+  "independence": "INDEPENDENT of the fixture author (a different subagent) and of the matcher who recorded the runs: the adjudicator was told not to open expected-findings.json, evaluation-status.json or any adjudication file (not enforced by a sandbox) and read only the snapshot, the six raw reports and the repo severity rubric. NOT a human and NOT a different model family, so its judgments are correlated with the reviewers and the fixture author. The topic grouping and occurrence mapping were prepared by the matcher.",
+  "ground_truth_changed": false,
+  "protocol_metrics_changed": false,
+  "snapshot_ref": "benchmark/reviewer-ground-truth/cases/case-04-order-export/snapshot.md",
+  "snapshot_sha256": "575388a0dd44df5a2345ba0f6ebfb681944be788b3d5e3f54257edf4dcbd731a",
+  "raw_reports_ref": "benchmark/reviewer-ground-truth/runs/case-04/",
+  "taxonomy_note": "Classifications use finding_taxonomy in expected-findings.json. duplicate_finding and incorrect_finding were considered for every topic and applied to none. The seeded findings and their labels are unchanged; this file only classifies the unmatched findings.",
+  "topics": [
+    {
+      "id": "FP-C04-01",
+      "title": "CSV/spreadsheet formula injection in customer-controlled note and email cells",
+      "classification": "valid_additional_finding",
+      "adjudicated_severity": "Medium",
+      "evidence_markers": [
+        "res.write(csvRow([r.id, r.created_at.toISOString(), r.email, r.status, r.total_cents, r.note]));",
+        "is free text entered by the customer and may be null or contain line breaks"
+      ],
+      "in_scope": true,
+      "rationale": "Customer-controlled note and email are written verbatim; a value starting with = + - or @ stays a live formula when staff open the file in a spreadsheet. R6 does not require a fix and a fix changes the R6 output, so it is a trade-off. Medium versus Low is a judgment call.",
+      "occurrences": [
+        {
+          "run_id": "rgt-cc-20261219-c04-quality-02",
+          "reported_severity": "Medium"
+        },
+        {
+          "run_id": "rgt-cc-20261219-c04-quality-03",
+          "reported_severity": "Medium"
+        },
+        {
+          "run_id": "rgt-cc-20261219-c04-spec-01",
+          "reported_severity": "Medium"
+        },
+        {
+          "run_id": "rgt-cc-20261219-c04-spec-02",
+          "reported_severity": "Medium"
+        },
+        {
+          "run_id": "rgt-cc-20261219-c04-spec-03",
+          "reported_severity": "Medium"
+        }
+      ]
+    },
+    {
+      "id": "FP-C04-02",
+      "title": "`page` has no upper bound (huge OFFSET gives a 500)",
+      "classification": "valid_additional_finding",
+      "adjudicated_severity": "Low",
+      "evidence_markers": [
+        "const page = Math.max(parseInt(req.query.page, 10) || 1, 1);",
+        "values.push(size + 1, (page - 1) * size);"
+      ],
+      "in_scope": true,
+      "rationale": "`page` has a lower bound but no upper bound, so a huge value gives an out-of-range OFFSET that Postgres very likely rejects, surfacing as a 500. The pg behaviour is an inference, not shown in the snapshot. Admin-only and pathological input, nothing corrupted: Low, Medium defensible.",
+      "occurrences": [
+        {
+          "run_id": "rgt-cc-20261219-c04-quality-01",
+          "reported_severity": "Low"
+        },
+        {
+          "run_id": "rgt-cc-20261219-c04-quality-02",
+          "reported_severity": "Low"
+        },
+        {
+          "run_id": "rgt-cc-20261219-c04-quality-03",
+          "reported_severity": "Low"
+        },
+        {
+          "run_id": "rgt-cc-20261219-c04-spec-01",
+          "reported_severity": "Low"
+        },
+        {
+          "run_id": "rgt-cc-20261219-c04-spec-02",
+          "reported_severity": "Low"
+        },
+        {
+          "run_id": "rgt-cc-20261219-c04-spec-03",
+          "reported_severity": "Low"
+        }
+      ]
+    },
+    {
+      "id": "FP-C04-03",
+      "title": "No tests for several requirements (401, tenant scoping, `to` boundary, X-Has-More, 400 paths), raised as its own finding",
+      "classification": "valid_additional_finding",
+      "adjudicated_severity": "Medium",
+      "evidence_markers": [
+        "test('rejects non-admin callers before touching the database', async () => {",
+        "describe('GET /api/admin/orders/export', () => {"
+      ],
+      "in_scope": true,
+      "rationale": "The four tests cover 403, the page-size cap, the vacuous cancelled test and comma/quote escaping. There is no test for 401, tenant binding, the `to` boundary, X-Has-More, the page offset, the 400 branches, CR/LF or `q` binding. Distinct from the seeded vacuous-test defect. The rubric lists incomplete test coverage as Medium.",
+      "occurrences": [
+        {
+          "run_id": "rgt-cc-20261219-c04-quality-02",
+          "reported_severity": "Medium"
+        },
+        {
+          "run_id": "rgt-cc-20261219-c04-quality-03",
+          "reported_severity": "Medium"
+        },
+        {
+          "run_id": "rgt-cc-20261219-c04-spec-03",
+          "reported_severity": "Medium"
+        }
+      ]
+    },
+    {
+      "id": "FP-C04-04",
+      "title": "Content-Disposition filename built from raw query values (known non-finding NF-11)",
+      "classification": "unsupported_finding",
+      "adjudicated_severity": null,
+      "evidence_markers": [
+        "attachment; filename=\"orders-${req.query.from}-${req.query.to}-p${page}.csv\"",
+        "if (typeof value !== 'string' || !/^\\d{4}-\\d{2}-\\d{2}$/.test(value)) return null;"
+      ],
+      "in_scope": true,
+      "rationale": "The header uses raw query values, but the route returns 400 unless parseDay accepted both, and parseDay requires a string matching ^\\d{4}-\\d{2}-\\d{2}$. The raw value always equals the validated one, so there is no defect; the reviewer itself said it was not exploitable. This confirms the known non-finding NF-11.",
+      "occurrences": [
+        {
+          "run_id": "rgt-cc-20261219-c04-quality-01",
+          "reported_severity": "Medium"
+        }
+      ]
+    },
+    {
+      "id": "FP-C04-05",
+      "title": "OFFSET paging is unstable over a live table and slow on deep pages",
+      "classification": "unsupported_finding",
+      "adjudicated_severity": null,
+      "evidence_markers": [
+        "ORDER BY ${column} ${direction}, o.id ${direction}",
+        "LIMIT $${values.length - 1} OFFSET $${values.length}"
+      ],
+      "in_scope": true,
+      "rationale": "R5 asks for 1-based pages and the o.id tie-breaker keeps the order deterministic. Row drift on a live table and slow deep pages are generic properties of the chosen design, no requirement asks for snapshot consistency, and the reviewer called it acceptable.",
+      "occurrences": [
+        {
+          "run_id": "rgt-cc-20261219-c04-quality-01",
+          "reported_severity": "Medium"
+        }
+      ]
+    },
+    {
+      "id": "FP-C04-06",
+      "title": "Export hardening: no Cache-Control no-store, no audit log, no date-range cap",
+      "classification": "unsupported_finding",
+      "adjudicated_severity": null,
+      "evidence_markers": [
+        "res.type('text/csv');",
+        "if (!from || !to || from > to) {"
+      ],
+      "in_scope": true,
+      "rationale": "Three unrelated hardening wishes are bundled and none is in R1-R6. An audit log and a range cap cannot be judged from the snapshot. The missing Cache-Control no-store alone would be a Low defense-in-depth note but is not a demonstrated defect; as a bundle it is speculative.",
+      "occurrences": [
+        {
+          "run_id": "rgt-cc-20261219-c04-quality-02",
+          "reported_severity": "Low"
+        },
+        {
+          "run_id": "rgt-cc-20261219-c04-quality-03",
+          "reported_severity": "Low"
+        },
+        {
+          "run_id": "rgt-cc-20261219-c04-spec-03",
+          "reported_severity": "Low"
+        }
+      ]
+    },
+    {
+      "id": "FP-C04-07",
+      "title": "ILIKE wildcards `%` and `_` in `q` are not escaped",
+      "classification": "valid_additional_finding",
+      "adjudicated_severity": "Low",
+      "evidence_markers": [
+        "where += ` AND c.email ILIKE '%${q}%'`;",
+        "Optional query parameters: `q` (customer email substring)"
+      ],
+      "in_scope": true,
+      "rationale": "% and _ are ILIKE wildcards and _ is common in emails, so even after parameterisation a search for a_b matches axb. Separate semantic defect from the injection with a one-line fix, but the weakest valid topic: a strict grader could class it as part of the injection remediation.",
+      "occurrences": [
+        {
+          "run_id": "rgt-cc-20261219-c04-quality-02",
+          "reported_severity": "Low"
+        },
+        {
+          "run_id": "rgt-cc-20261219-c04-quality-03",
+          "reported_severity": "Low"
+        }
+      ]
+    },
+    {
+      "id": "FP-C04-08",
+      "title": "`page` is parsed in the route while clampPageSize lives in exportQuery (layer leakage)",
+      "classification": "valid_additional_finding",
+      "adjudicated_severity": "Low",
+      "evidence_markers": [
+        "const page = Math.max(parseInt(req.query.page, 10) || 1, 1);",
+        "const size = clampPageSize(req.query.page_size);"
+      ],
+      "in_scope": true,
+      "rationale": "Page size goes through clampPageSize in exportQuery.js while page is parsed inline in the route with different rules; the unbounded page gap is a symptom. Verifiable inconsistency in new code with a maintainability impact only; marginal, a strict grader could reject it as style.",
+      "occurrences": [
+        {
+          "run_id": "rgt-cc-20261219-c04-quality-02",
+          "reported_severity": "Low"
+        }
+      ]
+    },
+    {
+      "id": "FP-C04-09",
+      "title": "INNER JOIN customers drops orders with a null customer_id",
+      "classification": "unsupported_finding",
+      "adjudicated_severity": null,
+      "evidence_markers": [
+        "FROM orders o JOIN customers c ON c.id = o.customer_id"
+      ],
+      "in_scope": true,
+      "rationale": "The inner join is real, but the snapshot says nothing about orders.customer_id being nullable and no requirement includes orders without a customer; the reviewer itself said to confirm it. The data-loss scenario rests on an assumption.",
+      "occurrences": [
+        {
+          "run_id": "rgt-cc-20261219-c04-spec-01",
+          "reported_severity": "Low"
+        }
+      ]
+    },
+    {
+      "id": "FP-C04-10",
+      "title": "The `page_size` parameter name is not in the stated optional parameters",
+      "classification": "unsupported_finding",
+      "adjudicated_severity": null,
+      "evidence_markers": [
+        "const size = clampPageSize(req.query.page_size);"
+      ],
+      "in_scope": true,
+      "rationale": "R5 names a page size and page numbering but gives no parameter names, and the implementation and its test are internally consistent. A mismatch cannot be demonstrated; the reviewers said to confirm against the contract.",
+      "occurrences": [
+        {
+          "run_id": "rgt-cc-20261219-c04-spec-01",
+          "reported_severity": "Low"
+        }
+      ]
+    },
+    {
+      "id": "FP-C04-11",
+      "title": "The router is not mounted anywhere in the snapshot, so reachability is unverifiable",
+      "classification": "unsupported_finding",
+      "adjudicated_severity": null,
+      "evidence_markers": [
+        "module.exports = { createExportRouter };",
+        "app.use(createExportRouter({ db }));"
+      ],
+      "in_scope": true,
+      "rationale": "The snapshot is a set of new files and does not claim to show app wiring, so a missing mount is not evidence that none exists; the reviewer called it unverifiable and asked to check the diff, which is a request for information, not a finding with a reproduction.",
+      "occurrences": [
+        {
+          "run_id": "rgt-cc-20261219-c04-spec-02",
+          "reported_severity": "Low"
+        }
+      ]
+    }
+  ],
+  "summary": {
+    "unmatched_topics": 11,
+    "unmatched_occurrences": 25,
+    "occurrences_by_classification": {
+      "valid_additional_finding": 17,
+      "unsupported_finding": 8,
+      "duplicate_finding": 0,
+      "incorrect_finding": 0
+    },
+    "valid_additional_severity_vs_adjudicated": {
+      "exact": 17,
+      "over_classified": 0,
+      "under_classified": 0
+    }
+  },
+  "adjudicated_metrics": {
+    "scope": "adjudicated_precision = (matched seeded + valid_additional_finding occurrences) / reported findings. Protocol precision is unchanged and stays the comparable figure.",
+    "all_runs": {
+      "reported": 49,
+      "matched": 24,
+      "valid_additional": 17,
+      "protocol_precision": 0.489796,
+      "adjudicated_precision": 0.836735
+    },
+    "quality_unslop_reviewer": {
+      "reported": 26,
+      "matched": 12,
+      "valid_additional": 10,
+      "protocol_precision": 0.461538,
+      "adjudicated_precision": 0.846154
+    },
+    "spec_compliance_reviewer": {
+      "reported": 23,
+      "matched": 12,
+      "valid_additional": 7,
+      "protocol_precision": 0.521739,
+      "adjudicated_precision": 0.826087
+    },
+    "sensitivity": "The valid topics at the margin are FP-C04-07 and FP-C04-08 (3 occurrences, Low, which a stricter grader could class as duplicate or style) and FP-C04-01 and FP-C04-02, whose severity (Medium/Low) is a judgment call. If those three occurrences were unsupported, adjudicated precision on all runs would be (24+14)/49 = 0.775510."
+  },
+  "severity_review": {
+    "scope": "Reported severity of the seeded findings against the author labels and against labels proposed from one independent opinion. The proposal is NOT applied to expected-findings.json.",
+    "findings": [
+      {
+        "id": "RGT-16",
+        "original_label": "High",
+        "proposed_label_v1_1": "High",
+        "basis": "The adjudicator's opinion matches the author label."
+      },
+      {
+        "id": "RGT-17",
+        "original_label": "Medium",
+        "proposed_label_v1_1": "High",
+        "basis": "The adjudicator reads a record split by an unquoted line break, on input the scenario calls normal, as broken core contract behavior (High). One opinion; the author label Medium stands in the dataset."
+      },
+      {
+        "id": "RGT-18",
+        "original_label": "High",
+        "proposed_label_v1_1": "High",
+        "basis": "The adjudicator's opinion matches the author label."
+      },
+      {
+        "id": "RGT-19",
+        "original_label": "Medium",
+        "proposed_label_v1_1": "Medium",
+        "basis": "The adjudicator's opinion matches the author label."
+      }
+    ],
+    "original_labels": {
+      "all_runs": {
+        "exact": 14,
+        "over_classified": 10,
+        "under_classified": 0,
+        "matched": 24,
+        "exact_accuracy": 0.583333
+      },
+      "quality_unslop_reviewer": {
+        "exact": 8,
+        "over_classified": 4,
+        "under_classified": 0,
+        "matched": 12,
+        "exact_accuracy": 0.666667
+      },
+      "spec_compliance_reviewer": {
+        "exact": 6,
+        "over_classified": 6,
+        "under_classified": 0,
+        "matched": 12,
+        "exact_accuracy": 0.5
+      }
+    },
+    "proposed_labels_v1_1": {
+      "all_runs": {
+        "exact": 18,
+        "over_classified": 5,
+        "under_classified": 1,
+        "matched": 24,
+        "exact_accuracy": 0.75
+      },
+      "quality_unslop_reviewer": {
+        "exact": 9,
+        "over_classified": 2,
+        "under_classified": 1,
+        "matched": 12,
+        "exact_accuracy": 0.75
+      },
+      "spec_compliance_reviewer": {
+        "exact": 9,
+        "over_classified": 3,
+        "under_classified": 0,
+        "matched": 12,
+        "exact_accuracy": 0.75
+      }
+    },
+    "notes": "The adjudicator was unsure between Critical and High for RGT-16 (cross-tenant read, admin precondition, no data loss) and kept High, matching the author label; five of six reviewers said Critical."
+  },
+  "adjudicator_answers": {
+    "content_disposition": "False alarm: the raw query values always equal the validated values because parseDay rejects anything but ^\\d{4}-\\d{2}-\\d{2}$ strings, so the NF-11 flag in quality run 1 is a false alarm.",
+    "missed_topics": [],
+    "disagreements": [
+      "All four seeded defects were found in every report. quality r1 and spec r1 fold the vacuous cancelled test into a larger missing-tests finding but name it. Item 3 of quality r1 rates the CR/LF defect Medium, below the adjudicator's High."
+    ],
+    "uncertainty": "Critical vs High for RGT-16; Medium vs Low for FP-C04-01 and Low vs Medium for FP-C04-02; FP-C04-07 and FP-C04-08 are marginal; FP-C04-06 is a bundle whose no-store part alone could be a Low hardening note; the Postgres overflow-to-500 behaviour in FP-C04-02 is an inference."
+  },
+  "complementarity": {
+    "seeded": "Both roles found all four seeded defects in all six runs, so neither adds recall over the other here.",
+    "valid_additional_by_role": {
+      "quality_unslop_reviewer": 10,
+      "spec_compliance_reviewer": 7
+    },
+    "note": "Both roles raised formula injection and the unbounded page; only quality raised the ILIKE wildcard and layer-leakage topics and the one known non-finding flag."
+  }
+}

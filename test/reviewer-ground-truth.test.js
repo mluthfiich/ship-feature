@@ -269,10 +269,11 @@ function mutate(fn) {
     const exp = readJson('expected-findings.json');
     const adj = readJson('adjudication-case-03.json');
     const adj2 = readJson('adjudication-case-03-second.json');
+    const adj4 = readJson('adjudication-case-04.json');
     for (const run of status.runs) run.output_file = `${rel}/runs/${path.basename(run.output_file)}`;
     for (const [cid, sep] of Object.entries(status.separate_case_runs)) for (const run of sep.runs) run.output_file = `${rel}/runs/${cid}/${path.basename(run.output_file)}`;
-    fn({ status, exp, adj, adj2, copy, rel });
-    for (const [n, v] of [['evaluation-status.json', status], ['expected-findings.json', exp], ['adjudication-case-03.json', adj], ['adjudication-case-03-second.json', adj2]]) {
+    fn({ status, exp, adj, adj2, adj4, copy, rel });
+    for (const [n, v] of [['evaluation-status.json', status], ['expected-findings.json', exp], ['adjudication-case-03.json', adj], ['adjudication-case-03-second.json', adj2], ['adjudication-case-04.json', adj4]]) {
       fs.writeFileSync(path.join(copy, n), JSON.stringify(v, null, 2) + '\n');
     }
     return runChecker(path.join(copy, 'check-dataset.js'));
@@ -310,6 +311,12 @@ const MUTATIONS = [
   ['a NOT RUN case that still has run records', ({ exp }) => { exp.cases.find((c) => c.case_id === 'case-03').run_status = 'NOT RUN'; }, 1, /NOT RUN but has a separate run record/],
   ['a baseline run that targets case-03', ({ status }) => { status.runs[0].case_id = 'case-03'; }, 1, /targets case case-03/],
   ['a blocked campaign that still reports runs', ({ status, exp }) => { status.status = 'BLOCKED'; exp.native_reviewer_evaluation_status = 'BLOCKED'; }, 1, /cannot record 12 run/],
+  ['a case-04 verdict flipped without updating the summary', ({ adj4 }) => { adj4.topics.find((t) => t.id === 'FP-C04-04').classification = 'valid_additional_finding'; adj4.topics.find((t) => t.id === 'FP-C04-04').adjudicated_severity = 'Low'; }, 1, /does not recompute/],
+  ['a case-04 adjudication that drops a topic', ({ adj4 }) => { adj4.topics.pop(); }, 1, /must cover exactly the unmatched findings|summary counts do not recompute/],
+  ['a case-04 adjudication that changes the ground truth', ({ adj4 }) => { adj4.ground_truth_changed = true; }, 1, /adjudication-case-04: must not change ground truth/],
+  ['a case-04 adjudicated precision that was inflated', ({ adj4 }) => { adj4.adjudicated_metrics.all_runs.adjudicated_precision = 0.99; }, 1, /adjudicated_metrics.all_runs does not recompute/],
+  ['a case-04 evidence marker that is not in the snapshot', ({ adj4 }) => { adj4.topics[0].evidence_markers[0] = 'text that is not in the snapshot'; }, 1, /evidence marker not found/],
+  ['a case-04 severity proposal applied to a different label than the dataset', ({ adj4 }) => { adj4.severity_review.findings[0].original_label = 'Low'; }, 1, /original_label differs/],
   ['a second adjudication with a missing topic', ({ adj2 }) => { adj2.topics.pop(); }, 1, /topics do not match/],
   ['a second adjudication whose agreement was inflated', ({ adj2 }) => { adj2.agreement.severity_on_topics_valid_in_both.agree = 2; }, 1, /agreement does not recompute/],
   ['a second adjudication that flips a verdict but keeps the old agreement', ({ adj2 }) => { adj2.topics[2].classification = 'valid_additional_finding'; }, 1, /agreement does not recompute|precision does not recompute/],

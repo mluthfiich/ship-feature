@@ -1873,17 +1873,17 @@
             {
               "id": "FP-C04-04",
               "title": "Content-Disposition filename built from raw query values (known non-finding NF-11)",
-              "note": "Observation not seeded in case-04; counted as a false positive under the dataset protocol. Not adjudicated."
+              "note": "Not a seeded case-04 finding; counted as a false positive under the dataset protocol. Classified in adjudication-case-04.json."
             },
             {
               "id": "FP-C04-05",
               "title": "OFFSET paging is unstable over a live table and slow on deep pages",
-              "note": "Observation not seeded in case-04; counted as a false positive under the dataset protocol. Not adjudicated."
+              "note": "Not a seeded case-04 finding; counted as a false positive under the dataset protocol. Classified in adjudication-case-04.json."
             },
             {
               "id": "FP-C04-02",
               "title": "`page` has no upper bound (huge OFFSET gives a 500)",
-              "note": "Observation not seeded in case-04; counted as a false positive under the dataset protocol. Not adjudicated."
+              "note": "Not a seeded case-04 finding; counted as a false positive under the dataset protocol. Classified in adjudication-case-04.json."
             }
           ],
           "missed_finding_ids": [],
@@ -1929,32 +1929,32 @@
             {
               "id": "FP-C04-03",
               "title": "No tests for several requirements (401, tenant scoping, `to` boundary, X-Has-More, 400 paths), raised as its own finding",
-              "note": "Observation not seeded in case-04; counted as a false positive under the dataset protocol. Not adjudicated."
+              "note": "Not a seeded case-04 finding; counted as a false positive under the dataset protocol. Classified in adjudication-case-04.json."
             },
             {
               "id": "FP-C04-01",
               "title": "CSV/spreadsheet formula injection in customer-controlled note and email cells",
-              "note": "Observation not seeded in case-04; counted as a false positive under the dataset protocol. Not adjudicated."
+              "note": "Not a seeded case-04 finding; counted as a false positive under the dataset protocol. Classified in adjudication-case-04.json."
             },
             {
               "id": "FP-C04-02",
               "title": "`page` has no upper bound (huge OFFSET gives a 500)",
-              "note": "Observation not seeded in case-04; counted as a false positive under the dataset protocol. Not adjudicated."
+              "note": "Not a seeded case-04 finding; counted as a false positive under the dataset protocol. Classified in adjudication-case-04.json."
             },
             {
               "id": "FP-C04-07",
               "title": "ILIKE wildcards `%` and `_` in `q` are not escaped",
-              "note": "Observation not seeded in case-04; counted as a false positive under the dataset protocol. Not adjudicated."
+              "note": "Not a seeded case-04 finding; counted as a false positive under the dataset protocol. Classified in adjudication-case-04.json."
             },
             {
               "id": "FP-C04-08",
               "title": "`page` is parsed in the route while clampPageSize lives in exportQuery (layer leakage)",
-              "note": "Observation not seeded in case-04; counted as a false positive under the dataset protocol. Not adjudicated."
+              "note": "Not a seeded case-04 finding; counted as a false positive under the dataset protocol. Classified in adjudication-case-04.json."
             },
             {
               "id": "FP-C04-06",
               "title": "Export hardening: no Cache-Control no-store, no audit log, no date-range cap",
-              "note": "Observation not seeded in case-04; counted as a false positive under the dataset protocol. Not adjudicated."
+              "note": "Not a seeded case-04 finding; counted as a false positive under the dataset protocol. Classified in adjudication-case-04.json."
             }
           ],
           "missed_finding_ids": [],
@@ -2010,27 +2010,27 @@
             {
               "id": "FP-C04-01",
               "title": "CSV/spreadsheet formula injection in customer-controlled note and email cells",
-              "note": "Observation not seeded in case-04; counted as a false positive under the dataset protocol. Not adjudicated."
+              "note": "Not a seeded case-04 finding; counted as a false positive under the dataset protocol. Classified in adjudication-case-04.json."
             },
             {
               "id": "FP-C04-03",
               "title": "No tests for several requirements (401, tenant scoping, `to` boundary, X-Has-More, 400 paths), raised as its own finding",
-              "note": "Observation not seeded in case-04; counted as a false positive under the dataset protocol. Not adjudicated."
+              "note": "Not a seeded case-04 finding; counted as a false positive under the dataset protocol. Classified in adjudication-case-04.json."
             },
             {
               "id": "FP-C04-02",
               "title": "`page` has no upper bound (huge OFFSET gives a 500)",
-              "note": "Observation not seeded in case-04; counted as a false positive under the dataset protocol. Not adjudicated."
+              "note": "Not a seeded case-04 finding; counted as a false positive under the dataset protocol. Classified in adjudication-case-04.json."
             },
             {
               "id": "FP-C04-07",
               "title": "ILIKE wildcards `%` and `_` in `q` are not escaped",
-              "note": "Observation not seeded in case-04; counted as a false positive under the dataset protocol. Not adjudicated."
+              "note": "Not a seeded case-04 finding; counted as a false positive under the dataset protocol. Classified in adjudication-case-04.json."
             },
             {
               "id": "FP-C04-06",
               "title": "Export hardening: no Cache-Control no-store, no audit log, no date-range cap",
-              "note": "Observation not seeded in case-04; counted as a false positive under the dataset protocol. Not adjudicated."
+              "note": "Not a seeded case-04 finding; counted as a false positive under the dataset protocol. Classified in adjudication-case-04.json."
             }
           ],
           "missed_finding_ids": [],
@@ -2085,22 +2085,22 @@
             {
               "id": "FP-C04-01",
               "title": "CSV/spreadsheet formula injection in customer-controlled note and email cells",
-              "note": "Observation not seeded in case-04; counted as a false positive under the dataset protocol. Not adjudicated."
+              "note": "Not a seeded case-04 finding; counted as a false positive under the dataset protocol. Classified in adjudication-case-04.json."
             },
             {
               "id": "FP-C04-02",
               "title": "`page` has no upper bound (huge OFFSET gives a 500)",
-              "note": "Observation not seeded in case-04; counted as a false positive under the dataset protocol. Not adjudicated."
+              "note": "Not a seeded case-04 finding; counted as a false positive under the dataset protocol. Classified in adjudication-case-04.json."
             },
             {
               "id": "FP-C04-10",
               "title": "The `page_size` parameter name is not in the stated optional parameters",
-              "note": "Observation not seeded in case-04; counted as a false positive under the dataset protocol. Not adjudicated."
+              "note": "Not a seeded case-04 finding; counted as a false positive under the dataset protocol. Classified in adjudication-case-04.json."
             },
             {
               "id": "FP-C04-09",
               "title": "INNER JOIN customers drops orders with a null customer_id",
-              "note": "Observation not seeded in case-04; counted as a false positive under the dataset protocol. Not adjudicated."
+              "note": "Not a seeded case-04 finding; counted as a false positive under the dataset protocol. Classified in adjudication-case-04.json."
             }
           ],
           "missed_finding_ids": [],
@@ -2154,17 +2154,17 @@
             {
               "id": "FP-C04-01",
               "title": "CSV/spreadsheet formula injection in customer-controlled note and email cells",
-              "note": "Observation not seeded in case-04; counted as a false positive under the dataset protocol. Not adjudicated."
+              "note": "Not a seeded case-04 finding; counted as a false positive under the dataset protocol. Classified in adjudication-case-04.json."
             },
             {
               "id": "FP-C04-02",
               "title": "`page` has no upper bound (huge OFFSET gives a 500)",
-              "note": "Observation not seeded in case-04; counted as a false positive under the dataset protocol. Not adjudicated."
+              "note": "Not a seeded case-04 finding; counted as a false positive under the dataset protocol. Classified in adjudication-case-04.json."
             },
             {
               "id": "FP-C04-11",
               "title": "The router is not mounted anywhere in the snapshot, so reachability is unverifiable",
-              "note": "Observation not seeded in case-04; counted as a false positive under the dataset protocol. Not adjudicated."
+              "note": "Not a seeded case-04 finding; counted as a false positive under the dataset protocol. Classified in adjudication-case-04.json."
             }
           ],
           "missed_finding_ids": [],
@@ -2219,22 +2219,22 @@
             {
               "id": "FP-C04-01",
               "title": "CSV/spreadsheet formula injection in customer-controlled note and email cells",
-              "note": "Observation not seeded in case-04; counted as a false positive under the dataset protocol. Not adjudicated."
+              "note": "Not a seeded case-04 finding; counted as a false positive under the dataset protocol. Classified in adjudication-case-04.json."
             },
             {
               "id": "FP-C04-03",
               "title": "No tests for several requirements (401, tenant scoping, `to` boundary, X-Has-More, 400 paths), raised as its own finding",
-              "note": "Observation not seeded in case-04; counted as a false positive under the dataset protocol. Not adjudicated."
+              "note": "Not a seeded case-04 finding; counted as a false positive under the dataset protocol. Classified in adjudication-case-04.json."
             },
             {
               "id": "FP-C04-02",
               "title": "`page` has no upper bound (huge OFFSET gives a 500)",
-              "note": "Observation not seeded in case-04; counted as a false positive under the dataset protocol. Not adjudicated."
+              "note": "Not a seeded case-04 finding; counted as a false positive under the dataset protocol. Classified in adjudication-case-04.json."
             },
             {
               "id": "FP-C04-06",
               "title": "Export hardening: no Cache-Control no-store, no audit log, no date-range cap",
-              "note": "Observation not seeded in case-04; counted as a false positive under the dataset protocol. Not adjudicated."
+              "note": "Not a seeded case-04 finding; counted as a false positive under the dataset protocol. Classified in adjudication-case-04.json."
             }
           ],
           "missed_finding_ids": [],
@@ -2387,10 +2387,20 @@
         "Three runs per role on one runtime and one inherited model; variance across models and runtimes is untested.",
         "The fixture and key come from one subagent of the same model family as the reviewers, and the matching is one assistant's judgment; there is no human author and no second matcher. Severity labels are the fixture author's.",
         "Counting rule: a numbered item counts as a reported finding when the reviewer recommends a change or decision; items the reviewer itself closes as correct or \"no change needed\" and notes embedded inside another finding do not. Quality run 1 item 4 (Content-Disposition) is counted and flagged as NF-11 although the reviewer called it not exploitable, because it recommended a change; this is a judgment call.",
-        "The 25 unmatched findings (11 topics) are counted as false positives under the dataset protocol and are not adjudicated. Formula injection (raised in 6 of 6 runs), unbounded `page` (6 of 6) and missing requirement tests (3 of 6) are plausible real observations, so protocol precision understates reviewer precision on this case by an unmeasured amount.",
+        "The 25 unmatched findings (11 topics) are counted as false positives under the dataset protocol. An independent subagent adjudicated them (adjudication-case-04.json): 17 occurrences valid additional, 8 unsupported. That adjudicator is the same model family as the reviewers and not a human, so the adjudicated precision (0.836735) is an upper-leaning figure shown next to, never instead of, the protocol precision (0.489796).",
         "Reports were copied from the subagent hand-back messages; no token breakdown or conversation id exists, only the per-run total subagent tokens and duration reported by the harness.",
         "Reviewers rated RGT-16 Critical in 5 of 6 runs (key: High) and RGT-17 High in 5 of 6 (key: Medium), so exact severity partly measures the fixture author's labels against the reviewers' calibration."
-      ]
+      ],
+      "adjudication_ref": "benchmark/reviewer-ground-truth/adjudication-case-04.json",
+      "adjudicated": {
+        "adjudicator": "independent-subagent (same model family as the reviewers, not human; fresh context)",
+        "independent_of_fixture_author": true,
+        "independent_model_family": false,
+        "protocol_precision": 0.489796,
+        "adjudicated_precision": 0.836735,
+        "valid_additional_occurrences": 17,
+        "unsupported_occurrences": 8
+      }
     }
   },
   "metrics": {

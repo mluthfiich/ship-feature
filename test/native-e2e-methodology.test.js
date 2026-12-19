@@ -210,3 +210,26 @@ test('a host startup failure before any model usage is ERROR, not FAIL, and is n
     assert.equal(rec2.status, 'FAIL');
   } finally { for (const x of [out, raw, project]) if (x) fs.rmSync(x, { recursive: true, force: true }); }
 });
+
+test('a warm-up turn controls cache before the measured turns and its usage stays out of the totals', async () => {
+  const out = fs.mkdtempSync(path.join(os.tmpdir(), 'sf-meth-out-'));
+  const raw = fs.mkdtempSync(path.join(os.tmpdir(), 'sf-meth-raw-'));
+  let project; const prompts = [];
+  const usage = (i, o) => ({ usage: { input_tokens: i, output_tokens: o, cache_read_input_tokens: 0, cache_creation_input_tokens: 0 }, total_cost_usd: 0.01 });
+  try {
+    const record = await runOnce('claude', 'Q', 'test-model', 1, out, {
+      rawDir: raw, warm: true,
+      setup: () => { project = repo(); return project; },
+      runTurn: async (a) => { prompts.push(a.prompt); return { ...turn([]), result: prompts.length === 1 ? usage(1000, 5) : usage(10, 20) }; },
+    });
+    assert.match(prompts[0], /^Reply with the single word OK/);
+    assert.equal(prompts.length, 2, 'one warm-up, one measured turn');
+    assert.equal(record.cache.controlled, true);
+    assert.equal(record.cache.warmup.tokens.input, 1000);
+    assert.equal(record.totals.input, 10, 'warm-up tokens are not in the run totals');
+    assert.equal(record.totals.costUsd, 0.01);
+    const cold = await runOnce('claude', 'Q', 'test-model', 2, out, { rawDir: raw, setup: () => { project = repo(); return project; }, runTurn: async () => ({ ...turn([]), result: usage(10, 20) }) });
+    assert.equal(cold.cache.controlled, false);
+    assert.equal(cold.cache.warmup, null);
+  } finally { for (const x of [out, raw, project]) if (x) fs.rmSync(x, { recursive: true, force: true }); }
+});

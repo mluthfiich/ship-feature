@@ -241,3 +241,73 @@ test('per-pass cost counts failed runs against the passes and stays null when a 
     fs.rmSync(dir, { recursive: true, force: true });
   }
 });
+
+// Each test below fails if the check it names is removed (verified by hand-applied mutations, listed in docs/release-evidence.md).
+test('gap: records without an id make the total PARTIAL, with an id they do not', () => {
+  const noId = wf.extractTranscriptTelemetry(jl({ usage: { input_tokens: 5, output_tokens: 1 } }));
+  assert.strictEqual(noId.completeness, 'PARTIAL');
+  assert.match(noId.gaps.join('\n'), /no id, so a duplicated line cannot be detected/);
+  const withId = wf.extractTranscriptTelemetry(jl({ id: 'a', usage: { input_tokens: 5, output_tokens: 1 } }));
+  assert.strictEqual(withId.completeness, 'COMPLETE');
+  assert.deepStrictEqual(withId.gaps, []);
+});
+
+test('gap: a requested session excludes records that name no session, and unscoped records are reported', () => {
+  const r = wf.extractTranscriptTelemetry(jl(
+    { id: 'a', session_id: 's1', usage: { input_tokens: 5, output_tokens: 1 } },
+    { id: 'b', usage: { input_tokens: 700, output_tokens: 70 } },
+  ), { sessionId: 's1' });
+  assert.strictEqual(r.inputTokens, 5, 'the record with no session id is not summed');
+  assert.strictEqual(r.unscopedRecords, 1);
+  assert.strictEqual(r.completeness, 'PARTIAL');
+  const only = wf.extractTranscriptTelemetry(jl({ id: 'b', usage: { input_tokens: 700, output_tokens: 70 } }), { sessionId: 's1' });
+  assert.strictEqual(only.inputTokens, null, 'nothing verifiable in scope is a null total, not zero');
+  assert.strictEqual(only.completeness, 'NONE');
+});
+
+test('gap: tagged and untagged records together are not one scoped total', () => {
+  const r = wf.extractTranscriptTelemetry(jl(
+    { id: 'a', session_id: 's1', usage: { input_tokens: 5, output_tokens: 1 } },
+    { id: 'b', usage: { input_tokens: 5, output_tokens: 1 } },
+  ));
+  assert.strictEqual(r.completeness, 'PARTIAL');
+  assert.match(r.gaps.join('\n'), /carry no session id while others do/);
+  const scoped = wf.extractTranscriptTelemetry(jl({ id: 'a', session_id: 's1', usage: { input_tokens: 5, output_tokens: 1 } }), { sessionId: 's1' });
+  assert.strictEqual(scoped.completeness, 'COMPLETE');
+});
+
+test('gap: cache-read reported by only some records is a lower bound, in transcripts and declared rows', () => {
+  const t = wf.extractTranscriptTelemetry(jl(
+    { id: 'a', usage: { input_tokens: 5, output_tokens: 1, cache_read_input_tokens: 100 } },
+    { id: 'b', usage: { input_tokens: 5, output_tokens: 1 } },
+  ));
+  assert.strictEqual(t.cachedTokens, 100);
+  assert.strictEqual(t.completeness, 'PARTIAL');
+  assert.match(t.gaps.join('\n'), /cache-read reported by 1 of 2 records/);
+  const all = wf.extractTranscriptTelemetry(jl(
+    { id: 'a', usage: { input_tokens: 5, output_tokens: 1, cache_read_input_tokens: 100 } },
+    { id: 'b', usage: { input_tokens: 5, output_tokens: 1, cache_read_input_tokens: 0 } },
+  ));
+  assert.strictEqual(all.completeness, 'COMPLETE', 'a reported zero is a value');
+  const d = wf.parseTokenTelemetry(ws('- researcher | input: 10 | output: 5 | cached: 3 | model: m', '- qa-engineer | input: 1 | output: 1 | model: m'));
+  assert.strictEqual(d.completeness, 'PARTIAL');
+  assert.match(d.gaps.join('\n'), /cached tokens declared by 1 of 2 agents/);
+  assert.strictEqual(wf.parseTokenTelemetry(ws('- researcher | input: 10 | output: 5 | model: m', '- qa-engineer | input: 1 | output: 1 | model: m')).completeness, 'COMPLETE', 'no agent declaring cache is not a gap');
+});
+
+test('gaps do not change the telemetry CLI exit code, invalid input still does', () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'sf-tele-gap-'));
+  try {
+    const run = (name, text) => {
+      const f = path.join(dir, name);
+      fs.writeFileSync(f, text);
+      return require('node:child_process').spawnSync(process.execPath, [path.join(__dirname, '../skills/ship-feature/scripts/workflow-check.js'), 'telemetry', f, '--compact'], { encoding: 'utf8' });
+    };
+    const gapOnly = run('gap.jsonl', jl({ usage: { input_tokens: 5, output_tokens: 1 } }));
+    assert.strictEqual(gapOnly.status, 0, gapOnly.stderr);
+    assert.strictEqual(JSON.parse(gapOnly.stdout).completeness, 'PARTIAL');
+    assert.strictEqual(run('bad.jsonl', jl({ id: 'a', usage: { input_tokens: -1, output_tokens: 1 } })).status, 1);
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});

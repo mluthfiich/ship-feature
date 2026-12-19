@@ -1,0 +1,5 @@
+2026-12-19T03:01:49.343Z warm-up exit=0
+2026-12-19T03:01:49.344Z turn 1 start
+2026-12-19T03:02:06.229Z [+16.9s] agent backend-engineer
+2026-12-19T03:02:45.349Z [+56s] agent frontend-engineer
+2026-12-19T03:05:20.687Z turn 1 end exit=0 timedOut=false 211.3s

@@ -311,7 +311,7 @@ function referenceSrcChange(key) {
 }
 
 async function runOnce(runtime, key, model, n, outDir, deps = {}) {
-  const { runTurn: turnRunner = runTurn, setup: setupDir = setup, rawDir: rawDirOverride, arm = 'skill' } = deps; // tests inject these; real runs use the defaults
+  const { runTurn: turnRunner = runTurn, setup: setupDir = setup, rawDir: rawDirOverride, arm = 'skill', warm = false } = deps; // tests inject these; real runs use the defaults
   const direct = arm === 'direct';
   if (direct && (SCENARIOS[key].approvalAfterTurn || runtime !== 'claude')) throw new Error('the direct arm supports Claude Code scenarios without an approval turn (Q, C)');
   const sc = SCENARIOS[key];
@@ -323,6 +323,13 @@ async function runOnce(runtime, key, model, n, outDir, deps = {}) {
   const baseline = testCounts(dir);
   const skill = path.join(dir, runtime === 'claude' ? '.claude' : '.agents', 'skills/ship-feature/scripts/workflow-check.js');
   const turns = []; const events = []; const stage = {}; let session = null; let blocked = false; let gateFailed = false; let turnFailed = false;
+  // Cache control: one throwaway turn in the same directory first, so the system prompt and tool definitions are already cached when the measured turns start. Its usage is recorded apart and never added to the run totals.
+  let warmup = null;
+  if (warm) {
+    const w = await turnRunner({ runtime, model, prompt: 'Reply with the single word OK.', dir, timeoutS: 180, resume: null, log });
+    warmup = w ? { exitCode: w.code, timedOut: w.timedOut, durationS: Math.round(w.durationS * 10) / 10, tokens: tokens(runtime, w.result) } : null;
+    log(`warm-up exit=${warmup?.exitCode}`);
+  }
   const started = new Date().toISOString();
   for (let i = 0; i < sc.turns.length; i += 1) {
     log(`turn ${i + 1} start`);
@@ -380,7 +387,7 @@ async function runOnce(runtime, key, model, n, outDir, deps = {}) {
   const sum = (f) => (vals(f).length ? vals(f).reduce((a, b) => a + b, 0) : null);
   const record = {
     schema_version: 2, arm, run_id: runId, status, started, finished: new Date().toISOString(),
-    cache: { controlled: false, readShareOfProcessed: sum('processed') && sum('cacheRead') !== null ? Math.round((sum('cacheRead') / sum('processed')) * 1000) / 1000 : null },
+    cache: { controlled: warm, method: warm ? 'warm-up turn in the same directory immediately before the measured turns' : null, warmup, firstTurnNonCached: turns[0]?.tokens?.nonCached ?? null, readShareOfProcessed: sum('processed') && sum('cacheRead') !== null ? Math.round((sum('cacheRead') / sum('processed')) * 1000) / 1000 : null },
     repo: { head: ver('git', ['rev-parse', 'HEAD']), dirty: ver('git', ['status', '--porcelain', '--untracked-files=no']) !== '' },
     runtime: { name: runtime, version: ver(runtime === 'claude' ? CLAUDE_BIN : 'agy', ['--version']) }, permissions: runtime === 'claude' ? PERMISSIONS : 'agy-flags', model,
     scenario: key, profile: sc.profile, timeoutSecondsPerTurn: sc.timeoutSecondsPerTurn,
@@ -418,7 +425,13 @@ function summarize(dir) {
         const per = (f) => { const v = done.map(f); return passes && v.length && v.every((x) => x != null) ? Math.round(v.reduce((x, y) => x + y, 0) / passes) : null; };
         return { passes, costUsd: (() => { const v = done.map((r) => r.totals.costUsd); return passes && v.length && v.every((x) => x != null) ? Math.round((v.reduce((x, y) => x + y, 0) / passes) * 1e4) / 1e4 : null; })(), nonCached: agy ? null : per((r) => r.totals.nonCached) };
       })(),
-      cache: { controlled: false, readShareOfProcessed: { median: median(rs.map(share).filter((v) => v != null)) } },
+      cache: { controlled: rs.every((r) => r.cache?.controlled === true), readShareOfProcessed: { median: median(rs.map(share).filter((v) => v != null)) } },
+      // Final-result quality from the run's own verification, not from the agent's claims.
+      quality: (() => {
+        const frac = (r) => { const v = Object.values(r.verification?.probes || {}).filter((x) => typeof x === 'boolean'); return v.length ? v.filter(Boolean).length / v.length : null; };
+        return { probesPassRate: mean(done.map(frac).filter((v) => v != null)), newTestsMedian: median(done.map((r) => (r.verification?.finalTests?.tests ?? NaN) - (r.verification?.baselineTests?.tests ?? NaN)).filter(Number.isFinite)),
+          buildPasses: done.filter((r) => r.verification?.checks?.buildPasses === true).length, buildChecked: done.filter((r) => 'buildPasses' in (r.verification?.checks || {})).length };
+      })(),
       cacheRead: { median: median(col((r) => r.totals.cacheRead)) }, costUsd: { median: median(col((r) => r.totals.costUsd)) },
       agents: { median: median(col((r) => r.totals.agentsInvoked.length)) }, tools: { median: median(col((r) => r.totals.toolInvocations)) }, retries: col((r) => r.totals.retries).reduce((a, b) => a + b, 0),
       // Only runs that carry methodology evidence (records made before it was added are left out, not counted as failures).
@@ -437,10 +450,10 @@ function summarize(dir) {
 if (require.main === module) (async () => {
   if (cmd === 'summarize') return summarize(argv[0]);
   const runtime = opt('runtime'); const key = opt('scenario');
-  if (!['claude', 'agy'].includes(runtime) || !SCENARIOS[key]) { console.error('usage: run.js run --runtime claude|agy --scenario Q|C|F --model <id> [--runs N] [--out dir] [--permissions limited|bypass] [--claude-bin path] [--arm skill|direct]'); process.exit(2); }
+  if (!['claude', 'agy'].includes(runtime) || !SCENARIOS[key]) { console.error('usage: run.js run --runtime claude|agy --scenario Q|C|F --model <id> [--runs N] [--out dir] [--permissions limited|bypass] [--claude-bin path] [--arm skill|direct] [--warm]'); process.exit(2); }
   const outDir = path.resolve(opt('out', path.join(__dirname, '../results/native-e2e'))); fs.mkdirSync(outDir, { recursive: true });
   for (let n = 1; n <= Number(opt('runs', '1')); n += 1) {
-    const rec = await runOnce(runtime, key, opt('model'), n, outDir, { arm: opt('arm', 'skill') });
+    const rec = await runOnce(runtime, key, opt('model'), n, outDir, { arm: opt('arm', 'skill'), warm: argv.includes('--warm') });
     if (rec.status === 'BLOCKED') { console.error('quota blocked: stopping'); process.exit(3); }
   }
 })();

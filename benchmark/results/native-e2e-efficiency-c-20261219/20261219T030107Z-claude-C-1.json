@@ -1,0 +1,141 @@
+{
+  "schema_version": 2,
+  "arm": "direct",
+  "run_id": "20261219T030107Z-claude-C-1",
+  "status": "PASS",
+  "started": "2026-12-19T03:01:12.550Z",
+  "finished": "2026-12-19T03:01:42.976Z",
+  "cache": {
+    "controlled": true,
+    "method": "warm-up turn in the same directory immediately before the measured turns",
+    "warmup": {
+      "exitCode": 0,
+      "timedOut": false,
+      "durationS": 3.3,
+      "tokens": {
+        "input": 2,
+        "output": 4,
+        "cacheCreation": 9682,
+        "cacheRead": 19622,
+        "nonCached": 9688,
+        "processed": 29310,
+        "costUsd": 0.040863
+      }
+    },
+    "firstTurnNonCached": 21176,
+    "readShareOfProcessed": 0.881
+  },
+  "repo": {
+    "head": "f6aae223dab7375b1b739841ca65b5f0459d9ee0",
+    "dirty": true
+  },
+  "runtime": {
+    "name": "claude",
+    "version": "2.1.352 (Claude Code)"
+  },
+  "permissions": "limited",
+  "model": "claude-sonnet-5-5",
+  "scenario": "C",
+  "profile": "COORDINATED",
+  "timeoutSecondsPerTurn": 1200,
+  "totals": {
+    "durationS": 27.8,
+    "nonCached": 21176,
+    "processed": 177596,
+    "input": 10,
+    "output": 4207,
+    "cacheRead": 156420,
+    "thinking": null,
+    "costUsd": 0.1257,
+    "agentsInvoked": [],
+    "toolInvocations": 13,
+    "retries": 0,
+    "permissionDenials": 0
+  },
+  "verification": {
+    "baselineTests": {
+      "exit": 0,
+      "tests": 4,
+      "pass": 4,
+      "fail": 0
+    },
+    "finalTests": {
+      "exit": 0,
+      "tests": 8,
+      "pass": 8,
+      "fail": 0
+    },
+    "probes": {
+      "page2Items": true,
+      "defaultPage10": true,
+      "invalid400": true,
+      "uiPaged": true
+    },
+    "checks": {
+      "completed": true,
+      "probesAllTrue": true,
+      "testsPass": true,
+      "newTests": true,
+      "expectedAgents": true,
+      "noForbiddenAgents": true,
+      "buildPasses": true
+    },
+    "stage": {},
+    "methodology": {
+      "tdd": {
+        "testRuns": 1,
+        "failedRuns": 0,
+        "srcEdits": 5,
+        "testEdits": 1,
+        "redFirst": false,
+        "greenAfterLastEdit": true
+      },
+      "diff": {
+        "src": {
+          "files": 3,
+          "added": 56,
+          "deleted": 6
+        },
+        "test": {
+          "files": 1,
+          "added": 40,
+          "deleted": 0
+        }
+      },
+      "referenceSrcChangedLines": 59,
+      "srcRatio": 1.05
+    }
+  },
+  "turns": [
+    {
+      "n": 1,
+      "durationS": 27.8,
+      "timedOut": false,
+      "exitCode": 0,
+      "tokens": {
+        "input": 10,
+        "output": 4207,
+        "cacheCreation": 16959,
+        "cacheRead": 156420,
+        "nonCached": 21176,
+        "processed": 177596,
+        "costUsd": 0.1257081
+      },
+      "permissionDenials": [],
+      "toolCounts": {
+        "Glob": 1,
+        "Read": 5,
+        "Edit": 5,
+        "Write": 1,
+        "PowerShell": 1
+      },
+      "stepCounts": {},
+      "stepSamples": {},
+      "agents": [],
+      "retries": 0,
+      "errors": [],
+      "stderrTail": "",
+      "timeline": []
+    }
+  ]
+}
