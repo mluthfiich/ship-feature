@@ -88,6 +88,29 @@ function sha256Hex(value) {
   return crypto.createHash('sha256').update(String(value), 'utf8').digest('hex');
 }
 
+const PROFILE_ENABLED = process.env.SHIP_FEATURE_PROFILE === '1';
+function profilePhase(name, fn) {
+  const start = performance.now();
+  const result = fn();
+  return { result, ms: PROFILE_ENABLED ? performance.now() - start : 0 };
+}
+function emitProfile(entry, phases) {
+  if (!PROFILE_ENABLED) return;
+  const durationMs = Object.values(phases).reduce((sum, v) => sum + v, 0);
+  process.stderr.write(JSON.stringify({
+    schemaVersion: 1,
+    command: 'context-pack-build',
+    durationMs: Math.round(durationMs * 1000) / 1000,
+    phases: Object.fromEntries(Object.entries(phases).map(([k, v]) => [k, Math.round(v * 1000) / 1000])),
+    cache: {
+      enabled: entry.cacheEnabled,
+      hit: entry.cacheHit,
+      missReason: entry.cacheMissReason,
+      writeStatus: entry.cacheWriteStatus,
+    },
+  }) + '\n');
+}
+
 // Bind cache entries to the exact generator implementation, so an output-semantics
 // change invalidates old entries even when nobody remembers to bump a version.
 // Lazily computed on first use so importing the module for helpers (e.g. sha256Hex)
@@ -874,6 +897,7 @@ function buildContextPack({
     return { ok: false, error: `Unknown role "${role || ''}". Use ${ROLES.join(', ')}.` };
   }
   role = resolvedRole;
+  const phases = {};
   if (mode !== '' && mode !== undefined && mode !== null) {
     const normArgMode = String(mode).trim().toLowerCase();
     if (!VALID_MODES.has(normArgMode)) {
@@ -885,7 +909,9 @@ function buildContextPack({
   const requestedTasks = [...new Set(listOption(tasks).map((id) => id.toUpperCase()))];
   const effectiveBudget = maxBytes > 0 ? maxBytes : (DEFAULT_ROLE_MAX_BYTES[role] || 24000);
 
-  const sections = splitContract(contractText);
+  const sectionsResult = profilePhase('contractParsingMs', () => splitContract(contractText));
+  const sections = sectionsResult.result;
+  phases.contractParsingMs = sectionsResult.ms;
   if (sections.size < 15) {
     return { ok: false, error: `Contract must have 15 numbered sections; found ${sections.size}.` };
   }
@@ -895,7 +921,9 @@ function buildContextPack({
     return { ok: false, error: `Contract is missing section(s) ${missing.join(', ')} required for role ${role}.` };
   }
 
-  const state = stateSummary(contractText);
+  const stateResult = profilePhase('stateSummaryMs', () => stateSummary(contractText));
+  const state = stateResult.result;
+  phases.stateSummaryMs = stateResult.ms;
   const rawContractMode = state.Mode ? state.Mode.split(/[\s|]+/)[0].trim().toLowerCase() : '';
   if (!mode && rawContractMode && !VALID_MODES.has(rawContractMode)) {
     return { ok: false, error: `Invalid contract Mode "${state.Mode}". Use lean, standard, or full.` };
@@ -907,7 +935,9 @@ function buildContextPack({
     sections.has(13) ? sections.get(13).body : '',
     sections.has(10) ? sections.get(10).body : '',
   ].join('\n');
-  const criteria = acDefinitions(criteriaText);
+  const criteriaResult = profilePhase('acDefinitionsMs', () => acDefinitions(criteriaText));
+  const criteria = criteriaResult.result;
+  phases.acDefinitionsMs = criteriaResult.ms;
   const focusIds = [...new Set(listOption(focus).map((id) => id.toUpperCase()))];
   const missingFocus = focusIds.filter((id) => !criteria.has(id));
   if (missingFocus.length > 0) {
@@ -916,7 +946,9 @@ function buildContextPack({
 
   // Fail-closed artifact verification happens before any cache lookup, so an invalid
   // artifact declaration can never reuse a previous pack.
-  const reuseInfo = extractReusableArtifacts(contractText, workspaceDir);
+  const reuseInfoResult = profilePhase('artifactValidationMs', () => extractReusableArtifacts(contractText, workspaceDir));
+  const reuseInfo = reuseInfoResult.result;
+  phases.artifactValidationMs = reuseInfoResult.ms;
   if (!reuseInfo.ok) return { ok: false, error: reuseInfo.error };
 
   // Validate the task graph whenever section 12 contains task rows/header, even
@@ -924,7 +956,7 @@ function buildContextPack({
   const section12 = sections.get(12);
   let parsedGraph = null;
   if (section12) {
-    parsedGraph = parseTaskGraphSection(section12.body);
+    parsedGraph = profilePhase('taskGraphValidationMs', () => parseTaskGraphSection(section12.body)).result;
     if (!parsedGraph.ok) return { ok: false, error: parsedGraph.error };
   } else if (requestedTasks.length > 0) {
     return { ok: false, error: 'TASK_GRAPH_INVALID: --task requested but contract section 12 is missing. No context filtering was applied.' };
@@ -933,7 +965,9 @@ function buildContextPack({
   let taskFilterResult = null;
   const wantsTaskGraphFilter = Boolean(section12) && (requestedTasks.length > 0 || (useCompact && (role === 'backend' || role === 'frontend')));
   if (wantsTaskGraphFilter) {
-    taskFilterResult = filterTaskGraphForRole(section12.body, role, requestedTasks, parsedGraph);
+    const filterResult = profilePhase('taskGraphFilterMs', () => filterTaskGraphForRole(section12.body, role, requestedTasks, parsedGraph));
+    taskFilterResult = filterResult.result;
+    phases.taskGraphFilterMs = filterResult.ms;
     if (!taskFilterResult.ok) return { ok: false, error: taskFilterResult.error };
   }
   const effectivePaths = dedupedPaths.length > 0
@@ -949,28 +983,34 @@ function buildContextPack({
   let cacheFile = '';
   let cacheMissReason = null;
   if (cacheEnabled) {
-    const cacheInputs = cacheInputState({
-      role,
-      contractText,
-      contractPath,
-      objective,
-      paths: dedupedPaths,
-      refs: dedupedRefs,
-      focus: focusIds,
-      tasks: requestedTasks,
-      mode: effectiveMode,
-      compact: useCompact,
-      effectiveBudget,
-      reuseInfo,
+    const cacheInputResult = profilePhase('cacheInputMs', () => {
+      const inputs = cacheInputState({
+        role,
+        contractText,
+        contractPath,
+        objective,
+        paths: dedupedPaths,
+        refs: dedupedRefs,
+        focus: focusIds,
+        tasks: requestedTasks,
+        mode: effectiveMode,
+        compact: useCompact,
+        effectiveBudget,
+        reuseInfo,
+      });
+      return cacheInputDigest(inputs);
     });
-    inputDigest = cacheInputDigest(cacheInputs);
+    inputDigest = cacheInputResult.result;
+    phases.cacheInputMs = cacheInputResult.ms;
     cacheFile = path.join(path.resolve(cacheDir), `cp-${role}-${inputDigest.replace(/^sha256:/, '').slice(0, 16)}.json`);
     if (reuseInfo.stale.length > 0) {
       cacheMissReason = 'ARTIFACT_STALE';
     } else {
-      const cacheRead = readCacheEntry(cacheFile, { inputDigest, role, reuseInfo });
+      const cacheReadResult = profilePhase('cacheLookupMs', () => readCacheEntry(cacheFile, { inputDigest, role, reuseInfo }));
+      const cacheRead = cacheReadResult.result;
+      phases.cacheLookupMs = cacheReadResult.ms;
       if (cacheRead.hit) {
-        return {
+        const hitEntry = {
           ...cacheRead.entry,
           cacheEnabled: true,
           cacheHit: true,
@@ -982,6 +1022,8 @@ function buildContextPack({
           markdownDigest: cacheRead.entry.markdownDigest,
           cacheWriteStatus: 'HIT',
         };
+        emitProfile(hitEntry, phases);
+        return hitEntry;
       }
       cacheMissReason = cacheRead.reason;
     }
@@ -1052,14 +1094,18 @@ function buildContextPack({
   output.push('## Output');
   output.push('Use the compact report format defined in the agent profile. Do not restate this pack; cite contract sections and acceptance-criterion IDs.');
   output.push('');
-  const markdown = output.join('\n');
+  const markdownResult = profilePhase('markdownRenderMs', () => output.join('\n'));
+  const markdown = markdownResult.result;
+  phases.markdownRenderMs = markdownResult.ms;
   const bytes = Buffer.byteLength(markdown, 'utf8');
   const rawBodyBytes = Buffer.byteLength(rawOutput.join('\n'), 'utf8');
   const compactBodyStart = output.indexOf('## Contract context') + 1;
   const compactBodyEnd = output.indexOf('## Acceptance criteria traceability');
   const compactBodyBytes = Buffer.byteLength(output.slice(compactBodyStart, compactBodyEnd).join('\n'), 'utf8');
   const bytesSaved = Math.max(0, rawBodyBytes - compactBodyBytes);
-  const markdownHash = sha256Hex(markdown);
+  const hashResult = profilePhase('markdownHashMs', () => sha256Hex(markdown));
+  const markdownHash = hashResult.result;
+  phases.markdownHashMs = hashResult.ms;
   const sha256 = markdownHash.slice(0, 12);
   const markdownDigest = `sha256:${markdownHash}`;
   const budgetExceeded = effectiveBudget > 0 ? bytes > effectiveBudget : false;
@@ -1124,10 +1170,13 @@ function buildContextPack({
         createdAt: new Date().toISOString(),
         cacheWriteStatus: 'WRITTEN',
       };
-      const writeStatus = writeCacheEntryAtomic(cacheFile, entry);
+      const writeResult = profilePhase('cacheWriteMs', () => writeCacheEntryAtomic(cacheFile, entry));
+      const writeStatus = writeResult.result;
+      phases.cacheWriteMs = writeResult.ms;
       result.cacheWriteStatus = writeStatus;
     }
   }
+  emitProfile(result, phases);
   return result;
 }
 

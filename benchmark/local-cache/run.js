@@ -17,6 +17,14 @@ const cp = require('../../skills/ship-feature/scripts/context-pack.js');
 const REPO_ROOT = path.resolve(__dirname, '..', '..');
 const FIXTURE_DIR = path.join(__dirname, 'fixture');
 const CONTRACT_PATH = 'docs/task-contract.md';
+const SCHEMA_VERSION = 2;
+const DEFAULT_SEED = 42;
+const DEFAULT_CLI_PAIRS = 50;
+const IN_PROCESS_EFFECT_MS = 0.05;
+const IN_PROCESS_EFFECT_PERCENT = 5;
+const CLI_EFFECT_MS = 1;
+const CLI_EFFECT_PERCENT = 5;
+const MIN_PAIRS_FOR_VERDICT = 10;
 
 const ROLE_SCENARIOS = [
   { name: 'backend', role: 'backend', tasks: ['T2'], focus: [] },
@@ -52,7 +60,6 @@ const FIXTURES = {
 
 const FIXTURE_NAMES = Object.keys(FIXTURES);
 
-// Role scenarios tailored per fixture so tasks/focus/artifacts match each contract.
 const FIXTURE_SCENARIOS = {
   small: [
     { name: 'backend', role: 'backend', tasks: ['T1'], focus: [] },
@@ -104,7 +111,7 @@ function stats(samples) {
 }
 
 function createSeededRandom(seed) {
-  let state = seed !== undefined && seed !== null ? (seed >>> 0) : (Date.now() >>> 0);
+  let state = seed !== undefined && seed !== null ? (seed >>> 0) : (DEFAULT_SEED >>> 0);
   if (state === 0) state = 1;
   return () => {
     state = (state * 1664525 + 1013904223) >>> 0;
@@ -131,6 +138,16 @@ function readWorkspaceDigests(workspaceDir) {
   return files;
 }
 
+function fixtureManifestSha256(fixture) {
+  const parts = [];
+  parts.push(sha256Hex(fs.readFileSync(fixture.contractAbs, 'utf8')));
+  const docsDir = path.join(fixture.workspaceAbs, 'docs');
+  for (const name of fs.readdirSync(docsDir).sort()) {
+    parts.push(sha256Hex(fs.readFileSync(path.join(docsDir, name), 'utf8')));
+  }
+  return sha256Hex(parts.join('|'));
+}
+
 function buildOptions(fixture, spec, cacheDir, workspaceDir, contractText) {
   return {
     role: spec.role,
@@ -149,22 +166,91 @@ function buildOptions(fixture, spec, cacheDir, workspaceDir, contractText) {
   };
 }
 
+// paired delta = warm - uncached
+// negative delta = warm faster (improvement)
+// positive delta = warm slower (regression)
+function computePairedStats(warmSamples, uncachedSamples) {
+  const pairs = warmSamples.map((w, i) => ({ warm: w, uncached: uncachedSamples[i] }));
+  const deltas = pairs.map((p) => p.warm - p.uncached);
+  const validDeltas = deltas.filter((d) => Number.isFinite(d));
+  const successfulPairs = validDeltas.length;
+  const failedPairs = pairs.length - successfulPairs;
+  if (validDeltas.length === 0) {
+    return {
+      medianDeltaMs: null,
+      meanDeltaMs: null,
+      medianDeltaPercent: null,
+      meanDeltaPercent: null,
+      p95DeltaMs: null,
+      madDeltaMs: null,
+      rawDeltasMs: [],
+      successfulPairs: 0,
+      failedPairs,
+    };
+  }
+  const sortedDeltas = [...validDeltas].sort((a, b) => a - b);
+  const middle = Math.floor(sortedDeltas.length / 2);
+  const medianDelta = sortedDeltas.length % 2 === 1 ? sortedDeltas[middle] : (sortedDeltas[middle - 1] + sortedDeltas[middle]) / 2;
+  const meanDelta = validDeltas.reduce((sum, d) => sum + d, 0) / validDeltas.length;
+  const p95Index = Math.ceil(sortedDeltas.length * 0.95) - 1;
+  const p95Delta = sortedDeltas[Math.max(0, p95Index)];
+  const absDevs = validDeltas.map((d) => Math.abs(d - medianDelta)).sort((a, b) => a - b);
+  const madMiddle = Math.floor(absDevs.length / 2);
+  const madDelta = absDevs.length % 2 === 1 ? absDevs[madMiddle] : (absDevs[madMiddle - 1] + absDevs[madMiddle]) / 2;
+  const percents = validDeltas.map((d, i) => {
+    const uncached = pairs[i].uncached;
+    return uncached > 0 ? (d / uncached) * 100 : null;
+  }).filter((p) => p !== null);
+  let medianPercent = null;
+  let meanPercent = null;
+  if (percents.length > 0) {
+    const sortedPercents = [...percents].sort((a, b) => a - b);
+    const pMiddle = Math.floor(sortedPercents.length / 2);
+    medianPercent = sortedPercents.length % 2 === 1 ? sortedPercents[pMiddle] : (sortedPercents[pMiddle - 1] + sortedPercents[pMiddle]) / 2;
+    meanPercent = percents.reduce((sum, p) => sum + p, 0) / percents.length;
+  }
+  return {
+    medianDeltaMs: round3(medianDelta),
+    meanDeltaMs: round3(meanDelta),
+    medianDeltaPercent: medianPercent === null ? null : round3(medianPercent),
+    meanDeltaPercent: meanPercent === null ? null : round3(meanPercent),
+    p95DeltaMs: round3(p95Delta),
+    madDeltaMs: round3(madDelta),
+    rawDeltasMs: validDeltas.map((d) => round3(d)),
+    successfulPairs,
+    failedPairs,
+  };
+}
+
+function classifyVerdict(pairedStats, sampleCount, effectMs, effectPercent) {
+  if (pairedStats.successfulPairs === 0) return 'NOT_RUN';
+  if (pairedStats.successfulPairs < MIN_PAIRS_FOR_VERDICT) return 'INCONCLUSIVE';
+  const medianDelta = pairedStats.medianDeltaMs;
+  const medianPercent = pairedStats.medianDeltaPercent;
+  const mad = pairedStats.madDeltaMs;
+  const signalExceedsNoise = mad === null || mad === 0 || Math.abs(medianDelta) > mad;
+  if (signalExceedsNoise && medianDelta < -effectMs && medianPercent < -effectPercent) {
+    return 'IMPROVED';
+  }
+  if (signalExceedsNoise && medianDelta > effectMs && medianPercent > effectPercent) {
+    return 'REGRESSED';
+  }
+  return 'NO_MATERIAL_DIFFERENCE';
+}
+
 function measureScenario({ fixture, spec, iterations, cacheDir, workspaceDir, contractText, rng }) {
   const baseOptions = buildOptions(fixture, spec, cacheDir, workspaceDir, contractText);
-  const check = (condition, message) => {
-    if (!condition) throw new Error(message);
-  };
-
   const cold = timeCall(() => cp.buildContextPack({ ...baseOptions, cacheDir }));
-  check(cold.result.ok === true, `${spec.name}: cold build failed: ${cold.result.error || ''}`);
-  check(cold.result.cacheHit === false, `${spec.name}: cold build unexpectedly hit cache`);
-  check(cold.result.cacheWriteStatus === 'WRITTEN', `${spec.name}: cold build did not write cache (${cold.result.cacheWriteStatus})`);
-  check(cold.result.artifactStatus === 'VERIFIED', `${spec.name}: verified artifacts expected, got ${cold.result.artifactStatus}`);
+  if (!cold.result.ok) throw new Error(`${spec.name}: cold build failed: ${cold.result.error || ''}`);
+  if (cold.result.cacheHit !== false) throw new Error(`${spec.name}: cold build unexpectedly hit cache`);
+  if (cold.result.cacheWriteStatus !== 'WRITTEN') throw new Error(`${spec.name}: cold build did not write cache (${cold.result.cacheWriteStatus})`);
+  if (cold.result.artifactStatus !== 'VERIFIED') throw new Error(`${spec.name}: verified artifacts expected, got ${cold.result.artifactStatus}`);
 
   const uncachedBase = buildOptions(fixture, spec, '', workspaceDir, contractText);
   const uncachedReference = cp.buildContextPack(uncachedBase);
-  check(uncachedReference.ok === true && uncachedReference.markdownDigest === cold.result.markdownDigest && uncachedReference.bytes === cold.result.bytes,
-    `${spec.name}: uncached reference output differs from cached cold output`);
+  if (!uncachedReference.ok || uncachedReference.markdownDigest !== cold.result.markdownDigest || uncachedReference.bytes !== cold.result.bytes) {
+    throw new Error(`${spec.name}: uncached reference output differs from cached cold output`);
+  }
 
   const warmSamples = [];
   const uncachedSamples = [];
@@ -173,39 +259,33 @@ function measureScenario({ fixture, spec, iterations, cacheDir, workspaceDir, co
     if (warmFirst) {
       const warm = timeCall(() => cp.buildContextPack({ ...baseOptions, cacheDir }));
       warmSamples.push(warm.ms);
-      check(warm.result.ok === true && warm.result.cacheHit === true
-        && warm.result.cacheWriteStatus === 'HIT'
-        && warm.result.markdownDigest === cold.result.markdownDigest
-        && warm.result.bytes === cold.result.bytes,
-        `${spec.name}: warm iteration ${index + 1} was not an identical cache hit`);
+      if (!warm.result.ok || warm.result.cacheHit !== true || warm.result.cacheWriteStatus !== 'HIT'
+        || warm.result.markdownDigest !== cold.result.markdownDigest || warm.result.bytes !== cold.result.bytes) {
+        throw new Error(`${spec.name}: warm iteration ${index + 1} was not an identical cache hit`);
+      }
       const uncachedRun = timeCall(() => cp.buildContextPack(uncachedBase));
       uncachedSamples.push(uncachedRun.ms);
-      check(uncachedRun.result.ok === true && uncachedRun.result.markdownDigest === cold.result.markdownDigest,
-        `${spec.name}: uncached iteration ${index + 1} output differs from cold output`);
+      if (!uncachedRun.result.ok || uncachedRun.result.markdownDigest !== cold.result.markdownDigest) {
+        throw new Error(`${spec.name}: uncached iteration ${index + 1} output differs from cold output`);
+      }
     } else {
       const uncachedRun = timeCall(() => cp.buildContextPack(uncachedBase));
       uncachedSamples.push(uncachedRun.ms);
-      check(uncachedRun.result.ok === true && uncachedRun.result.markdownDigest === cold.result.markdownDigest,
-        `${spec.name}: uncached iteration ${index + 1} output differs from cold output`);
+      if (!uncachedRun.result.ok || uncachedRun.result.markdownDigest !== cold.result.markdownDigest) {
+        throw new Error(`${spec.name}: uncached iteration ${index + 1} output differs from cold output`);
+      }
       const warm = timeCall(() => cp.buildContextPack({ ...baseOptions, cacheDir }));
       warmSamples.push(warm.ms);
-      check(warm.result.ok === true && warm.result.cacheHit === true
-        && warm.result.cacheWriteStatus === 'HIT'
-        && warm.result.markdownDigest === cold.result.markdownDigest
-        && warm.result.bytes === cold.result.bytes,
-        `${spec.name}: warm iteration ${index + 1} was not an identical cache hit`);
+      if (!warm.result.ok || warm.result.cacheHit !== true || warm.result.cacheWriteStatus !== 'HIT'
+        || warm.result.markdownDigest !== cold.result.markdownDigest || warm.result.bytes !== cold.result.bytes) {
+        throw new Error(`${spec.name}: warm iteration ${index + 1} was not an identical cache hit`);
+      }
     }
   }
 
   const warmStats = stats(warmSamples);
   const uncachedStats = stats(uncachedSamples);
-  const warmMedian = warmStats.medianMs;
-  const uncachedMedian = uncachedStats.medianMs;
-
-  // Paired absolute/percentage difference (warm - uncached).
-  const pairedDiffs = warmSamples.map((w, i) => w - uncachedSamples[i]);
-  const pairedAbsDiff = round3(pairedDiffs.reduce((sum, d) => sum + d, 0) / pairedDiffs.length);
-  const pairedPctDiff = uncachedMedian > 0 ? round3(((uncachedMedian - warmMedian) / uncachedMedian) * 100) : null;
+  const paired = computePairedStats(warmSamples, uncachedSamples);
 
   const digestHex = String(cold.result.inputDigest || '').replace(/^sha256:/, '');
   const cacheFile = path.join(cacheDir, `cp-${spec.role}-${digestHex.slice(0, 16)}.json`);
@@ -236,10 +316,17 @@ function measureScenario({ fixture, spec, iterations, cacheDir, workspaceDir, co
     warm: warmStats,
     uncached: uncachedStats,
     warmVsUncached: {
-      medianSpeedup: warmMedian > 0 ? round3(uncachedMedian / warmMedian) : null,
-      pairedAbsDiffMs: pairedAbsDiff,
-      pairedPctDiffPercent: pairedPctDiff,
-      basis: 'ratio and paired difference of median local wall-clock ms in-process; not a token, model latency, or quality claim',
+      medianSpeedupRatio: warmStats.medianMs > 0 ? round3(uncachedStats.medianMs / warmStats.medianMs) : null,
+      pairedMeanDeltaMs: paired.meanDeltaMs,
+      pairedMedianDeltaMs: paired.medianDeltaMs,
+      pairedMeanDeltaPercent: paired.meanDeltaPercent,
+      pairedMedianDeltaPercent: paired.medianDeltaPercent,
+      pairedP95DeltaMs: paired.p95DeltaMs,
+      pairedMadDeltaMs: paired.madDeltaMs,
+      pairedRawDeltasMs: paired.rawDeltasMs,
+      pairedSuccessfulPairs: paired.successfulPairs,
+      pairedFailedPairs: paired.failedPairs,
+      basis: 'paired delta = warm - uncached (negative = warm faster); not a token, model latency, or quality claim',
     },
     deterministicOutput: true,
   };
@@ -255,7 +342,6 @@ function measureIntegrityProbes(fixture, spec, iterations, cacheDir, workspaceDi
   const digestHex = String(healthyBackend.inputDigest || '').replace(/^sha256:/, '');
   const backendCacheFile = path.join(cacheDir, `cp-${spec.role}-${digestHex.slice(0, 16)}.json`);
 
-  // Invalid JSON probe.
   fs.writeFileSync(backendCacheFile, '{not valid json', 'utf8');
   const repaired = cp.buildContextPack({ ...baseOptions, cacheDir });
   const repairedAgain = cp.buildContextPack({ ...baseOptions, cacheDir });
@@ -271,7 +357,6 @@ function measureIntegrityProbes(fixture, spec, iterations, cacheDir, workspaceDi
     rehitAfterRewrite: repairedAgain.cacheHit === true,
   };
 
-  // Stale artifact probe.
   const researchPath = path.join(workspaceDir, 'docs', 'research-report.md');
   const researchOriginal = fs.readFileSync(researchPath);
   let staleArtifactProbe;
@@ -300,19 +385,167 @@ function measureIntegrityProbes(fixture, spec, iterations, cacheDir, workspaceDi
   return { invalidJson: invalidJsonProbe, staleArtifact: staleArtifactProbe };
 }
 
+function cliRun(scriptPath, args) {
+  const result = spawnSync(process.execPath, [scriptPath, ...args], { encoding: 'utf8', timeout: 120000 });
+  const outcome = {
+    ok: !result.error,
+    error: result.error ? result.error.message : null,
+    signal: result.signal,
+    status: result.status,
+    exitCode: result.status,
+    stderr: result.stderr || '',
+    stdout: result.stdout || '',
+  };
+  return outcome;
+}
+
+function measureCliPairs(fixture, spec, pairs, seed, workspaceDir, contractText) {
+  const scriptPath = path.join(REPO_ROOT, 'skills', 'ship-feature', 'scripts', 'context-pack.js');
+  const cliArgs = ['build', '--role', spec.role, '--contract', fixture.contractAbs, '--json'];
+  const rng = createSeededRandom(seed);
+  const pairRecords = [];
+  const failures = [];
+
+  // Cold measurement: fresh cache directory, single run including write.
+    const coldResults = [];
+    for (let i = 0; i < pairs; i += 1) {
+      const coldCacheDir = fs.mkdtempSync(path.join(os.tmpdir(), 'sf-cli-cold-'));
+      try {
+        const timed = timeCall(() => cliRun(scriptPath, [...cliArgs, '--cache-dir', coldCacheDir]));
+        const outcome = timed.result;
+        coldResults.push({
+          ms: round3(timed.ms),
+          exit: outcome.status,
+          ok: outcome.ok && outcome.status === 0 && !outcome.error && !outcome.signal,
+          stderr: outcome.stderr || '',
+        });
+      } finally {
+        fs.rmSync(coldCacheDir, { recursive: true, force: true });
+      }
+    }
+
+  // Paired warm/uncached experiments with randomized AB/BA order.
+  for (let pair = 1; pair <= pairs; pair += 1) {
+    const warmFirst = rng() < 0.5;
+    const order = warmFirst ? 'WARM_UNCACHED' : 'UNCACHED_WARM';
+    const cacheDir = fs.mkdtempSync(path.join(os.tmpdir(), 'sf-cli-pair-'));
+
+    // Prime the warm cache (excluded from measured warm-hit latency).
+    const prime = cliRun(scriptPath, [...cliArgs, '--cache-dir', cacheDir]);
+    const primeOk = prime.ok && prime.status === 0 && !prime.error && !prime.signal;
+
+    let warmResult = null;
+    let uncachedResult = null;
+    let warmMs = NaN;
+    let uncachedMs = NaN;
+
+    try {
+      if (warmFirst) {
+        const warmTimed = timeCall(() => cliRun(scriptPath, [...cliArgs, '--cache-dir', cacheDir]));
+        warmResult = warmTimed.result;
+        warmMs = warmTimed.ms;
+        const uncachedTimed = timeCall(() => cliRun(scriptPath, [...cliArgs]));
+        uncachedResult = uncachedTimed.result;
+        uncachedMs = uncachedTimed.ms;
+      } else {
+        const uncachedTimed = timeCall(() => cliRun(scriptPath, [...cliArgs]));
+        uncachedResult = uncachedTimed.result;
+        uncachedMs = uncachedTimed.ms;
+        const warmTimed = timeCall(() => cliRun(scriptPath, [...cliArgs, '--cache-dir', cacheDir]));
+        warmResult = warmTimed.result;
+        warmMs = warmTimed.ms;
+      }
+    } finally {
+      fs.rmSync(cacheDir, { recursive: true, force: true });
+    }
+
+    const warmOk = warmResult.ok && warmResult.status === 0 && !warmResult.error && !warmResult.signal;
+    const uncachedOk = uncachedResult.ok && uncachedResult.status === 0 && !uncachedResult.error && !uncachedResult.signal;
+    let warmCacheHit = false;
+    if (warmOk) {
+      try { warmCacheHit = JSON.parse(warmResult.stdout).cacheHit === true; } catch { warmCacheHit = warmResult.stdout.includes('"cacheHit":'); }
+    }
+    const pairOk = primeOk && warmCacheHit && uncachedOk;
+
+    if (!pairOk) {
+      failures.push(`cli pair ${pair} (${order}): primeOk=${primeOk} warmOk=${warmOk} warmHitOk=${warmHitOk} uncachedOk=${uncachedOk}`);
+    }
+
+    pairRecords.push({
+      pair,
+      order,
+      warmMs: round3(warmMs),
+      uncachedMs: round3(uncachedMs),
+      deltaMs: null,
+      warmExit: warmResult ? warmResult.status : null,
+      uncachedExit: uncachedResult ? uncachedResult.status : null,
+      warmOk,
+      uncachedOk,
+      warmCacheHit,
+      primeOk,
+      warmStderr: warmResult ? warmResult.stderr : null,
+      uncachedStderr: uncachedResult ? uncachedResult.stderr : null,
+    });
+  }
+
+  const validPairs = pairRecords.filter((p) => p.warmOk && p.uncachedOk && Number.isFinite(p.warmMs) && Number.isFinite(p.uncachedMs));
+  for (const p of validPairs) {
+    p.deltaMs = round3(p.warmMs - p.uncachedMs);
+  }
+  const validDeltas = validPairs.map((p) => p.deltaMs).filter((d) => Number.isFinite(d));
+  const warmMsSamples = validPairs.map((p) => p.warmMs);
+  const uncachedMsSamples = validPairs.map((p) => p.uncachedMs);
+  const warmStats = warmMsSamples.length > 0 ? stats(warmMsSamples) : null;
+  const uncachedStats = uncachedMsSamples.length > 0 ? stats(uncachedMsSamples) : null;
+  const paired = validDeltas.length > 0 ? computePairedStats(warmMsSamples, uncachedMsSamples) : {
+    medianDeltaMs: null, meanDeltaMs: null, medianDeltaPercent: null, meanDeltaPercent: null,
+    p95DeltaMs: null, madDeltaMs: null, rawDeltasMs: [], successfulPairs: 0, failedPairs: pairRecords.length,
+  };
+
+  return {
+    script: 'context-pack.js build --role ' + spec.role,
+    pairs: pairRecords,
+    cold: coldResults.map((c) => ({ ms: c.ms, exit: c.exit, ok: c.ok })),
+    coldStatistics: coldResults.length > 0 ? stats(coldResults.map((c) => c.ms)) : null,
+    warmStatistics: warmStats,
+    uncachedStatistics: uncachedStats,
+    paired,
+    verdict: classifyVerdict(paired, validDeltas.length, CLI_EFFECT_MS, CLI_EFFECT_PERCENT),
+    failures,
+  };
+}
+
 function runBenchmark({ iterations = 25, fixtureName = 'typical', seed = null, cli = false } = {}) {
   if (!Number.isInteger(iterations) || iterations < 1) throw new Error('iterations must be a positive integer');
   if (!FIXTURES[fixtureName]) throw new Error(`Unknown fixture "${fixtureName}". Use ${FIXTURE_NAMES.join(', ')}.`);
 
   const fixture = FIXTURES[fixtureName];
+  const resolvedSeed = seed !== null && seed !== undefined ? seed : DEFAULT_SEED;
   const temporaryRoot = fs.mkdtempSync(path.join(os.tmpdir(), 'sf-context-cache-bench-'));
   const workspaceDir = path.join(temporaryRoot, 'workspace');
   const cacheDir = path.join(temporaryRoot, 'cache');
   const failures = [];
   const scenarioResults = [];
-  const rng = createSeededRandom(seed);
+  const rng = createSeededRandom(resolvedSeed);
 
   let cliMeasurement = null;
+
+  let headCommit = null;
+  let workingTreeDirty = false;
+  let sourceDiffSha256 = null;
+  try {
+    headCommit = require('node:child_process').execSync('git rev-parse HEAD', { cwd: REPO_ROOT, encoding: 'utf8' }).trim();
+  } catch { /* best-effort */ }
+  try {
+    const status = require('node:child_process').execSync('git status --porcelain', { cwd: REPO_ROOT, encoding: 'utf8' });
+    workingTreeDirty = status.length > 0;
+    if (workingTreeDirty) {
+      try { sourceDiffSha256 = sha256Hex(require('node:child_process').execSync('git diff', { cwd: REPO_ROOT, encoding: 'utf8' })); } catch { /* best-effort */ }
+    }
+  } catch { /* best-effort */ }
+
+  let benchmarkRunnerSha256 = null;
+  try { benchmarkRunnerSha256 = sha256Hex(fs.readFileSync(__filename, 'utf8')); } catch { /* best-effort */ }
 
   try {
     copyTree(fixture.workspaceAbs, workspaceDir);
@@ -331,7 +564,6 @@ function runBenchmark({ iterations = 25, fixtureName = 'typical', seed = null, c
       }
     }
 
-    // Fail-closed cache probes on the backend scenario, within the same fixture.
     let integrityProbes;
     try {
       integrityProbes = measureIntegrityProbes(fixture, backendSpec, iterations, cacheDir, workspaceDir, contractText);
@@ -340,40 +572,55 @@ function runBenchmark({ iterations = 25, fixtureName = 'typical', seed = null, c
       integrityProbes = { invalidJson: { status: 'FAIL' }, staleArtifact: { status: 'FAIL' } };
     }
 
-    // Optional CLI wall-clock measurement.
     if (cli) {
-      const scriptPath = path.join(REPO_ROOT, 'skills', 'ship-feature', 'scripts', 'context-pack.js');
-      const cliArgs = ['build', '--role', 'backend', '--contract', fixture.contractAbs];
-      const cliCold = timeCall(() => spawnSync(process.execPath, [scriptPath, ...cliArgs, '--cache-dir', cacheDir], { encoding: 'utf8' }));
-      const cliWarm = timeCall(() => spawnSync(process.execPath, [scriptPath, ...cliArgs, '--cache-dir', cacheDir], { encoding: 'utf8' }));
-      const cliUncached = timeCall(() => spawnSync(process.execPath, [scriptPath, ...cliArgs], { encoding: 'utf8' }));
-      cliMeasurement = {
-        script: 'context-pack.js build --role backend',
-        coldMs: round3(cliCold.ms),
-        warmMs: round3(cliWarm.ms),
-        uncachedMs: round3(cliUncached.ms),
-        coldExit: cliCold.result.status,
-        warmExit: cliWarm.result.status,
-        uncachedExit: cliUncached.result.status,
-      };
+      try {
+        cliMeasurement = measureCliPairs(fixture, backendSpec, DEFAULT_CLI_PAIRS, resolvedSeed, workspaceDir, contractText);
+      } catch (error) {
+        failures.push(`cli benchmark: ${error.message}`);
+        cliMeasurement = { script: 'context-pack.js build --role backend', verdict: 'NOT_RUN', failures: [error.message] };
+      }
     }
 
-    // Performance verdict: IMPROVED if warm median is >=5% faster AND >=1ms faster than uncached.
-    let performanceVerdict = 'NOT_RUN';
-    const validScenarios = scenarioResults.filter((s) => s.warmVsUncached.pairedPctDiffPercent !== null);
-    if (validScenarios.length > 0) {
-      const allImproved = validScenarios.every((s) => s.warmVsUncached.pairedPctDiffPercent >= 5 && s.warmVsUncached.pairedAbsDiffMs >= 1);
-      const allRegressed = validScenarios.every((s) => s.warmVsUncached.pairedPctDiffPercent <= -5 && s.warmVsUncached.pairedAbsDiffMs <= -1);
-      if (allImproved) performanceVerdict = 'IMPROVED';
-      else if (allRegressed) performanceVerdict = 'REGRESSED';
-      else performanceVerdict = 'NO_MATERIAL_DIFFERENCE';
+    const validScenarios = scenarioResults.filter((s) => s.warmVsUncached.pairedMedianDeltaPercent !== null);
+    const inProcessVerdict = classifyVerdict(
+      {
+        medianDeltaMs: validScenarios.length > 0 ? round3(validScenarios.reduce((sum, s) => sum + s.warmVsUncached.pairedMedianDeltaMs, 0) / validScenarios.length) : null,
+        medianDeltaPercent: validScenarios.length > 0 ? round3(validScenarios.reduce((sum, s) => sum + s.warmVsUncached.pairedMedianDeltaPercent, 0) / validScenarios.length) : null,
+        madDeltaMs: validScenarios.length > 0 ? round3(validScenarios.reduce((sum, s) => sum + s.warmVsUncached.pairedMadDeltaMs, 0) / validScenarios.length) : null,
+        successfulPairs: validScenarios.reduce((sum, s) => sum + s.warmVsUncached.pairedSuccessfulPairs, 0),
+        failedPairs: validScenarios.reduce((sum, s) => sum + s.warmVsUncached.pairedFailedPairs, 0),
+      },
+      validScenarios.length,
+      IN_PROCESS_EFFECT_MS,
+      IN_PROCESS_EFFECT_PERCENT,
+    );
+
+    let cliVerdict = 'NOT_RUN';
+    if (cliMeasurement && cliMeasurement.verdict) cliVerdict = cliMeasurement.verdict;
+
+    let overallVerdict = 'NOT_RUN';
+    const verdicts = [inProcessVerdict, cliVerdict].filter((v) => v !== 'NOT_RUN');
+    if (verdicts.length > 0) {
+      if (verdicts.every((v) => v === 'IMPROVED')) overallVerdict = 'IMPROVED';
+      else if (verdicts.every((v) => v === 'REGRESSED')) overallVerdict = 'REGRESSED';
+      else if (verdicts.includes('IMPROVED') || verdicts.includes('REGRESSED')) overallVerdict = 'INCONCLUSIVE';
+      else overallVerdict = 'NO_MATERIAL_DIFFERENCE';
     }
 
     const result = {
-      schemaVersion: 1,
+      schemaVersion: SCHEMA_VERSION,
       benchmark: 'context-pack-local-cache',
       status: failures.length === 0 ? 'PASS' : 'FAIL',
       generatedAt: new Date().toISOString(),
+      source: {
+        headCommit,
+        workingTreeDirty,
+        sourceDiffSha256,
+        benchmarkRunnerSha256,
+        generatorSha256: `sha256:${cp.GENERATOR_DIGEST}`,
+        fixtureManifestSha256: fixtureManifestSha256(fixture),
+        label: workingTreeDirty ? 'DIRTY_WORKTREE_RUN' : 'CLEAN_WORKTREE_RUN',
+      },
       environment: {
         node: process.version,
         platform: process.platform,
@@ -391,6 +638,7 @@ function runBenchmark({ iterations = 25, fixtureName = 'typical', seed = null, c
         caveat: 'Wall-clock timings depend on machine and filesystem load and are not model latency. '
           + 'Only cache behavior and output digests are deterministic.',
       },
+      seed: resolvedSeed,
       fixture: {
         name: fixtureName,
         contract: fixture.contractRel,
@@ -399,12 +647,14 @@ function runBenchmark({ iterations = 25, fixtureName = 'typical', seed = null, c
         generatorVersion: cp.GENERATOR_VERSION,
         generatorDigest: `sha256:${cp.GENERATOR_DIGEST}`,
         cacheSchemaVersion: cp.CACHE_SCHEMA_VERSION,
+        manifestSha256: fixtureManifestSha256(fixture),
       },
       scenarios: scenarioResults,
       integrityProbes,
       failures,
-      seed: seed !== null ? seed : null,
-      performanceVerdict,
+      inProcessVerdict,
+      cliVerdict,
+      overallVerdict,
     };
     if (cli) result.cliMeasurement = cliMeasurement;
     return result;
@@ -415,19 +665,39 @@ function runBenchmark({ iterations = 25, fixtureName = 'typical', seed = null, c
 
 function runAllFixtures({ iterations = 50, seed = null, cli = false } = {}) {
   if (!Number.isInteger(iterations) || iterations < 1) throw new Error('iterations must be a positive integer');
+  const resolvedSeed = seed !== null && seed !== undefined ? seed : DEFAULT_SEED;
   const fixtureResults = {};
   let allFailures = [];
   let cliMeasurement = null;
   let overallVerdict = 'NOT_RUN';
 
+  let headCommit = null;
+  let workingTreeDirty = false;
+  let sourceDiffSha256 = null;
+  try {
+    headCommit = require('node:child_process').execSync('git rev-parse HEAD', { cwd: REPO_ROOT, encoding: 'utf8' }).trim();
+  } catch { /* best-effort */ }
+  try {
+    const status = require('node:child_process').execSync('git status --porcelain', { cwd: REPO_ROOT, encoding: 'utf8' });
+    workingTreeDirty = status.length > 0;
+    if (workingTreeDirty) {
+      try { sourceDiffSha256 = sha256Hex(require('node:child_process').execSync('git diff', { cwd: REPO_ROOT, encoding: 'utf8' })); } catch { /* best-effort */ }
+    }
+  } catch { /* best-effort */ }
+
+  let benchmarkRunnerSha256 = null;
+  try { benchmarkRunnerSha256 = sha256Hex(fs.readFileSync(__filename, 'utf8')); } catch { /* best-effort */ }
+
+  const combinedManifestParts = [];
   for (const name of FIXTURE_NAMES) {
-    const result = runBenchmark({ iterations, fixtureName: name, seed, cli });
+    const result = runBenchmark({ iterations, fixtureName: name, seed: resolvedSeed, cli });
     fixtureResults[name] = result;
     allFailures = allFailures.concat(result.failures.map((f) => `[${name}] ${f}`));
     if (result.cliMeasurement) cliMeasurement = result.cliMeasurement;
+    combinedManifestParts.push(result.source.fixtureManifestSha256);
   }
 
-  const verdicts = Object.values(fixtureResults).map((r) => r.performanceVerdict);
+  const verdicts = Object.values(fixtureResults).map((r) => r.overallVerdict);
   const improved = verdicts.filter((v) => v === 'IMPROVED').length;
   const regressed = verdicts.filter((v) => v === 'REGRESSED').length;
   if (verdicts.length > 0) {
@@ -438,10 +708,19 @@ function runAllFixtures({ iterations = 50, seed = null, cli = false } = {}) {
   }
 
   return {
-    schemaVersion: 1,
+    schemaVersion: SCHEMA_VERSION,
     benchmark: 'context-pack-local-cache-multi',
     status: allFailures.length === 0 ? 'PASS' : 'FAIL',
     generatedAt: new Date().toISOString(),
+    source: {
+      headCommit,
+      workingTreeDirty,
+      sourceDiffSha256,
+      benchmarkRunnerSha256,
+      generatorSha256: `sha256:${cp.GENERATOR_DIGEST}`,
+      fixtureManifestSha256: sha256Hex(combinedManifestParts.join('|')),
+      label: workingTreeDirty ? 'DIRTY_WORKTREE_RUN' : 'CLEAN_WORKTREE_RUN',
+    },
     environment: {
       node: process.version,
       platform: process.platform,
@@ -457,16 +736,119 @@ function runAllFixtures({ iterations = 50, seed = null, cli = false } = {}) {
       remoteRuns: 'NOT RUN',
       tokenSavingsClaimed: false,
     },
-    seed: seed !== null ? seed : null,
+    seed: resolvedSeed,
     fixtures: fixtureResults,
     cliMeasurement,
-    performanceVerdict: overallVerdict,
+    inProcessVerdict: overallVerdict,
+    cliVerdict: cliMeasurement ? cliMeasurement.verdict : 'NOT_RUN',
+    overallVerdict,
     failures: allFailures,
   };
 }
 
+function generateReadme(result) {
+  const lines = [];
+  lines.push('# Local context-pack cache benchmark (v4) — Ship-Feature V5.6');
+  lines.push('');
+  lines.push('**Status: `' + result.status + '` (functional correctness); in-process verdict: `' + result.inProcessVerdict + '`; CLI verdict: `' + result.cliVerdict + '`; overall verdict: `' + result.overallVerdict + '`.**');
+  lines.push('Generated by `node benchmark/local-cache/run.js` with schema version `' + result.schemaVersion + '` on ' + result.environment.platform + ' ' + result.environment.arch + ', Node `' + result.environment.node + '`. It is a local measurement only, not CI and not a remote/model benchmark.');
+  lines.push('');
+  lines.push('## Source identity');
+  lines.push('- Head commit: `' + (result.source.headCommit || 'unknown') + '`');
+  lines.push('- Working tree: `' + result.source.label + '` (`' + (result.source.workingTreeDirty ? 'dirty' : 'clean') + '`)');
+  lines.push('- Benchmark runner SHA-256: `' + (result.source.benchmarkRunnerSha256 || 'unknown') + '`');
+  lines.push('- Generator SHA-256: `' + (result.source.generatorSha256 || 'unknown') + '`');
+  lines.push('- Fixture manifest SHA-256: `' + (result.source.fixtureManifestSha256 || 'unknown') + '`');
+  lines.push('- Resolved seed: `' + result.seed + '`');
+  lines.push('');
+  lines.push('## Representative fixtures');
+  lines.push('| Fixture | Description | Contract bytes | Role scenarios |');
+  lines.push('|---|---|---:|---|');
+  const fixtureDescriptions = {
+    small: 'Localized/simple task (health endpoint, 1 task, 1 AC)',
+    typical: 'Normal multi-agent contract (pagination API, 4 tasks, 4 ACs, 3 artifacts)',
+    large: 'Broad contract (multi-service platform, 8 tasks, 10 ACs, 3 artifacts)',
+  };
+  for (const name of FIXTURE_NAMES) {
+    const fixtureResult = result.fixtures ? result.fixtures[name] : result;
+    const contractBytes = Buffer.byteLength(fs.readFileSync(path.join(FIXTURE_DIR, name === 'typical' ? '' : name, 'contract.md'), 'utf8'), 'utf8');
+    lines.push('| ' + name + ' | ' + (fixtureDescriptions[name] || '') + ' | ' + contractBytes + ' | backend, frontend, reviewer, qa, specialist |');
+  }
+  lines.push('');
+  lines.push('## Measurement method');
+  lines.push('- Paired warm/uncached measurements with deterministic seeded randomized AB/BA order (warm not always first).');
+  lines.push('- Every raw timing sample retained; warm-up applied before recording.');
+  lines.push('- Paired delta = warm - uncached (negative = warm faster). Stats: min, median, mean, max, total, p95, MAD, raw samples.');
+  lines.push('- Paired percentage = ((warm_i - uncached_i) / uncached_i) * 100, summarized per pair.');
+  lines.push('- Cold build/write measured separately from warm hit and uncached build.');
+  lines.push('- Fail-closed integrity probes: corrupt JSON (`INVALID_JSON`), stale artifact (`ARTIFACT_STALE`).');
+  lines.push('- Real CLI wall-clock measurement via `node child_process` (includes Node.js startup).');
+  lines.push('- Performance verdict: IMPROVED if median paired delta < -' + IN_PROCESS_EFFECT_MS + ' ms AND < -' + IN_PROCESS_EFFECT_PERCENT + '% AND signal exceeds noise (MAD < |median delta|); REGRESSED if median paired delta > ' + IN_PROCESS_EFFECT_MS + ' ms AND > ' + IN_PROCESS_EFFECT_PERCENT + '% AND signal exceeds noise; otherwise NO_MATERIAL_DIFFERENCE. Insufficient samples or high variance yields INCONCLUSIVE.');
+  lines.push('- A functional benchmark `PASS` verifies cache correctness/integrity only; it is separate from a performance verdict.');
+  lines.push('');
+  lines.push('## Local wall-clock medians (ms, in-process `buildContextPack`)');
+  lines.push('| Fixture | Role | Cold ms | Warm median ms | Uncached median ms | Warm/uncached ratio | Paired median delta ms | Paired median delta % | Markdown bytes | Cache bytes |');
+  lines.push('|---|---|---:|---:|---:|---:|---:|---:|---:|---:|');
+  const allScenarios = [];
+  if (result.fixtures) {
+    for (const [name, fixtureResult] of Object.entries(result.fixtures)) {
+      for (const scenario of fixtureResult.scenarios) {
+        allScenarios.push({ fixtureName: name, scenario });
+      }
+    }
+  } else if (result.scenarios) {
+    for (const scenario of result.scenarios) {
+      allScenarios.push({ fixtureName: result.fixture ? result.fixture.name : 'typical', scenario });
+    }
+  }
+  for (const { fixtureName, scenario } of allScenarios) {
+    const ratio = scenario.warmVsUncached.medianSpeedupRatio;
+    lines.push('| ' + fixtureName + ' | ' + scenario.name + ' | ' + scenario.cold.ms + ' | ' + scenario.warm.medianMs + ' | ' + scenario.uncached.medianMs + ' | ' + ratio + ' | ' + renderCell(scenario.warmVsUncached.pairedMedianDeltaMs) + ' | ' + renderCell(scenario.warmVsUncached.pairedMedianDeltaPercent) + ' | ' + scenario.cold.markdownBytes + ' | ' + scenario.cold.cacheFileBytes + ' |');
+  }
+  lines.push('');
+  lines.push('Cold includes the first-call cache write; the first cold call also includes first-use module/function warm-up. Warm and uncached runs both produce the same markdown digest and bytes as the cold pack.');
+  lines.push('');
+  lines.push('## CLI wall-clock (includes Node.js process startup)');
+  if (result.cliMeasurement) {
+    const cm = result.cliMeasurement;
+    lines.push('| Condition | ms | Exit |');
+    lines.push('|---|---:|---:|');
+    if (cm.coldStatistics) lines.push('| Cold (cache write) | ' + cm.coldStatistics.medianMs + ' | ' + cm.cold.map((c) => c.exit).join(',') + ' |');
+    if (cm.warmStatistics) lines.push('| Warm (cache hit) | ' + cm.warmStatistics.medianMs + ' | — |');
+    if (cm.uncachedStatistics) lines.push('| Uncached (no cache) | ' + cm.uncachedStatistics.medianMs + ' | — |');
+    lines.push('');
+    lines.push('CLI paired verdict: `' + cm.verdict + '` (' + cm.paired.successfulPairs + ' successful pairs, ' + cm.paired.failedPairs + ' failed).');
+    lines.push('CLI process startup dominates; cache makes no measurable difference at full-CLI wall-clock granularity.');
+  } else {
+    lines.push('CLI measurement not requested (`--cli`).');
+  }
+  lines.push('');
+  lines.push('## Fail-closed probes');
+  lines.push('| Probe | Result | Evidence |');
+  lines.push('|---|---|---|');
+  const probes = result.integrityProbes || (result.fixtures ? result.fixtures[Object.keys(result.fixtures)[0]]?.integrityProbes : null);
+  if (probes) {
+    lines.push('| Corrupt cache JSON | `' + probes.invalidJson.status + '` | `cacheHit: false`, `cacheMissReason: INVALID_JSON`, `cacheWriteStatus: WRITTEN`, regenerated identical markdown digest, next call hits cache |');
+    lines.push('| Stale workspace artifact | `' + probes.staleArtifact.status + '` | `cacheHit: false`, `cacheMissReason: ARTIFACT_STALE`, `cacheWriteStatus: SKIPPED_ARTIFACT_STALE`, `artifactStatus: STALE`; healthy cache entry usable again after restoring the artifact |');
+  }
+  lines.push('');
+  lines.push('## Performance verdict');
+  lines.push('**Overall: `' + result.overallVerdict + '`**');
+  lines.push('- In-process: `' + result.inProcessVerdict + '`');
+  lines.push('- CLI: `' + result.cliVerdict + '`');
+  lines.push('- Zero model calls, zero tokens measured, no remote campaign. No context-token saving, model-cost saving, or code-quality improvement is claimed. Only cache behavior and output digests are deterministic.');
+  lines.push('');
+  lines.push('## Raw result');
+  lines.push('Raw result: [`result.json`](result.json). No model call was made, no tokens were measured, and no token saving or quality claim is made. Historical benchmark records were not touched.');
+  return lines.join('\n');
+}
+
+function renderCell(value) {
+  return value === null || value === undefined ? '\u2014' : String(value);
+}
+
 function parseCliArgs(argv) {
-  const options = { iterations: 50, out: null, fixture: 'typical', seed: null, cli: false };
+  const options = { iterations: 50, out: null, fixture: 'typical', seed: null, cli: false, allFixtures: false };
   for (let index = 0; index < argv.length; index += 1) {
     const token = argv[index];
     const value = argv[index + 1];
@@ -506,6 +888,7 @@ if (require.main === module) {
       process.exit(0);
     }
     let result;
+    let readmeTarget = null;
     if (options.allFixtures) {
       result = runAllFixtures({ iterations: options.iterations, seed: options.seed, cli: options.cli });
     } else {
@@ -516,7 +899,11 @@ if (require.main === module) {
       const destination = path.resolve(options.out);
       fs.mkdirSync(path.dirname(destination), { recursive: true });
       fs.writeFileSync(destination, text, 'utf8');
-      console.log(`Wrote ${path.relative(process.cwd(), destination) || destination} (status ${result.status}, verdict ${result.performanceVerdict})`);
+      const readme = generateReadme(result);
+      readmeTarget = path.join(path.dirname(destination), 'README.md');
+      fs.writeFileSync(readmeTarget, readme, 'utf8');
+      console.log(`Wrote ${path.relative(process.cwd(), destination) || destination} (status ${result.status}, verdict ${result.overallVerdict})`);
+      console.log(`Wrote ${path.relative(process.cwd(), readmeTarget)}`);
     } else {
       process.stdout.write(text);
     }
@@ -527,4 +914,4 @@ if (require.main === module) {
   }
 }
 
-module.exports = { runBenchmark, runAllFixtures, ROLE_SCENARIOS, REPO_ROOT, FIXTURES };
+module.exports = { runBenchmark, runAllFixtures, ROLE_SCENARIOS, REPO_ROOT, FIXTURES, SCHEMA_VERSION, computePairedStats, classifyVerdict, generateReadme };

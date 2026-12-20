@@ -5,11 +5,11 @@ const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
 const { spawnSync } = require('node:child_process');
-const { runBenchmark, runAllFixtures, ROLE_SCENARIOS } = require('../benchmark/local-cache/run.js');
+const { runBenchmark, runAllFixtures, ROLE_SCENARIOS, SCHEMA_VERSION, computePairedStats, classifyVerdict } = require('../benchmark/local-cache/run.js');
 
 test('local cache benchmark: deterministic fixture scenarios pass with verified artifacts and fail-closed probes', () => {
   const result = runBenchmark({ iterations: 2 });
-  assert.strictEqual(result.schemaVersion, 1);
+  assert.strictEqual(result.schemaVersion, SCHEMA_VERSION);
   assert.strictEqual(result.benchmark, 'context-pack-local-cache');
   assert.strictEqual(result.status, 'PASS');
   assert.deepStrictEqual(result.failures, []);
@@ -21,7 +21,7 @@ test('local cache benchmark: deterministic fixture scenarios pass with verified 
   assert.strictEqual(result.fixture.generatorVersion, 'context-pack-v4');
   assert.strictEqual(result.fixture.cacheSchemaVersion, 4);
   assert.match(result.fixture.generatorDigest, /^sha256:[0-9a-f]{64}$/);
-
+  assert.match(result.fixture.manifestSha256, /^[0-9a-f]{64}$/);
   assert.deepStrictEqual(result.scenarios.map((s) => s.name), ROLE_SCENARIOS.map((s) => s.name));
   for (const scenario of result.scenarios) {
     assert.strictEqual(scenario.cold.cacheHit, false);
@@ -39,8 +39,17 @@ test('local cache benchmark: deterministic fixture scenarios pass with verified 
     assert.strictEqual(scenario.uncached.iterations, 2);
     assert.ok(scenario.warm.medianMs >= 0 && scenario.uncached.medianMs >= 0);
     assert.strictEqual(scenario.deterministicOutput, true);
-    assert.ok(scenario.warmVsUncached.medianSpeedup === null || Number.isFinite(scenario.warmVsUncached.medianSpeedup));
-    assert.match(scenario.warmVsUncached.basis, /not a token, model latency, or quality claim/);
+    assert.ok(scenario.warmVsUncached.medianSpeedupRatio === null || Number.isFinite(scenario.warmVsUncached.medianSpeedupRatio));
+    assert.ok(scenario.warmVsUncached.pairedMeanDeltaMs === null || Number.isFinite(scenario.warmVsUncached.pairedMeanDeltaMs));
+    assert.ok(scenario.warmVsUncached.pairedMedianDeltaMs === null || Number.isFinite(scenario.warmVsUncached.pairedMedianDeltaMs));
+    assert.ok(scenario.warmVsUncached.pairedMeanDeltaPercent === null || Number.isFinite(scenario.warmVsUncached.pairedMeanDeltaPercent));
+    assert.ok(scenario.warmVsUncached.pairedMedianDeltaPercent === null || Number.isFinite(scenario.warmVsUncached.pairedMedianDeltaPercent));
+    assert.ok(scenario.warmVsUncached.pairedP95DeltaMs === null || Number.isFinite(scenario.warmVsUncached.pairedP95DeltaMs));
+    assert.ok(scenario.warmVsUncached.pairedMadDeltaMs === null || Number.isFinite(scenario.warmVsUncached.pairedMadDeltaMs));
+    assert.ok(Array.isArray(scenario.warmVsUncached.pairedRawDeltasMs));
+    assert.ok(Number.isInteger(scenario.warmVsUncached.pairedSuccessfulPairs));
+    assert.ok(Number.isInteger(scenario.warmVsUncached.pairedFailedPairs));
+    assert.match(scenario.warmVsUncached.basis, /paired delta = warm - uncached/);
   }
 
   assert.strictEqual(result.integrityProbes.invalidJson.status, 'PASS');
@@ -54,6 +63,21 @@ test('local cache benchmark: deterministic fixture scenarios pass with verified 
   assert.strictEqual(result.integrityProbes.staleArtifact.artifactStatus, 'STALE');
   assert.deepStrictEqual(result.integrityProbes.staleArtifact.staleArtifactKinds, ['research-report']);
   assert.strictEqual(result.integrityProbes.staleArtifact.healthyCacheReusableAfterRestore, true);
+
+  // Source identity.
+  assert.match(result.source.headCommit, /^[0-9a-f]{5,40}$/);
+  assert.ok(typeof result.source.workingTreeDirty === 'boolean');
+  assert.ok(typeof result.source.label === 'string');
+  assert.match(result.source.benchmarkRunnerSha256, /^[0-9a-f]{64}$/);
+  assert.match(result.source.generatorSha256, /^sha256:[0-9a-f]{64}$/);
+  assert.match(result.source.fixtureManifestSha256, /^[0-9a-f]{64}$/);
+  // Seed resolved to a fixed default when not provided.
+  assert.ok(Number.isInteger(result.seed) && result.seed !== null);
+
+  const validVerdicts = new Set(['IMPROVED', 'NO_MATERIAL_DIFFERENCE', 'REGRESSED', 'INCONCLUSIVE', 'NOT_RUN']);
+  assert.ok(validVerdicts.has(result.inProcessVerdict));
+  assert.ok(validVerdicts.has(result.cliVerdict));
+  assert.ok(validVerdicts.has(result.overallVerdict));
 });
 
 test('local cache benchmark: CLI writes a PASS result and validates options', () => {
@@ -66,6 +90,7 @@ test('local cache benchmark: CLI writes a PASS result and validates options', ()
     const result = JSON.parse(fs.readFileSync(outFile, 'utf8'));
     assert.strictEqual(result.status, 'PASS');
     assert.strictEqual(result.scenarios.length, 5);
+    assert.strictEqual(result.schemaVersion, SCHEMA_VERSION);
 
     const bad = spawnSync(process.execPath, [cli, '--iterations', '0'], { encoding: 'utf8' });
     assert.strictEqual(bad.status, 1);
@@ -78,7 +103,7 @@ test('local cache benchmark: CLI writes a PASS result and validates options', ()
 
 test('local cache benchmark: runAllFixtures covers small/typical/large with raw samples, p95, MAD, and a valid performance verdict', () => {
   const result = runAllFixtures({ iterations: 5, seed: 42 });
-  assert.strictEqual(result.schemaVersion, 1);
+  assert.strictEqual(result.schemaVersion, SCHEMA_VERSION);
   assert.strictEqual(result.benchmark, 'context-pack-local-cache-multi');
   assert.strictEqual(result.status, 'PASS');
   assert.deepStrictEqual(result.failures, []);
@@ -100,23 +125,27 @@ test('local cache benchmark: runAllFixtures covers small/typical/large with raw 
       assert.match(scenario.cold.inputDigest, /^sha256:[0-9a-f]{64}$/);
       assert.match(scenario.cold.markdownDigest, /^sha256:[0-9a-f]{64}$/);
       assert.strictEqual(scenario.deterministicOutput, true);
-      // Raw samples retained.
       assert.strictEqual(scenario.warm.rawSamplesMs.length, 5);
       assert.strictEqual(scenario.uncached.rawSamplesMs.length, 5);
-      // p95 and MAD present and finite.
       assert.ok(Number.isFinite(scenario.warm.p95Ms));
       assert.ok(Number.isFinite(scenario.warm.madMs));
       assert.ok(Number.isFinite(scenario.uncached.p95Ms));
       assert.ok(Number.isFinite(scenario.uncached.madMs));
-      // Paired difference fields present.
-      assert.ok(scenario.warmVsUncached.pairedPctDiffPercent === null || Number.isFinite(scenario.warmVsUncached.pairedPctDiffPercent));
-      assert.ok(Number.isFinite(scenario.warmVsUncached.pairedAbsDiffMs));
-      assert.ok(scenario.warmVsUncached.medianSpeedup === null || Number.isFinite(scenario.warmVsUncached.medianSpeedup));
-      assert.match(scenario.warmVsUncached.basis, /not a token, model latency, or quality claim/);
+      assert.ok(scenario.warmVsUncached.pairedMedianDeltaMs === null || Number.isFinite(scenario.warmVsUncached.pairedMedianDeltaMs));
+      assert.ok(scenario.warmVsUncached.pairedMedianDeltaPercent === null || Number.isFinite(scenario.warmVsUncached.pairedMedianDeltaPercent));
+      assert.ok(scenario.warmVsUncached.pairedMadDeltaMs === null || Number.isFinite(scenario.warmVsUncached.pairedMadDeltaMs));
+      assert.ok(Array.isArray(scenario.warmVsUncached.pairedRawDeltasMs));
+      assert.match(scenario.warmVsUncached.basis, /paired delta = warm - uncached/);
     }
+    assert.strictEqual(fixture.inProcessVerdict, fixture.overallVerdict);
   }
   const validVerdicts = new Set(['IMPROVED', 'NO_MATERIAL_DIFFERENCE', 'REGRESSED', 'INCONCLUSIVE', 'NOT_RUN']);
-  assert.ok(validVerdicts.has(result.performanceVerdict), `unexpected verdict: ${result.performanceVerdict}`);
+  assert.ok(validVerdicts.has(result.inProcessVerdict), `unexpected inProcess verdict: ${result.inProcessVerdict}`);
+  assert.ok(validVerdicts.has(result.cliVerdict));
+  assert.ok(validVerdicts.has(result.overallVerdict));
+  // Source identity persisted at top level.
+  assert.match(result.source.headCommit, /^[0-9a-f]{5,40}$/);
+  assert.match(result.source.benchmarkRunnerSha256, /^[0-9a-f]{64}$/);
 });
 
 test('local cache benchmark: CLI measurement included when --cli is requested', () => {
@@ -124,11 +153,100 @@ test('local cache benchmark: CLI measurement included when --cli is requested', 
   assert.strictEqual(result.status, 'PASS');
   assert.ok(result.cliMeasurement);
   assert.strictEqual(result.cliMeasurement.script, 'context-pack.js build --role backend');
-  assert.ok(Number.isFinite(result.cliMeasurement.coldMs));
-  assert.ok(Number.isFinite(result.cliMeasurement.warmMs));
-  assert.ok(Number.isFinite(result.cliMeasurement.uncachedMs));
-  assert.strictEqual(result.cliMeasurement.coldExit, 0);
-  assert.strictEqual(result.cliMeasurement.warmExit, 0);
-  assert.strictEqual(result.cliMeasurement.uncachedExit, 0);
+  assert.ok(Array.isArray(result.cliMeasurement.pairs));
+  assert.ok(result.cliMeasurement.pairs.length >= 1);
+  assert.ok(result.cliMeasurement.cold.length >= 1);
+  assert.ok(result.cliMeasurement.coldStatistics);
+  assert.ok(result.cliMeasurement.warmStatistics);
+  assert.ok(result.cliMeasurement.uncachedStatistics);
+  assert.ok(result.cliMeasurement.paired);
+  assert.ok(typeof result.cliMeasurement.verdict === 'string');
+  // Each pair has the required fields.
+  for (const pair of result.cliMeasurement.pairs) {
+    assert.ok(Number.isInteger(pair.pair));
+    assert.ok(pair.order === 'WARM_UNCACHED' || pair.order === 'UNCACHED_WARM');
+    assert.ok(Number.isFinite(pair.warmMs));
+    assert.ok(Number.isFinite(pair.uncachedMs));
+    assert.ok(pair.deltaMs === null || Number.isFinite(pair.deltaMs));
+    assert.ok(typeof pair.warmOk === 'boolean');
+    assert.ok(typeof pair.uncachedOk === 'boolean');
+    assert.ok(typeof pair.warmCacheHit === 'boolean');
+    assert.ok(typeof pair.primeOk === 'boolean');
+  }
+  const validVerdicts = new Set(['IMPROVED', 'NO_MATERIAL_DIFFERENCE', 'REGRESSED', 'INCONCLUSIVE', 'NOT_RUN']);
+  assert.ok(validVerdicts.has(result.cliMeasurement.verdict));
 });
 
+test('benchmark classifier: negative paired delta means improvement', () => {
+  const stats = computePairedStats(Array(11).fill(1), Array(11).fill(2));
+  assert.strictEqual(stats.medianDeltaMs, -1);
+  assert.strictEqual(stats.medianDeltaPercent, -50);
+  assert.strictEqual(classifyVerdict(stats, 11, 0.05, 5), 'IMPROVED');
+});
+
+test('benchmark classifier: positive paired delta means regression', () => {
+  const stats = computePairedStats(Array(11).fill(3), Array(11).fill(2));
+  assert.strictEqual(stats.medianDeltaMs, 1);
+  assert.strictEqual(stats.medianDeltaPercent, 50);
+  assert.strictEqual(classifyVerdict(stats, 11, 0.05, 5), 'REGRESSED');
+});
+
+test('benchmark classifier: equal samples mean no difference', () => {
+  const stats = computePairedStats(Array(11).fill(2), Array(11).fill(2));
+  assert.strictEqual(stats.medianDeltaMs, 0);
+  assert.strictEqual(stats.medianDeltaPercent, 0);
+  assert.strictEqual(classifyVerdict(stats, 11, 0.05, 5), 'NO_MATERIAL_DIFFERENCE');
+});
+
+test('benchmark classifier: difference within measurement noise is no material difference', () => {
+  const stats = computePairedStats(Array(11).fill(1.01), Array(11).fill(1));
+  assert.strictEqual(classifyVerdict(stats, 11, 0.05, 5), 'NO_MATERIAL_DIFFERENCE');
+});
+
+test('benchmark classifier: per-pair percentage correctness', () => {
+  // pair1: warm 90 vs uncached 100 => -10%; pair2: warm 95 vs uncached 100 => -5%
+  const stats = computePairedStats([90, 95], [100, 100]);
+  assert.strictEqual(stats.medianDeltaPercent, -7.5);
+  assert.strictEqual(stats.meanDeltaPercent, -7.5);
+});
+
+test('benchmark classifier: insufficient samples is inconclusive', () => {
+  const stats = computePairedStats([1, 1], [2, 2]);
+  assert.strictEqual(classifyVerdict(stats, 2, 0.05, 5), 'INCONCLUSIVE');
+});
+
+test('benchmark classifier: no valid pairs is NOT_RUN', () => {
+  const stats = computePairedStats([], []);
+  assert.strictEqual(stats.successfulPairs, 0);
+  assert.strictEqual(classifyVerdict(stats, 0, 0.05, 5), 'NOT_RUN');
+});
+
+test('benchmark classifier: zero/invalid timing denominator handled', () => {
+  // uncached = 0 => percentage undefined, excluded from percent stats
+  const stats = computePairedStats([1, 2], [0, 0]);
+  assert.strictEqual(stats.successfulPairs, 2);
+  assert.ok(stats.medianDeltaPercent === null || Number.isFinite(stats.medianDeltaPercent));
+});
+
+test('benchmark generateReadme produces values matching result JSON', () => {
+  const result = runBenchmark({ iterations: 3, fixtureName: 'typical' });
+  const readme = require('../benchmark/local-cache/run.js').generateReadme(result);
+  assert.ok(readme.includes(result.overallVerdict));
+  assert.ok(readme.includes(result.inProcessVerdict));
+  assert.ok(readme.includes(result.cliVerdict));
+  assert.ok(readme.includes(result.source.headCommit));
+  assert.ok(readme.includes(result.seed.toString()));
+  // Every scenario role appears in the README table.
+  for (const scenario of result.scenarios) {
+    assert.ok(readme.includes(scenario.name));
+  }
+  // README delta/percent cells either show the number or an em dash for null.
+  for (const scenario of result.scenarios) {
+    const delta = scenario.warmVsUncached.pairedMedianDeltaMs;
+    const pct = scenario.warmVsUncached.pairedMedianDeltaPercent;
+    const expectedDelta = delta === null ? '\u2014' : String(delta);
+    const expectedPct = pct === null ? '\u2014' : String(pct);
+    assert.ok(readme.includes(expectedDelta), `README missing ${expectedDelta}`);
+    assert.ok(readme.includes(expectedPct), `README missing ${expectedPct}`);
+  }
+});

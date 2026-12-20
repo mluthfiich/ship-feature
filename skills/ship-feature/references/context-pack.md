@@ -130,3 +130,10 @@ Section 15 is never copied; the pack carries only the mode, contract revision, a
 - If a task-graph or artifact declaration is invalid, do not fall back to filtering or reuse by hand; fix the contract declaration and rerun `context-pack.js`, which fails closed.
 - Cache hits never override failed validation; corrupt, mismatched, or stale entries force a fresh pack, and cache writes are best-effort only.
 - A worker that needs a path outside its pack stops and reports the need instead of editing it. The orchestrator decides whether to widen ownership, re-approve, or split the task.
+
+## Opt-in execution profiling
+
+- `SHIP_FEATURE_PROFILE=1 node scripts/context-pack.js build ...` emits structured timing JSON to stderr only; stdout (markdown) and exit codes are unchanged. Disabled (`SHIP_FEATURE_PROFILE` unset or `!= "1"`) means zero stderr output and no timing overhead.
+- Profile shape: `{ schemaVersion: 1, command: "context-pack-build", durationMs: <number>, phases: { contractParsingMs, stateSummaryMs, acDefinitionsMs, artifactValidationMs, taskGraphFilterMs, taskGraphValidationMs, cacheInputMs, cacheLookupMs, markdownRenderMs, markdownHashMs, cacheWriteMs }, cache: { enabled: <boolean>, hit: <boolean>, ... } }`.
+- All phase durations are finite, non-negative numbers. Profile output never contains contract content, absolute user paths, or secrets.
+- Profiling is diagnostic only; it does not affect cache decisions, cache schema, or build correctness.

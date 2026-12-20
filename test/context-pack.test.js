@@ -7,6 +7,7 @@ const path = require('node:path');
 const cp = require('../skills/ship-feature/scripts/context-pack.js');
 
 const SCRIPT = path.join(__dirname, '..', 'skills', 'ship-feature', 'scripts', 'context-pack.js');
+const FIXTURE_DIR = path.join(__dirname, '..', 'benchmark', 'local-cache', 'fixture');
 const roots = [];
 after(() => {
   for (const r of roots) fs.rmSync(r, { recursive: true, force: true, maxRetries: 5, retryDelay: 50 });
@@ -901,4 +902,62 @@ test('context-pack v4 task graph: fail-closed rows, owners, fields, paths, ACs, 
   assert.strictEqual(specialistOnly.ok, true);
   assert.strictEqual(specialistOnly.legacy, true);
   assert.deepStrictEqual(specialistOnly.tasks, []);
+});
+
+test('context-pack.js opt-in profiling: default execution leaves stderr empty and stdout is markdown', () => {
+  const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'sf-prof-default-'));
+  try {
+    const out = spawnSync(process.execPath, [SCRIPT, 'build', '--role', 'backend', '--contract', path.join(FIXTURE_DIR, 'contract.md'), '--cache-dir', tmp], { encoding: 'utf8' });
+    assert.strictEqual(out.status, 0, out.stderr);
+    assert.strictEqual(out.stderr, '');
+    assert.ok(String(out.stdout).startsWith('# Context pack: backend'));
+  } finally {
+    fs.rmSync(tmp, { recursive: true, force: true });
+  }
+});
+
+test('context-pack.js opt-in profiling: SHIP_FEATURE_PROFILE=1 emits structured JSON to stderr, stdout unchanged', () => {
+  const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'sf-prof-enabled-'));
+  try {
+    const out = spawnSync(process.execPath, [SCRIPT, 'build', '--role', 'backend', '--contract', path.join(FIXTURE_DIR, 'contract.md'), '--cache-dir', tmp], { encoding: 'utf8', env: { ...process.env, SHIP_FEATURE_PROFILE: '1' } });
+    assert.strictEqual(out.status, 0, out.stderr);
+    const profile = JSON.parse(out.stderr);
+    assert.strictEqual(profile.schemaVersion, 1);
+    assert.strictEqual(profile.command, 'context-pack-build');
+    assert.ok(Number.isFinite(profile.durationMs) && profile.durationMs >= 0);
+    assert.ok(profile.phases);
+    for (const [name, value] of Object.entries(profile.phases)) {
+      assert.ok(Number.isFinite(value) && value >= 0, `phase ${name} must be finite non-negative, got ${value}`);
+    }
+    assert.ok(profile.cache);
+    assert.strictEqual(profile.cache.enabled, true);
+    assert.strictEqual(String(out.stdout).startsWith('# Context pack: backend'), true);
+  } finally {
+    fs.rmSync(tmp, { recursive: true, force: true });
+  }
+});
+
+test('context-pack.js opt-in profiling: does not leak contract content or absolute private paths', () => {
+  const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'sf-prof-secret-'));
+  try {
+    const out = spawnSync(process.execPath, [SCRIPT, 'build', '--role', 'backend', '--contract', path.join(FIXTURE_DIR, 'contract.md'), '--cache-dir', tmp], { encoding: 'utf8', env: { ...process.env, SHIP_FEATURE_PROFILE: '1' } });
+    assert.strictEqual(out.status, 0, out.stderr);
+    const stderrText = String(out.stderr);
+    assert.ok(!stderrText.includes('Paginated Items API'), 'stderr must not contain contract content');
+    assert.ok(!stderrText.includes(os.homedir()), 'stderr must not contain home directory');
+    assert.ok(!stderrText.includes('/Users/'), 'stderr must not contain absolute user paths');
+  } finally {
+    fs.rmSync(tmp, { recursive: true, force: true });
+  }
+});
+
+test('context-pack.js opt-in profiling: disabled has no stderr output (negligible overhead)', () => {
+  const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'sf-prof-disabled-'));
+  try {
+    const out = spawnSync(process.execPath, [SCRIPT, 'build', '--role', 'backend', '--contract', path.join(FIXTURE_DIR, 'contract.md'), '--cache-dir', tmp], { encoding: 'utf8' });
+    assert.strictEqual(out.status, 0, out.stderr);
+    assert.strictEqual(out.stderr, '');
+  } finally {
+    fs.rmSync(tmp, { recursive: true, force: true });
+  }
 });
