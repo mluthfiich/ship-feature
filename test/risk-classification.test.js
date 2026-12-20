@@ -2067,37 +2067,92 @@ test('Windows separate-process FileShare locks exercise real EBUSY/EPERM fail-cl
     const v1Raw = raceFs.readFileSync(statePath, 'utf8');
     const noTmp = (why) => assert.deepStrictEqual(raceFs.readdirSync(tmpDir).filter((f) => f.endsWith('.tmp')), [], why);
 
-    const runPsLocker = (psLines) => {
+    const spawnLocker = (psLines) => {
       const enc = Buffer.from(psLines.join('; '), 'utf16le').toString('base64');
-      const child = raceSpawn('powershell.exe', ['-NoProfile', '-EncodedCommand', enc], {
+      const child = raceSpawn('powershell.exe', ['-NoProfile', '-NonInteractive', '-EncodedCommand', enc], {
         env: { ...process.env, LOCK_TARGET: statePath },
         stdio: ['pipe', 'pipe', 'pipe'],
       });
       child.stdin.on('error', () => {});
+      child.stderrText = '';
+      child.stderr.on('data', (chunk) => {
+        if (child.stderrText.length < 2000) child.stderrText += String(chunk);
+      });
       // Registered at spawn so a locker that finishes early cannot make the later wait hang.
-      child.exited = new Promise((resolve) => child.once('close', (code, signal) => resolve({ code, signal })));
+      child.exited = new Promise((resolve) => {
+        let settled = false;
+        const done = (code, signal) => { if (!settled) { settled = true; resolve({ code, signal }); } };
+        child.once('close', done);
+        child.once('error', () => done(child.exitCode, child.signalCode));
+      });
       return child;
     };
-    const waitForReady = (child) => new Promise((resolve, reject) => {
-      const timeout = setTimeout(() => reject(new Error('Locker timeout')), 8000);
-      child.stdout.on('data', (chunk) => {
-        if (String(chunk).includes('LOCK_READY')) {
-          clearTimeout(timeout);
-          resolve();
-        }
-      });
-      child.on('error', reject);
+    const lockerDetail = (child, message, code = child.exitCode, signal = child.signalCode) => {
+      const stderr = child.stderrText.trim().replace(/\s+/g, ' ');
+      return `${message}: code=${code} signal=${signal}${stderr ? ` stderr=${stderr}` : ''}`;
+    };
+    const waitForReady = (child, label) => new Promise((resolve, reject) => {
+      let settled = false;
+      let timeout;
+      const cleanup = () => {
+        clearTimeout(timeout);
+        child.stdout.removeListener('data', onData);
+        child.removeListener('error', onError);
+        child.removeListener('exit', onExit);
+      };
+      const finish = (error) => {
+        if (settled) return;
+        settled = true;
+        cleanup();
+        if (error) reject(error); else resolve();
+      };
+      const onData = (chunk) => {
+        if (String(chunk).includes('LOCK_READY')) finish();
+      };
+      const onError = (error) => finish(new Error(lockerDetail(child, `Locker spawn failed (${label}): ${error.message}`)));
+      const onExit = (code, signal) => finish(new Error(lockerDetail(child, `Locker exited before LOCK_READY (${label})`, code, signal)));
+      timeout = setTimeout(() => finish(new Error(lockerDetail(child, `Locker timeout (${label})`))), 20000);
+      child.stdout.on('data', onData);
+      child.on('error', onError);
+      child.on('exit', onExit);
     });
-    // Process termination: the locker must exit by itself with code 0 (releasing its handle), never be killed.
-    const release = async (child, label) => {
-      if (child.exitCode === null && child.signalCode === null && child.stdin.writable) {
-        child.stdin.end('release\n');
+    // Process termination on the normal path: the locker must exit by itself with
+    // code 0 (releasing its handle), never be killed. Closing stdin (EOF) lets
+    // ReadLine return; if a locker is wedged, kill it after a bounded wait so a
+    // failed readiness check cannot leak a child process and hang `node --test`.
+    const stopLocker = async (child) => {
+      if (child.exitCode !== null || child.signalCode !== null) return child.exited;
+      if (child.stdin.writable) child.stdin.end('release\n');
+      const killer = setTimeout(() => {
+        if (child.exitCode === null && child.signalCode === null) child.kill();
+      }, 2000);
+      try {
+        return await child.exited;
+      } finally {
+        clearTimeout(killer);
       }
-      const watchdog = setTimeout(() => child.kill(), 10000);
-      const { code, signal } = await child.exited;
-      clearTimeout(watchdog);
+    };
+    const release = async (child, label) => {
+      const { code, signal } = await stopLocker(child);
       assert.strictEqual(signal, null, `${label}: locker was not killed`);
       assert.strictEqual(code, 0, `${label}: locker exited cleanly`);
+    };
+    const abortLocker = async (child) => {
+      try { await stopLocker(child); } catch {}
+      for (const stream of [child.stdin, child.stdout, child.stderr]) stream.destroy();
+    };
+    const withLocker = async (psLines, label, fn) => {
+      const child = spawnLocker(psLines);
+      let released = false;
+      try {
+        await waitForReady(child, label);
+        const result = await fn();
+        await release(child, label);
+        released = true;
+        return result;
+      } finally {
+        if (!released) await abortLocker(child);
+      }
     };
     const holdLines = (share) => [
       `$s = [System.IO.File]::Open($env:LOCK_TARGET, [System.IO.FileMode]::Open, [System.IO.FileAccess]::Read, ${share})`,
@@ -2108,15 +2163,13 @@ test('Windows separate-process FileShare locks exercise real EBUSY/EPERM fail-cl
     ];
 
     // 1. FileShare.None from a separate process: read and write fail closed, original intact, no temp file.
-    const psNone = runPsLocker([
+    await withLocker([
       '$s = [System.IO.File]::Open($env:LOCK_TARGET, [System.IO.FileMode]::Open, [System.IO.FileAccess]::ReadWrite, [System.IO.FileShare]::None)',
       '[Console]::Out.WriteLine("LOCK_READY")',
       '[Console]::Out.Flush()',
       '[void][Console]::In.ReadLine()',
       '$s.Close()',
-    ]);
-    await waitForReady(psNone);
-    try {
+    ], 'FileShare.None', () => {
       const readWhileNone = wf.readStateFileSafely(statePath);
       assert.strictEqual(readWhileNone.ok, false);
       assert.strictEqual(readWhileNone.errorCode, 'STATE_FILE_READ_ERROR');
@@ -2126,61 +2179,50 @@ test('Windows separate-process FileShare locks exercise real EBUSY/EPERM fail-cl
       assert.strictEqual(writeWhileNone.errorCode, 'STATE_FILE_READ_ERROR');
       assert.match(writeWhileNone.error, /EBUSY|EPERM|EACCES|locked|busy/i);
       noTmp('FileShare.None: no temp file');
-    } finally {
-      await release(psNone, 'FileShare.None');
-    }
+    });
     assert.strictEqual(raceFs.readFileSync(statePath, 'utf8'), v1Raw, 'original state uncorrupted after FileShare.None lock');
 
     // 2. FileShare.Read (no Delete): reads work, the rename hits a real EPERM and fails closed.
-    const psReadNoDel = runPsLocker(holdLines('[System.IO.FileShare]::Read'));
-    await waitForReady(psReadNoDel);
-    try {
+    await withLocker(holdLines('[System.IO.FileShare]::Read'), 'FileShare.Read', () => {
       assert.strictEqual(wf.readStateFileSafely(statePath).ok, true, 'a read-share holder does not block reads');
       const writeWhileReadLock = wf.writePrivateStateFile(statePath, stateV2);
       assert.strictEqual(writeWhileReadLock.ok, false);
       assert.strictEqual(writeWhileReadLock.errorCode, 'STATE_FILE_WRITE_ERROR');
       assert.match(writeWhileReadLock.error, /EPERM|EBUSY|EACCES/i);
       noTmp('FileShare.Read: cleanup after a real OS rename failure');
-    } finally {
-      await release(psReadNoDel, 'FileShare.Read');
-    }
+    });
     assert.strictEqual(raceFs.readFileSync(statePath, 'utf8'), v1Raw, 'original state uncorrupted after a real EPERM rename failure');
 
     // 3. FileShare.Read|Delete: the OS may allow the replace. Either outcome is acceptable, corruption and leaks are not.
-    const psShareDelete = runPsLocker(holdLines('([System.IO.FileShare]::Read -bor [System.IO.FileShare]::Delete)'));
-    await waitForReady(psShareDelete);
-    let deleteShareOutcome;
-    try {
-      assert.strictEqual(wf.readStateFileSafely(statePath).ok, true, 'a read|delete-share holder does not block reads');
-      const writeShareDelete = wf.writePrivateStateFile(statePath, stateV2);
-      if (writeShareDelete.ok) {
-        deleteShareOutcome = 'replace succeeded';
-        assert.strictEqual(JSON.parse(raceFs.readFileSync(statePath, 'utf8')).recoveryState.riskFloor, 'CRITICAL');
-      } else {
-        deleteShareOutcome = `failed closed (${writeShareDelete.errorCode})`;
-        assert.strictEqual(writeShareDelete.errorCode, 'STATE_FILE_WRITE_ERROR');
-        assert.match(writeShareDelete.error, /EPERM|EBUSY|EACCES/i);
-        assert.strictEqual(raceFs.readFileSync(statePath, 'utf8'), v1Raw, 'a failed replace leaves the original untouched');
-      }
-      noTmp('FileShare.Read|Delete: no temp file');
-    } finally {
-      await release(psShareDelete, 'FileShare.Read|Delete');
-    }
+    const deleteShareOutcome = await withLocker(holdLines('([System.IO.FileShare]::Read -bor [System.IO.FileShare]::Delete)'),
+      'FileShare.Read|Delete', () => {
+        assert.strictEqual(wf.readStateFileSafely(statePath).ok, true, 'a read|delete-share holder does not block reads');
+        const writeShareDelete = wf.writePrivateStateFile(statePath, stateV2);
+        let outcome;
+        if (writeShareDelete.ok) {
+          outcome = 'replace succeeded';
+          assert.strictEqual(JSON.parse(raceFs.readFileSync(statePath, 'utf8')).recoveryState.riskFloor, 'CRITICAL');
+        } else {
+          outcome = `failed closed (${writeShareDelete.errorCode})`;
+          assert.strictEqual(writeShareDelete.errorCode, 'STATE_FILE_WRITE_ERROR');
+          assert.match(writeShareDelete.error, /EPERM|EBUSY|EACCES/i);
+          assert.strictEqual(raceFs.readFileSync(statePath, 'utf8'), v1Raw, 'a failed replace leaves the original untouched');
+        }
+        noTmp('FileShare.Read|Delete: no temp file');
+        return outcome;
+      });
     t.diagnostic(`FileShare.Read|Delete holder: ${deleteShareOutcome}`);
 
     // 4. Transient lock (~25 ms, releases by itself): the bounded backoff recovers and the write succeeds.
     raceFs.rmSync(statePath, { force: true });
     assert.strictEqual(wf.writePrivateStateFile(statePath, stateV1).ok, true);
-    const psTransient = runPsLocker([
+    const recoveredWrite = await withLocker([
       '$s = [System.IO.File]::Open($env:LOCK_TARGET, [System.IO.FileMode]::Open, [System.IO.FileAccess]::Read, [System.IO.FileShare]::Read)',
       '[Console]::Out.WriteLine("LOCK_READY")',
       '[Console]::Out.Flush()',
       '[System.Threading.Thread]::Sleep(25)',
       '$s.Close()',
-    ]);
-    await waitForReady(psTransient);
-    const recoveredWrite = wf.writePrivateStateFile(statePath, stateV2);
-    await release(psTransient, 'transient lock');
+    ], 'transient lock', () => wf.writePrivateStateFile(statePath, stateV2));
     assert.strictEqual(recoveredWrite.ok, true, recoveredWrite.error || 'transient Windows lock should recover via bounded retry');
     assert.strictEqual(JSON.parse(raceFs.readFileSync(statePath, 'utf8')).recoveryState.riskFloor, 'CRITICAL');
     noTmp('transient lock: no temp file');
