@@ -2067,14 +2067,25 @@ test('Windows separate-process FileShare locks exercise real EBUSY/EPERM fail-cl
     const v1Raw = raceFs.readFileSync(statePath, 'utf8');
     const noTmp = (why) => assert.deepStrictEqual(raceFs.readdirSync(tmpDir).filter((f) => f.endsWith('.tmp')), [], why);
 
+    const READY_TIMEOUT_MS = 60000;
+    const READY_POLL_MS = 10;
+    const READY_ATTEMPTS = 2;
+    let readyCounter = 0;
     const spawnLocker = (psLines) => {
+      readyCounter += 1;
+      const readyPath = racePath.join(tmpDir, `lock-ready-${readyCounter}.flag`);
       const enc = Buffer.from(psLines.join('; '), 'utf16le').toString('base64');
       const child = raceSpawn('powershell.exe', ['-NoProfile', '-NonInteractive', '-EncodedCommand', enc], {
-        env: { ...process.env, LOCK_TARGET: statePath },
+        env: { ...process.env, LOCK_TARGET: statePath, LOCK_READY: readyPath },
         stdio: ['pipe', 'pipe', 'pipe'],
       });
+      child.readyPath = readyPath;
       child.stdin.on('error', () => {});
+      child.stdoutText = '';
       child.stderrText = '';
+      child.stdout.on('data', (chunk) => {
+        if (child.stdoutText.length < 2000) child.stdoutText += String(chunk);
+      });
       child.stderr.on('data', (chunk) => {
         if (child.stderrText.length < 2000) child.stderrText += String(chunk);
       });
@@ -2088,14 +2099,19 @@ test('Windows separate-process FileShare locks exercise real EBUSY/EPERM fail-cl
       return child;
     };
     const lockerDetail = (child, message, code = child.exitCode, signal = child.signalCode) => {
-      const stderr = child.stderrText.trim().replace(/\s+/g, ' ');
-      return `${message}: code=${code} signal=${signal}${stderr ? ` stderr=${stderr}` : ''}`;
+      const stderr = child.stderrText.trim().replace(/\s+/g, ' ').slice(0, 500);
+      const stdout = child.stdoutText.trim().replace(/\s+/g, ' ').slice(0, 200);
+      return `${message}: code=${code} signal=${signal}${stderr ? ` stderr=${stderr}` : ''}${stdout ? ` stdout=${stdout}` : ''}`;
     };
+    // Readiness is signaled twice: a sentinel file (polled, independent of stdio) and
+    // stdout. Either proves the locker acquired the FileShare handle before returning.
     const waitForReady = (child, label) => new Promise((resolve, reject) => {
       let settled = false;
       let timeout;
+      let poll;
       const cleanup = () => {
         clearTimeout(timeout);
+        clearInterval(poll);
         child.stdout.removeListener('data', onData);
         child.removeListener('error', onError);
         child.removeListener('exit', onExit);
@@ -2106,12 +2122,22 @@ test('Windows separate-process FileShare locks exercise real EBUSY/EPERM fail-cl
         cleanup();
         if (error) reject(error); else resolve();
       };
+      const hasReadyFile = () => {
+        try { return raceFs.existsSync(child.readyPath); } catch { return false; }
+      };
       const onData = (chunk) => {
-        if (String(chunk).includes('LOCK_READY')) finish();
+        if (String(chunk).includes('LOCK_READY') || hasReadyFile()) finish();
       };
       const onError = (error) => finish(new Error(lockerDetail(child, `Locker spawn failed (${label}): ${error.message}`)));
-      const onExit = (code, signal) => finish(new Error(lockerDetail(child, `Locker exited before LOCK_READY (${label})`, code, signal)));
-      timeout = setTimeout(() => finish(new Error(lockerDetail(child, `Locker timeout (${label})`))), 20000);
+      const onExit = (code, signal) => {
+        if (hasReadyFile()) finish();
+        else finish(new Error(lockerDetail(child, `Locker exited before LOCK_READY (${label})`, code, signal)));
+      };
+      timeout = setTimeout(() => {
+        if (hasReadyFile()) finish();
+        else finish(new Error(lockerDetail(child, `Locker timeout after ${READY_TIMEOUT_MS} ms (${label})`)));
+      }, READY_TIMEOUT_MS);
+      poll = setInterval(() => { if (hasReadyFile()) finish(); }, READY_POLL_MS);
       child.stdout.on('data', onData);
       child.on('error', onError);
       child.on('exit', onExit);
@@ -2141,11 +2167,26 @@ test('Windows separate-process FileShare locks exercise real EBUSY/EPERM fail-cl
       try { await stopLocker(child); } catch {}
       for (const stream of [child.stdin, child.stdout, child.stderr]) stream.destroy();
     };
+    // Retry only fixture startup (slow/stalled PowerShell launch under CI load);
+    // the test body still runs once against the real OS lock after readiness.
+    const startLocker = async (psLines, label) => {
+      const failures = [];
+      for (let attempt = 1; attempt <= READY_ATTEMPTS; attempt += 1) {
+        const child = spawnLocker(psLines);
+        try {
+          await waitForReady(child, label);
+          return child;
+        } catch (error) {
+          failures.push(`attempt ${attempt}: ${error.message}`);
+          await abortLocker(child);
+        }
+      }
+      throw new Error(`Locker failed to start (${label}) after ${READY_ATTEMPTS} attempts: ${failures.join(' | ')}`);
+    };
     const withLocker = async (psLines, label, fn) => {
-      const child = spawnLocker(psLines);
+      const child = await startLocker(psLines, label);
       let released = false;
       try {
-        await waitForReady(child, label);
         const result = await fn();
         await release(child, label);
         released = true;
@@ -2154,10 +2195,14 @@ test('Windows separate-process FileShare locks exercise real EBUSY/EPERM fail-cl
         if (!released) await abortLocker(child);
       }
     };
-    const holdLines = (share) => [
-      `$s = [System.IO.File]::Open($env:LOCK_TARGET, [System.IO.FileMode]::Open, [System.IO.FileAccess]::Read, ${share})`,
+    const readyLines = [
+      '[System.IO.File]::WriteAllText($env:LOCK_READY, "LOCK_READY")',
       '[Console]::Out.WriteLine("LOCK_READY")',
       '[Console]::Out.Flush()',
+    ];
+    const holdLines = (share) => [
+      `$s = [System.IO.File]::Open($env:LOCK_TARGET, [System.IO.FileMode]::Open, [System.IO.FileAccess]::Read, ${share})`,
+      ...readyLines,
       '[void][Console]::In.ReadLine()',
       '$s.Close()',
     ];
@@ -2165,8 +2210,7 @@ test('Windows separate-process FileShare locks exercise real EBUSY/EPERM fail-cl
     // 1. FileShare.None from a separate process: read and write fail closed, original intact, no temp file.
     await withLocker([
       '$s = [System.IO.File]::Open($env:LOCK_TARGET, [System.IO.FileMode]::Open, [System.IO.FileAccess]::ReadWrite, [System.IO.FileShare]::None)',
-      '[Console]::Out.WriteLine("LOCK_READY")',
-      '[Console]::Out.Flush()',
+      ...readyLines,
       '[void][Console]::In.ReadLine()',
       '$s.Close()',
     ], 'FileShare.None', () => {
@@ -2218,8 +2262,7 @@ test('Windows separate-process FileShare locks exercise real EBUSY/EPERM fail-cl
     assert.strictEqual(wf.writePrivateStateFile(statePath, stateV1).ok, true);
     const recoveredWrite = await withLocker([
       '$s = [System.IO.File]::Open($env:LOCK_TARGET, [System.IO.FileMode]::Open, [System.IO.FileAccess]::Read, [System.IO.FileShare]::Read)',
-      '[Console]::Out.WriteLine("LOCK_READY")',
-      '[Console]::Out.Flush()',
+      ...readyLines,
       '[System.Threading.Thread]::Sleep(25)',
       '$s.Close()',
     ], 'transient lock', () => wf.writePrivateStateFile(statePath, stateV2));
