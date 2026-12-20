@@ -1170,25 +1170,50 @@ function nonEmptyString(value) {
   return typeof value === 'string' && value.trim().length > 0;
 }
 
-function evidenceShaLike(value, min = 6) {
-  return typeof value === 'string' && new RegExp(`^[a-f0-9]{${min},64}$`, 'i').test(value);
+// Reviewer/QA integrity digests are full SHA-256 values; commit ids have their own (git) format.
+const EVIDENCE_MAX_ARTIFACT_BYTES = 8 * 1024 * 1024;
+function evidenceSha256(value) {
+  return typeof value === 'string' && /^[a-f0-9]{64}$/i.test(value);
+}
+function evidenceCommitLike(value) {
+  return typeof value === 'string' && /^[a-f0-9]{7,64}$/i.test(value);
 }
 
 function evidenceDateLike(value) {
   return typeof value === 'string' && value.trim().length > 0 && !Number.isNaN(Date.parse(value));
 }
 
-function evidenceArtifactMatches(record, field = 'artifactSha256', pathField = 'artifactPath') {
-  if (!evidenceShaLike(record && record[field])) return { ok: false, reason: `${field} is missing or malformed` };
-  if (!record[pathField]) return { ok: true };
+// An integrity digest without a real artifact proves nothing: the artifact must exist inside the approved
+// evidence root (realpath-contained regular file, bounded size) and its RAW bytes must hash to the full digest.
+// ok:false + notVerified:true means "no artifact to verify" (NOT_EVALUATED); ok:false alone means invalid.
+function evidenceArtifactMatches(record, evidenceRoot, field = 'artifactSha256', pathField = 'artifactPath') {
+  const digest = record && record[field];
+  if (!evidenceSha256(digest)) return { ok: false, reason: `${field} is missing or malformed (a full 64-hex SHA-256 is required)` };
+  const rel = record[pathField];
+  if (!nonEmptyString(rel) || !nonEmptyString(evidenceRoot)) {
+    return { ok: false, notVerified: true, reason: `${pathField} or the evidence root is missing; ${field} is not verified against a real artifact` };
+  }
+  if (rel.includes('\0') || /^(?:[a-z]:|[\\/]{2})/i.test(rel)) return { ok: false, reason: `${pathField} must stay inside the evidence root` };
+  let fd;
   try {
-    const actual = crypto.createHash('sha256').update(fs.readFileSync(record[pathField], 'utf8'), 'utf8').digest('hex');
-    if (!actual.startsWith(String(record[field]).toLowerCase())) {
-      return { ok: false, reason: `${field} does not match ${record[pathField]}` };
+    const root = fs.realpathSync(evidenceRoot);
+    const real = fs.realpathSync(path.resolve(root, rel));
+    const within = path.relative(root, real);
+    if (within === '' || within === '..' || within.startsWith(`..${path.sep}`) || path.isAbsolute(within)) {
+      return { ok: false, reason: `${pathField} escapes the evidence root` };
     }
+    if (!fs.statSync(real).isFile()) return { ok: false, reason: `${pathField} is not a regular file` }; // before open: a FIFO would block
+    fd = fs.openSync(real, 'r');
+    const st = fs.fstatSync(fd);
+    if (!st.isFile()) return { ok: false, reason: `${pathField} is not a regular file` };
+    if (st.size > EVIDENCE_MAX_ARTIFACT_BYTES) return { ok: false, reason: `${pathField} exceeds the ${EVIDENCE_MAX_ARTIFACT_BYTES}-byte evidence limit` };
+    const actual = crypto.createHash('sha256').update(fs.readFileSync(fd)).digest('hex');
+    if (actual !== digest.toLowerCase()) return { ok: false, reason: `${field} does not match ${rel}` };
     return { ok: true };
   } catch {
-    return { ok: false, reason: `evidence artifact is missing or unreadable: ${record[pathField]}` };
+    return { ok: false, reason: `evidence artifact is missing or unreadable: ${rel}` };
+  } finally {
+    if (fd !== undefined) fs.closeSync(fd);
   }
 }
 
@@ -1206,6 +1231,7 @@ function validateAcceptanceEvidence(evidence, context = {}) {
   const reviewsOut = [];
   let qaOut = null;
   let sharedInvalidFlag = false;
+  let artifactUnverified = false;
   const sharedInvalid = (reason) => { sharedInvalidFlag = true; invalid.push(reason); };
   let sharedStaleFlag = false;
   const sharedStalePush = (reason) => { sharedStaleFlag = true; sharedStale.push(reason); };
@@ -1236,14 +1262,14 @@ function validateAcceptanceEvidence(evidence, context = {}) {
     else if (task.taskId !== ctx.taskId) sharedStalePush(`evidence task ${task.taskId} does not match current task ${ctx.taskId}`);
     if (!nonEmptyString(task.contractRevision)) sharedInvalid('evidence.task.contractRevision is missing');
     else if (task.contractRevision !== ctx.contractRevision) sharedStalePush(`evidence contract revision ${task.contractRevision} does not match ${ctx.contractRevision}`);
-    if (!evidenceShaLike(task.contractSha256)) sharedInvalid('evidence.task.contractSha256 is missing or malformed');
+    if (!evidenceSha256(task.contractSha256)) sharedInvalid('evidence.task.contractSha256 is missing or malformed');
     else if (task.contractSha256 !== ctx.contractSha256) sharedStalePush('evidence contract hash does not match the current contract');
   }
   if (!candidate) sharedInvalid('evidence.candidate is missing');
   else {
-    if (!evidenceShaLike(candidate.commitSha, 7)) sharedInvalid('evidence.candidate.commitSha is missing or malformed');
+    if (!evidenceCommitLike(candidate.commitSha)) sharedInvalid('evidence.candidate.commitSha is missing or malformed');
     else if (candidate.commitSha !== ctx.commitSha) sharedStalePush(`evidence candidate ${candidate.commitSha} does not match current candidate ${ctx.commitSha}`);
-    if (!evidenceShaLike(candidate.patchSha256)) sharedInvalid('evidence.candidate.patchSha256 is missing or malformed');
+    if (!evidenceSha256(candidate.patchSha256)) sharedInvalid('evidence.candidate.patchSha256 is missing or malformed');
     else if (ctx.patchSha256 && candidate.patchSha256 !== ctx.patchSha256) sharedStalePush('evidence patch hash does not match the current candidate patch');
   }
 
@@ -1292,8 +1318,12 @@ function validateAcceptanceEvidence(evidence, context = {}) {
       }
       if (!REVIEW_VERDICTS.has(review.verdict)) badReview(`reviewer ${role || index} has unknown verdict ${JSON.stringify(review.verdict)}`);
       if (!evidenceDateLike(review.createdAt)) badReview(`reviewer ${role || index} has missing or invalid createdAt`);
-      const artifact = evidenceArtifactMatches(review);
-      if (!artifact.ok) badReview(`reviewer ${role || index}: ${artifact.reason}`);
+      const artifact = evidenceArtifactMatches(review, ctx.evidenceRoot);
+      if (!artifact.ok) {
+        artifactUnverified = true;
+        if (artifact.notVerified) { notEvaluated.push(`reviewer ${role || index}: ${artifact.reason}`); reviewNotEvaluated = true; }
+        else badReview(`reviewer ${role || index}: ${artifact.reason}`);
+      }
       if (nonEmptyString(review.artifactSha256)) {
         if (seenArtifacts.has(review.artifactSha256)) badReview(`reviewer evidence artifacts are duplicated (${review.artifactSha256})`);
         seenArtifacts.add(review.artifactSha256);
@@ -1354,15 +1384,19 @@ function validateAcceptanceEvidence(evidence, context = {}) {
     if (qaRaw !== undefined && qaRaw !== null) badQa('qa evidence must be an object');
     else { notEvaluated.push('QA evidence is missing'); qaNotEvaluated = true; }
   } else {
-    if (!evidenceShaLike(qa.candidateCommitSha, 7)) badQa('qa.candidateCommitSha is missing or malformed');
+    if (!evidenceCommitLike(qa.candidateCommitSha)) badQa('qa.candidateCommitSha is missing or malformed');
     else if (candidate && qa.candidateCommitSha !== candidate.commitSha) { stale.push('QA evidence tests a different candidate commit'); qaStale = true; }
     else if (qa.candidateCommitSha !== ctx.commitSha) { stale.push('QA evidence does not match the current candidate commit'); qaStale = true; }
     if (!nonEmptyString(qa.environment)) badQa('qa.environment is missing');
     else if (ctx.environment && qa.environment !== ctx.environment) badQa('QA environment does not match the expected environment');
     if (qa.isolated !== true) badQa('qa.isolated must be true with isolation evidence');
     if (!evidenceDateLike(qa.createdAt)) badQa('qa.createdAt is missing or invalid');
-    const artifact = evidenceArtifactMatches(qa);
-    if (!artifact.ok) badQa(`QA evidence: ${artifact.reason}`);
+    const artifact = evidenceArtifactMatches(qa, ctx.evidenceRoot);
+    if (!artifact.ok) {
+      artifactUnverified = true;
+      if (artifact.notVerified) { notEvaluated.push(`QA evidence: ${artifact.reason}`); qaNotEvaluated = true; }
+      else badQa(`QA evidence: ${artifact.reason}`);
+    }
     const commands = Array.isArray(qa.commands) ? qa.commands : null;
     const commandNames = new Set();
     if (!commands || commands.length === 0) badQa('qa.commands must be a non-empty array');
@@ -1478,6 +1512,15 @@ function validateAcceptanceEvidence(evidence, context = {}) {
     reviewEvidenceValid: reviewStatus === 'INVALID' ? false : (reviewsOut.length > 0 ? true : null),
     qaEvidenceValid: qaStatus === 'INVALID' ? false : (qaOut ? true : null),
     reasons,
+    // Separate trust dimensions: schema validity is not authenticity. Reviewer identity, session ids and QA
+    // execution are self-declared in the evidence file; nothing here is cryptographically authenticated.
+    trust: {
+      schema: hasInvalid ? 'INVALID' : 'SCHEMA_VALID',
+      artifactIntegrity: !artifactUnverified && (reviewsOut.length > 0 || qaOut) ? 'ARTIFACT_VERIFIED' : 'NOT_VERIFIED',
+      candidateBinding: staleAll.length > 0 ? 'STALE' : (hasInvalid ? 'NOT_VERIFIED' : 'CANDIDATE_BOUND'),
+      provenance: 'NOT_VERIFIED',
+      limitation: 'reviewer independence and QA execution are self-declared; runtime identity is not authenticated',
+    },
     reviews: reviewsOut,
     qa: qaOut,
   };
@@ -1664,6 +1707,7 @@ function validateApprovalGate(dir, skillScriptPath, { timeoutMs = 30000 } = {}) 
     recordedRevision,
     fileRevision,
     revisionMatch,
+    contractSha256: crypto.createHash('sha256').update(fs.readFileSync(contractPath)).digest('hex'),
     reason,
     rawOutput,
   };
@@ -1855,7 +1899,14 @@ async function runOnce(runtime, key, model, n, outDir, deps = {}) {
     // supplied by the caller because this harness does not author task contracts.
     if (ctx.commitSha === undefined) ctx.commitSha = ver('git', ['rev-parse', 'HEAD']);
     if (ctx.patchSha256 === undefined && patchFile) {
-      ctx.patchSha256 = crypto.createHash('sha256').update(fs.readFileSync(path.join(outDir, patchFile), 'utf8'), 'utf8').digest('hex');
+      ctx.patchSha256 = crypto.createHash('sha256').update(fs.readFileSync(path.join(outDir, patchFile))).digest('hex');
+    }
+    if (ctx.taskId === undefined) ctx.taskId = key;
+    // The task contract is the one the run itself produced (FULL scenarios); without it the binding stays incomplete => NOT_EVALUATED.
+    const contractFile = path.join(dir, 'docs/task-contract.md');
+    if (ctx.contractRevision === undefined && stage.approvalGate?.computedRevision && fs.existsSync(contractFile)) {
+      ctx.contractRevision = stage.approvalGate.computedRevision;
+      ctx.contractSha256 = crypto.createHash('sha256').update(fs.readFileSync(contractFile)).digest('hex');
     }
     return ctx;
   })() });
@@ -2095,6 +2146,64 @@ function summarize(dir) {
         currencies,
       };
     })();
+    // Estimate validity (is THIS record's estimate complete and reconciled?) is independent of comparability
+    // (may these records be pooled/compared?). A valid estimate keeps its number whatever the metadata says;
+    // unknown metadata stays UNKNOWN and never upgrades to COMPARABLE; an estimate is never an invoice.
+    const costComparability = (() => {
+      const known = (v) => (typeof v === 'string' && v.trim() ? v.trim() : (typeof v === 'number' ? String(v) : null));
+      const modelDim = (r, field) => {
+        const per = r.accounting && r.accounting.perModelUsage;
+        if (!per || typeof per !== 'object' || Array.isArray(per)) return null;
+        const vals = Object.values(per).map((m) => known(m && m[field]));
+        return vals.length && vals.every(Boolean) ? [...new Set(vals)].sort().join(',') : null;
+      };
+      const dimsOf = (r) => ({
+        runtimeVersion: known(r.runtime && r.runtime.version),
+        permissions: known(r.permissions),
+        provider: modelDim(r, 'provider'),
+        canonicalModel: modelDim(r, 'canonicalModel'),
+        costBasis: modelDim(r, 'costBasis'),
+        currency: known(r.accounting && r.accounting.cost && r.accounting.cost.currency),
+        scenario: known(r.scenario),
+        cacheCondition: cacheExp(r),
+      });
+      const PROVENANCE = ['provider', 'canonicalModel', 'costBasis'];
+      const valid = rs.filter((r) => recordCost(r) !== null);
+      const rows = valid.map((r) => ({ r, dims: dimsOf(r) }));
+      const dimensions = {};
+      for (const name of Object.keys(dimsOf({}))) {
+        const values = {};
+        for (const row of rows) { const v = row.dims[name] || 'UNKNOWN'; values[v] = (values[v] || 0) + 1; }
+        const distinct = Object.keys(values).filter((v) => v !== 'UNKNOWN');
+        dimensions[name] = { values, status: distinct.length > 1 ? 'DIFFERENT' : (values.UNKNOWN ? 'UNKNOWN' : 'SAME') };
+      }
+      const differing = Object.keys(dimensions).filter((n) => dimensions[n].status === 'DIFFERENT');
+      const unknownDims = Object.keys(dimensions).filter((n) => dimensions[n].status === 'UNKNOWN');
+      let status;
+      const reasons = [];
+      if (rows.length === 0) { status = 'UNKNOWN'; reasons.push('no record has a valid runtime cost estimate'); }
+      else if (differing.length > 0) { status = 'INCOMPARABLE'; reasons.push(`records differ in: ${differing.join(', ')}`); }
+      else if (unknownDims.length === 0) status = 'COMPARABLE';
+      else if (rows.every((row) => PROVENANCE.every((n) => !row.dims[n]))) { status = 'UNKNOWN'; reasons.push(`provenance metadata is missing: ${unknownDims.join(', ')}`); }
+      else { status = 'PARTIAL'; reasons.push(`metadata is unknown for some records: ${unknownDims.join(', ')}`); }
+      // Only records whose every dimension is known and identical share a subgroup that may be aggregated.
+      const subgroups = {};
+      let unclassified = 0;
+      for (const row of rows) {
+        if (Object.values(row.dims).some((v) => !v)) { unclassified += 1; continue; }
+        const g = subgroups[JSON.stringify(row.dims)] ||= { dims: row.dims, costs: [] };
+        g.costs.push(recordCost(row.r));
+      }
+      return {
+        estimateValidity: { ESTIMATE_VALID: valid.length, ESTIMATE_INVALID: rs.length - valid.length },
+        status,
+        reasons,
+        dimensions,
+        comparableSubgroups: Object.values(subgroups).map((g) => ({ dims: g.dims, attempts: g.costs.length, knownCostSumUsd: round4(g.costs.reduce((a, b) => a + b, 0)), medianCostUsd: round4(median(g.costs)) })),
+        unclassifiedValidEstimates: unclassified,
+        providerInvoiceAvailable: false,
+      };
+    })();
     const runtimeEstimatedCostBasis = `${sourceBasis}; all-attempt metrics include PASS/FAIL/BLOCKED/ERROR/TIMEOUT with known cost and are null if any attempt cost is unknown or the denominator is zero; perPass separately covers finished PASS+FAIL attempts only (BLOCKED/ERROR/TIMEOUT excluded from its numerator) divided by scenario passes`;
     const accounting = (() => {
       const withAcct = rs.filter((r) => r.accounting);
@@ -2184,6 +2293,7 @@ function summarize(dir) {
       costCoverage,
       costSourceCounts,
       costProvenance,
+      costComparability,
       accounting,
       cache: { controlled: rs.every((r) => r.cache?.controlled === true), experiment: cacheExp(rs[0]), readShareOfProcessed: { median: median(rs.map(share).filter((v) => v != null)) } },
       // Final-result quality from the run's own verification, not from the agent's claims.
@@ -2209,15 +2319,58 @@ function summarize(dir) {
 }
 
 
+// Post-run acceptance: bind evidence to an already recorded run (the candidate patch only exists after the run).
+// Task, candidate commit/patch and contract identity come from the recorded run, never from the evidence file.
+// The recorded run is read-only; records written before contractSha256 was persisted stay NOT_EVALUATED.
+function reevaluateAcceptance(recordFile, evidenceFile) {
+  const real = fs.realpathSync(recordFile);
+  if (!fs.statSync(real).isFile() || fs.statSync(real).size > EVIDENCE_MAX_ARTIFACT_BYTES) throw new Error(`run record is not a bounded regular file: ${recordFile}`);
+  const rec = JSON.parse(fs.readFileSync(real, 'utf8'));
+  const sc = SCENARIOS[rec.scenario];
+  if (!sc) throw new Error(`run record has unknown scenario ${JSON.stringify(rec.scenario)}`);
+  const { evidence, evidenceRoot } = loadEvidenceFile(evidenceFile);
+  const gate = rec.verification?.stage?.approvalGate;
+  const ctx = { evidenceRoot, taskId: rec.scenario, commitSha: rec.repo?.head };
+  if (rec.artifacts?.patch) {
+    const patch = path.join(path.dirname(real), path.basename(rec.artifacts.patch));
+    if (fs.existsSync(patch)) ctx.patchSha256 = crypto.createHash('sha256').update(fs.readFileSync(patch)).digest('hex');
+  }
+  if (gate?.computedRevision && gate?.contractSha256) { ctx.contractRevision = gate.computedRevision; ctx.contractSha256 = gate.contractSha256; }
+  return evaluateAcceptance({ status: rec.status, checks: rec.verification?.checks || {}, scenario: sc, evidence, evidenceContext: ctx });
+}
+
+// Evidence handoff for the native CLI: one bounded JSON file. Its directory is the only approved artifact root.
+// The file is evidence INPUT, never trusted: acceptance still binds it to this run's task, contract and candidate.
+function loadEvidenceFile(file) {
+  const real = fs.realpathSync(file);
+  const st = fs.statSync(real);
+  if (!st.isFile()) throw new Error(`evidence file is not a regular file: ${file}`);
+  if (st.size > EVIDENCE_MAX_ARTIFACT_BYTES) throw new Error(`evidence file exceeds ${EVIDENCE_MAX_ARTIFACT_BYTES} bytes: ${file}`);
+  let evidence;
+  try { evidence = JSON.parse(fs.readFileSync(real, 'utf8')); } catch (err) { throw new Error(`evidence file is not valid JSON: ${err.message}`); }
+  return { evidence, evidenceRoot: path.dirname(real) };
+}
+
 if (require.main === module) (async () => {
   if (cmd === 'summarize') return summarize(argv[0]);
+  if (cmd === 'accept') {
+    try { console.log(JSON.stringify(reevaluateAcceptance(opt('result'), opt('evidence-file')), null, 2)); } catch (err) { console.error(`usage: run.js accept --result <run-record.json> --evidence-file <json>\n${err.message}`); process.exit(2); }
+    return undefined;
+  }
   const runtime = opt('runtime'); const key = opt('scenario');
-  if (!['claude', 'agy'].includes(runtime) || !SCENARIOS[key]) { console.error('usage: run.js run --runtime claude|agy --scenario Q|C|F --model <id> [--runs N] [--out dir] [--permissions limited|bypass] [--claude-bin path] [--arm skill|direct] [--warm]'); process.exit(2); }
+  if (!['claude', 'agy'].includes(runtime) || !SCENARIOS[key]) { console.error('usage: run.js run --runtime claude|agy --scenario Q|C|F --model <id> [--runs N] [--out dir] [--permissions limited|bypass] [--claude-bin path] [--arm skill|direct] [--warm] [--evidence-file <json>]'); process.exit(2); }
   const outDir = path.resolve(opt('out', path.join(__dirname, '../results/native-e2e'))); fs.mkdirSync(outDir, { recursive: true });
+  let evidenceDeps = {};
+  if (opt('evidence-file')) {
+    try {
+      const { evidence, evidenceRoot } = loadEvidenceFile(opt('evidence-file'));
+      evidenceDeps = { evidence, evidenceContext: { evidenceRoot } };
+    } catch (err) { console.error(err.message); process.exit(2); }
+  }
   for (let n = 1; n <= Number(opt('runs', '1')); n += 1) {
-    const rec = await runOnce(runtime, key, opt('model'), n, outDir, { arm: opt('arm', 'skill'), warm: argv.includes('--warm') });
+    const rec = await runOnce(runtime, key, opt('model'), n, outDir, { arm: opt('arm', 'skill'), warm: argv.includes('--warm'), ...evidenceDeps });
     if (rec.status === 'BLOCKED') { console.error('quota blocked: stopping'); process.exit(3); }
   }
 })();
 
-module.exports = { HOST_ERROR, tokens, claudeAccounting, aggregateAccounting, incrementalTurnAccountings, verifyCumulativeResume, evaluateAcceptance, tokensFromAccounting, analyzeTrace, diffStats, referenceSrcChange, probe, summarize, validateApprovalGate, runOnce, claudeArgs, deniedTool, LIMITED_TOOLS, PERMISSIONS };
+module.exports = { reevaluateAcceptance, loadEvidenceFile, HOST_ERROR, tokens, claudeAccounting, aggregateAccounting, incrementalTurnAccountings, verifyCumulativeResume, evaluateAcceptance, tokensFromAccounting, analyzeTrace, diffStats, referenceSrcChange, probe, summarize, validateApprovalGate, runOnce, claudeArgs, deniedTool, LIMITED_TOOLS, PERMISSIONS };

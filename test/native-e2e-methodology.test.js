@@ -438,7 +438,10 @@ test('runOnce injects structured evidence, derives candidate commit and patch id
   };
   const sha = (s) => crypto.createHash('sha256').update(s).digest('hex');
   const head = gitIn(path.resolve(__dirname, '..'), 'rev-parse', 'HEAD').stdout.trim();
-  const context = { taskId: 'T1', contractRevision: 'rev-abc123', contractSha256: 'a'.repeat(64),
+  const evidenceRoot = fs.mkdtempSync(path.join(os.tmpdir(), 'sf-e2e-evidence-'));
+  projects.push(evidenceRoot);
+  const artifact = (name) => { fs.writeFileSync(path.join(evidenceRoot, name), `${name}\n`); return { artifactPath: name, artifactSha256: sha(`${name}\n`) }; };
+  const context = { evidenceRoot, taskId: 'T1', contractRevision: 'rev-abc123', contractSha256: 'a'.repeat(64),
     environment: 'linux-container', implementationIds: ['impl-agent'], reviewRequired: false, qaRequired: false };
   const evidence = () => ({
     schemaVersion: 1,
@@ -446,13 +449,13 @@ test('runOnce injects structured evidence, derives candidate commit and patch id
     candidate: { commitSha: '0000000', patchSha256: 'b'.repeat(64) },
     reviews: [
       { reviewerRole: 'spec-compliance-reviewer', reviewerId: 'review-spec', runId: 'run-spec', sessionId: 'sess-spec',
-        verdict: 'PASS', artifactSha256: '1'.repeat(64), createdAt: '2026-12-20T00:00:00Z', findings: [] },
+        verdict: 'PASS', ...artifact('r1.md'), createdAt: '2026-12-20T00:00:00Z', findings: [] },
       { reviewerRole: 'quality-unslop-reviewer', reviewerId: 'review-quality', runId: 'run-quality', sessionId: 'sess-quality',
-        verdict: 'PASS', artifactSha256: '2'.repeat(64), createdAt: '2026-12-20T00:00:00Z', findings: [] },
+        verdict: 'PASS', ...artifact('r2.md'), createdAt: '2026-12-20T00:00:00Z', findings: [] },
     ],
     qa: {
       candidateCommitSha: '0000000', environment: 'linux-container', isolated: true, createdAt: '2026-12-20T00:00:00Z',
-      artifactSha256: '3'.repeat(64), commands: [{ name: 'unit', command: 'npm test', exitCode: 0 }],
+      ...artifact('qa.txt'), commands: [{ name: 'unit', command: 'npm test', exitCode: 0 }],
       requiredChecks: ['unit'], testSummary: { tests: 6, pass: 6, fail: 0 }, verdict: 'PASS',
     },
   });

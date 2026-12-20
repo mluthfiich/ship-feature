@@ -1935,7 +1935,16 @@ test('N=10 historical baseline copies summarize with both cost scopes and leave 
 const EVIDENCE_HASH = 'a'.repeat(64);
 const EVIDENCE_PATCH = 'b'.repeat(64);
 const EVIDENCE_COMMIT = 'abcdef1234567';
+// Real artifact files inside an approved evidence root: a digest without a real artifact is never verified.
+const EVIDENCE_ROOT = fs.mkdtempSync(path.join(os.tmpdir(), 'sf-evidence-root-'));
+process.on('exit', () => fs.rmSync(EVIDENCE_ROOT, { recursive: true, force: true }));
+const evidenceArtifact = (name) => {
+  const content = Buffer.from(`${name} artifact bytes\n\u00ff\u0000`, 'latin1');
+  fs.writeFileSync(path.join(EVIDENCE_ROOT, name), content);
+  return { artifactPath: name, artifactSha256: crypto.createHash('sha256').update(content).digest('hex') };
+};
 const evidenceContext = (over = {}) => ({
+  evidenceRoot: EVIDENCE_ROOT,
   taskId: 'T1', contractRevision: 'rev-abc123', contractSha256: EVIDENCE_HASH, commitSha: EVIDENCE_COMMIT,
   patchSha256: EVIDENCE_PATCH, environment: 'linux-container', implementationIds: ['impl-agent'], reviewRequired: true, qaRequired: true,
   ...over,
@@ -1946,13 +1955,13 @@ const validEvidence = () => ({
   candidate: { commitSha: EVIDENCE_COMMIT, patchSha256: EVIDENCE_PATCH },
   reviews: [
     { reviewerRole: 'spec-compliance-reviewer', reviewerId: 'review-spec', runId: 'run-spec', sessionId: 'sess-spec',
-      verdict: 'PASS', artifactSha256: '1'.repeat(64), createdAt: '2026-12-20T00:00:00Z', findings: [] },
+      verdict: 'PASS', ...evidenceArtifact('review-spec.md'), createdAt: '2026-12-20T00:00:00Z', findings: [] },
     { reviewerRole: 'quality-unslop-reviewer', reviewerId: 'review-quality', runId: 'run-quality', sessionId: 'sess-quality',
-      verdict: 'PASS', artifactSha256: '2'.repeat(64), createdAt: '2026-12-20T00:00:00Z', findings: [] },
+      verdict: 'PASS', ...evidenceArtifact('review-quality.md'), createdAt: '2026-12-20T00:00:00Z', findings: [] },
   ],
   qa: {
     candidateCommitSha: EVIDENCE_COMMIT, environment: 'linux-container', isolated: true, createdAt: '2026-12-20T00:00:00Z',
-    artifactSha256: '3'.repeat(64), commands: [{ name: 'unit', command: 'npm test', exitCode: 0 }],
+    ...evidenceArtifact('qa-log.txt'), commands: [{ name: 'unit', command: 'npm test', exitCode: 0 }],
     requiredChecks: ['unit'], testSummary: { tests: 5, pass: 5, fail: 0 }, verdict: 'PASS',
   },
 });
@@ -2182,27 +2191,52 @@ test('acceptance v4: malformed, duplicated, non-independent, unverified, or mism
   expectInvalid('implementation independence', null, /reviewer review-spec is also an implementation agent; independence is not established/, { implementationIds: ['impl-agent', 'review-spec'] });
   expectInvalid('reused runId', (ev) => { ev.reviews[1].runId = ev.reviews[0].runId; }, /review runId run-spec is reused across review evidence/);
   expectInvalid('reused sessionId', (ev) => { ev.reviews[1].sessionId = ev.reviews[0].sessionId; }, /review sessionId sess-spec is reused across review evidence/);
-  expectInvalid('duplicate artifact hash', (ev) => { ev.reviews[1].artifactSha256 = ev.reviews[0].artifactSha256; }, /reviewer evidence artifacts are duplicated \(111111111111/);
+  expectInvalid('duplicate artifact hash', (ev) => { Object.assign(ev.reviews[1], { artifactPath: ev.reviews[0].artifactPath, artifactSha256: ev.reviews[0].artifactSha256 }); }, /reviewer evidence artifacts are duplicated \(/);
   expectInvalid('malformed review artifact hash', (ev) => { ev.reviews[0].artifactSha256 = 'xyz'; }, /reviewer spec-compliance-reviewer: artifactSha256 is missing or malformed/);
   expectInvalid('missing review createdAt', (ev) => { delete ev.reviews[0].createdAt; }, /reviewer spec-compliance-reviewer has missing or invalid createdAt/);
   expectInvalid('unknown review verdict', (ev) => { ev.reviews[0].verdict = 'MAYBE'; }, /reviewer spec-compliance-reviewer has unknown verdict "MAYBE"/);
   expectInvalid('review verdict INVALID', (ev) => { ev.reviews[0].verdict = 'INVALID'; }, /reviewer spec-compliance-reviewer reported INVALID/);
 
-  const missingArtifact = path.join(os.tmpdir(), `sf-v4-missing-${process.pid}-${Date.now()}.md`);
-  expectInvalid('missing artifact file', (ev) => { ev.reviews[0].artifactPath = missingArtifact; }, /evidence artifact is missing or unreadable/);
-  const tempFile = path.join(os.tmpdir(), `sf-v4-artifact-${process.pid}-${Date.now()}.md`);
-  fs.writeFileSync(tempFile, 'review artifact content\n', 'utf8');
+  expectInvalid('missing artifact file', (ev) => { ev.reviews[0].artifactPath = 'does-not-exist.md'; }, /evidence artifact is missing or unreadable/);
+  expectInvalid('truncated artifact hash (12 hex)', (ev) => { ev.reviews[0].artifactSha256 = ev.reviews[0].artifactSha256.slice(0, 12); }, /full 64-hex SHA-256 is required/);
+  expectInvalid('65-char artifact hash', (ev) => { ev.reviews[0].artifactSha256 += 'a'; }, /full 64-hex SHA-256 is required/);
+  expectInvalid('non-hex artifact hash', (ev) => { ev.reviews[0].artifactSha256 = 'z'.repeat(64); }, /full 64-hex SHA-256 is required/);
+  expectInvalid('mismatched raw-byte digest', (ev) => { ev.reviews[0].artifactSha256 = crypto.createHash('sha256').update('different content').digest('hex'); }, /artifactSha256 does not match/);
+  // Decoded-UTF-8 hashing would differ from raw bytes for this binary artifact; raw bytes must verify.
+  assert.strictEqual(evalMutation().evidenceStatus, 'PASS');
+  assert.strictEqual(evalMutation().fullyAcceptedTaskStatus, 'ACCEPTED');
+  // A valid-looking digest with no artifact (or no approved root) is NOT verified evidence.
+  for (const [label, mutate, ctxOver] of [
+    ['no artifactPath', (ev) => { delete ev.reviews[0].artifactPath; }],
+    ['no artifactPath on QA', (ev) => { delete ev.qa.artifactPath; }],
+    ['no evidence root', null, { evidenceRoot: undefined }],
+  ]) {
+    const r = evalMutation(mutate, ctxOver);
+    assert.strictEqual(r.evidenceStatus, 'NOT_EVALUATED', label);
+    assert.strictEqual(r.fullyAcceptedTask, false, label);
+    assert.match(r.evidenceReasons.join('\n'), /not verified against a real artifact/, label);
+  }
+  // Path confinement: traversal, absolute outside root, drive/UNC, symlink escape, directory, oversize.
+  const outside = path.join(os.tmpdir(), `sf-outside-${process.pid}.md`);
+  fs.writeFileSync(outside, 'outside\n');
+  const outsideHash = crypto.createHash('sha256').update('outside\n').digest('hex');
+  fs.symlinkSync(outside, path.join(EVIDENCE_ROOT, 'escape-link.md'));
+  fs.mkdirSync(path.join(EVIDENCE_ROOT, 'a-dir'), { recursive: true });
+  fs.writeFileSync(path.join(EVIDENCE_ROOT, 'big.bin'), Buffer.alloc(8 * 1024 * 1024 + 1));
   try {
-    const wrongHash = crypto.createHash('sha256').update('different content').digest('hex');
-    expectInvalid('mismatched artifact hash', (ev) => {
-      ev.reviews[0].artifactPath = tempFile; ev.reviews[0].artifactSha256 = wrongHash;
-    }, /artifactSha256 does not match/);
-    const matchingHash = crypto.createHash('sha256').update('review artifact content\n').digest('hex');
-    const matched = evalMutation((ev) => { ev.reviews[0].artifactPath = tempFile; ev.reviews[0].artifactSha256 = matchingHash; });
-    assert.strictEqual(matched.evidenceStatus, 'PASS');
-    assert.strictEqual(matched.fullyAcceptedTaskStatus, 'ACCEPTED');
+    for (const [label, artifactPath, pattern] of [
+      ['traversal', `..${path.sep}${path.basename(outside)}`, /escapes the evidence root/],
+      ['absolute outside root', outside, /escapes the evidence root/],
+      ['windows drive', 'C:\\evidence\\r.md', /must stay inside the evidence root/],
+      ['UNC', '\\\\server\\share\\r.md', /must stay inside the evidence root/],
+      ['symlink escape', 'escape-link.md', /escapes the evidence root/],
+      ['directory', 'a-dir', /not a regular file/],
+      ['oversize', 'big.bin', /evidence limit/],
+    ]) {
+      expectInvalid(label, (ev) => { ev.reviews[0].artifactPath = artifactPath; ev.reviews[0].artifactSha256 = outsideHash; }, pattern);
+    }
   } finally {
-    fs.rmSync(tempFile, { force: true });
+    fs.rmSync(outside, { force: true });
   }
 
   expectInvalid('findings not array', (ev) => { ev.reviews[0].findings = 'none'; }, /findings must be an array/);
@@ -2229,6 +2263,7 @@ test('acceptance v4: malformed, duplicated, non-independent, unverified, or mism
   expectInvalid('qa not isolated', (ev) => { ev.qa.isolated = false; }, /qa\.isolated must be true with isolation evidence/);
   expectInvalid('qa createdAt invalid', (ev) => { ev.qa.createdAt = 'not-a-date'; }, /qa\.createdAt is missing or invalid/);
   expectInvalid('qa artifact malformed', (ev) => { ev.qa.artifactSha256 = 'nope'; }, /QA evidence: artifactSha256 is missing or malformed/);
+  expectInvalid('qa artifact truncated', (ev) => { ev.qa.artifactSha256 = ev.qa.artifactSha256.slice(0, 12); }, /QA evidence: artifactSha256 is missing or malformed/);
   expectInvalid('qa commands empty', (ev) => { ev.qa.commands = []; }, /qa\.commands must be a non-empty array/);
   expectInvalid('qa command not object', (ev) => { ev.qa.commands = [null]; }, /qa\.commands\[0\] must be an object/);
   expectInvalid('qa command name missing', (ev) => { ev.qa.commands[0].name = ''; }, /qa\.commands\[0\]\.name is missing/);
@@ -2440,4 +2475,73 @@ test('resume v4: per-model metadata changes across resume snapshots make cumulat
     assert.strictEqual(ok.status, 'VERIFIED', field);
     assert.strictEqual(ok.checks.perModelMetadataConsistent, true, field);
   }
+});
+
+test('summary v5.1: estimate validity is independent of cost comparability; unknown metadata stays UNKNOWN', () => {
+  const rows = (records) => {
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'sf-v51-costcmp-'));
+    try {
+      records.forEach((rec, i) => fs.writeFileSync(path.join(dir, `record-${i}.json`), JSON.stringify(rec)));
+      return readSummaryRows(dir);
+    } finally { fs.rmSync(dir, { recursive: true, force: true }); }
+  };
+  const META = { provider: 'firstParty', costBasis: 'list', canonicalModel: 'claude-sonnet-5-5' };
+  const rec = (cost, { meta = META, version = '2.1.0', permissions = 'limited', currency = 'USD', status = 'PASS' } = {}) => {
+    const accounting = summaryAccountingV3({ cost });
+    accounting.perModelUsage = { m: { ...accounting.perModelUsage.m, ...meta } };
+    accounting.cost = { ...accounting.cost, currency };
+    return { ...summaryRecV3({ status, cost, accounting, acceptance: summaryAccept('Q', status) }), runtime: { name: 'claude', version }, permissions };
+  };
+  const cmp = (records) => { const r = rows(records); assert.strictEqual(r.length, 1); return r[0]; };
+
+  const same = cmp([rec(0.1), rec(0.3)]);
+  assert.strictEqual(same.costComparability.status, 'COMPARABLE');
+  assert.deepStrictEqual(same.costComparability.estimateValidity, { ESTIMATE_VALID: 2, ESTIMATE_INVALID: 0 });
+  assert.strictEqual(same.costComparability.comparableSubgroups.length, 1);
+  assert.strictEqual(same.costComparability.comparableSubgroups[0].attempts, 2);
+  assert.strictEqual(same.costComparability.comparableSubgroups[0].knownCostSumUsd, 0.4);
+  assert.strictEqual(same.costComparability.providerInvoiceAvailable, false);
+
+  for (const [dim, over] of [
+    ['canonicalModel', { meta: { ...META, canonicalModel: 'claude-haiku-5-5' } }],
+    ['provider', { meta: { ...META, provider: 'bedrock' } }],
+    ['costBasis', { meta: { ...META, costBasis: 'batch' } }],
+    ['currency', { currency: 'EUR' }],
+    ['runtimeVersion', { version: '2.2.0' }],
+    ['permissions', { permissions: 'bypass' }],
+  ]) {
+    const r = cmp([rec(0.1), rec(0.3, over)]);
+    assert.strictEqual(r.costComparability.status, 'INCOMPARABLE', dim);
+    assert.strictEqual(r.costComparability.dimensions[dim].status, 'DIFFERENT', dim);
+    assert.strictEqual(r.costComparability.comparableSubgroups.length, 2, dim);
+    assert.strictEqual(r.costComparability.estimateValidity.ESTIMATE_VALID, 2, `${dim}: estimates stay valid`);
+    assert.strictEqual(r.costCoverage.knownCostSumUsd, 0.4, `${dim}: legacy totals unchanged`);
+  }
+
+  // Missing provider only: numeric estimate kept, comparability PARTIAL, never promoted to COMPARABLE.
+  const partial = cmp([rec(0.1), rec(0.3, { meta: { costBasis: 'list', canonicalModel: 'claude-sonnet-5-5' } })]);
+  assert.strictEqual(partial.costComparability.status, 'PARTIAL');
+  assert.strictEqual(partial.costComparability.dimensions.provider.status, 'UNKNOWN');
+  assert.strictEqual(partial.costComparability.unclassifiedValidEstimates, 1);
+  assert.strictEqual(partial.costCoverage.knownCostSumUsd, 0.4);
+
+  // No provenance metadata at all: UNKNOWN, estimate still valid.
+  const unknown = cmp([rec(0.1, { meta: {} }), rec(0.3, { meta: {} })]);
+  assert.strictEqual(unknown.costComparability.status, 'UNKNOWN');
+  assert.strictEqual(unknown.costComparability.estimateValidity.ESTIMATE_VALID, 2);
+  assert.strictEqual(unknown.costCoverage.knownCostSumUsd, 0.4);
+
+  // Invalid estimate (withheld cost) is counted separately and never makes the group comparable.
+  const invalid = cmp([{ ...summaryRecV3({ status: 'PASS', cost: 0.1, accounting: summaryAccountingV3({ cost: 0.1, status: 'UNKNOWN' }), acceptance: summaryAccept('Q', 'PASS') }), runtime: { name: 'claude', version: '2.1.0' }, permissions: 'limited' }]);
+  assert.deepStrictEqual(invalid.costComparability.estimateValidity, { ESTIMATE_VALID: 0, ESTIMATE_INVALID: 1 });
+  assert.strictEqual(invalid.costComparability.status, 'UNKNOWN');
+
+  // Historical v2/v3-legacy records stay readable and report UNKNOWN comparability.
+  const legacy = cmp([summaryLegacyRec({ totals: { runtimeEstimatedCostUsd: 0.2 } }), summaryLegacyRec({ totals: { runtimeEstimatedCostUsd: 0.4 } })]);
+  assert.strictEqual(legacy.costComparability.status, 'UNKNOWN');
+  assert.strictEqual(legacy.costComparability.estimateValidity.ESTIMATE_VALID, 2);
+
+  // Different scenarios are never pooled into one group at all.
+  const mixed = rows([rec(0.1), { ...rec(0.3), scenario: 'C', profile: 'COORDINATED' }]);
+  assert.strictEqual(mixed.length, 2);
 });

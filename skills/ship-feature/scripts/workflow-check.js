@@ -38,74 +38,45 @@ const TASK_CATEGORIES = new Set([
 const VALID_PROFILES = new Set(['QUICK', 'COORDINATED', 'FULL']);
 const VALID_RISK_LEVELS = new Set(['LOW', 'MEDIUM', 'HIGH', 'CRITICAL']);
 
+// Structured clarification replies (bound to the unresolved operation by resumeAfterClarification).
+const DOC_ONLY_REPLY_RE = /^(?:(?:only\s+|just\s+|hanya\s+|cukup\s+)?(?:doc|docs|documentation|readme|dokumentasi)(?:\s+only|\s+saja)?|(?:just\s+|only\s+|hanya\s+|cukup\s+)?(?:document|dokumentasikan)(?:\s+(?:it|only|saja|existing|the\s+existing(?:\s+one)?))?)[!.?]*$/i;
+const BOTH_OR_IMPL_REPLY_RE = /^(?:both|keduanya|dua-duanya|(?:doc(?:s)?|dokumentasi)\s*(?:\+|and|dan|&)\s*(?:code|kode|impl(?:ement(?:ation|asi)?)?)|(?:code|kode|impl(?:ement(?:ation|asi)?))\s*(?:\+|and|dan|&)\s*(?:doc(?:s)?|dokumentasi)|(?:implement(?:asikan)?|code)\s+(?:and\s+document|dan\s+dokumentasikan|as\s+well|juga|too)|(?:also\s+)?implement(?:asikan)?(?:\s+(?:it|them|as\s+well|juga|too))?)[!.?]*$/i;
+const READ_ONLY_REPLY_RE = /^(?:(?:only\s+|just\s+|cukup\s+|hanya\s+)?(?:read[- ]?only|inspect|explain|analyze|analysis|check|analisis|jelaskan|periksa)(?:\s+(?:it|only|saja))?)[!.?]*$/i;
+const SKIP_REPLY_RE = /^(?:skip(?:\s+it)?|ignore(?:\s+it)?|drop(?:\s+it)?|omit(?:\s+it)?|cancel(?:\s+that)?|tidak\s+perlu|abaikan(?:\s+saja)?|lewati(?:\s+saja)?)[!.?]*$/i;
+
+const WAIT_REPLIES = new Set([
+  'wait', 'pause', 'hold on', 'not now', 'later', 'maybe later', 'come back later', 'resume later',
+  'defer', 'defer this', 'nanti', 'nanti saja', 'nanti dulu', 'tunda', 'tunda dulu', 'tunggu dulu',
+  'jangan dulu', 'jangan sekarang', 'belum sekarang', 'lanjut nanti', 'saya lanjut nanti',
+]);
+const RESUME_REPLIES = new Set([
+  'resume', 'continue', 'continue now', 'proceed', 'lanjut', 'lanjutkan', 'teruskan', 'mulai lagi',
+]);
+const STILL_AMBIGUOUS_REPLIES = new Set([
+  'yes', 'yeah', 'yep', 'ok', 'okay', 'sure', 'ya', 'iya', 'oke', 'either', 'maybe', 'terserah',
+  'bebas', 'not sure', 'belum yakin',
+]);
+
 /**
- * Classify a clarification reply into WAIT, RESUME, or STILL_AMBIGUOUS.
- * Normalizes input: trim, collapse repeated whitespace, lowercase.
- * Returns 'WAIT', 'RESUME', 'STILL_AMBIGUOUS', or null (for explicit clarification).
+ * Canonical classifier for a reply to a clarification question. Each reply gets exactly one class:
+ * WAIT (pure defer), RESUME (pure reopen), STILL_AMBIGUOUS (bare confirmation), EXPLICIT_CLARIFICATION
+ * (real scope/intent), or UNRECOGNIZED. Pure replies use exact match after trimming, case-folding,
+ * whitespace collapsing and stripping terminal punctuation; "wait, but explain X" is never a pure WAIT.
  */
 function classifyClarificationReply(reply) {
-  if (typeof reply !== 'string') return null;
-  // Normalize: trim, collapse repeated whitespace, lowercase
-  const normalized = reply.trim().replace(/\s+/g, ' ').toLowerCase();
-  if (normalized.length === 0) return null;
-
-  // WAIT / DEFER responses
-  const waitResponses = new Set([
-    'wait', 'pause', 'hold on', 'not now', 'later',
-    'maybe later', 'come back later', 'resume later',
-    'defer', 'defer this', 'nanti', 'nanti saja',
-    'tunda', 'tunda dulu', 'jangan dulu',
-    'belum sekarang', 'lanjut nanti', 'saya lanjut nanti'
-  ]);
-
-  // RESUME responses
-  const resumeResponses = new Set([
-    'resume', 'continue', 'continue now', 'proceed',
-    'lanjut', 'lanjutkan', 'teruskan', 'mulai lagi'
-  ]);
-
-  // STILL AMBIGUOUS responses (non-disambiguating)
-  const stillAmbiguousResponses = new Set([
-    'yes', 'okay', 'sure', 'ya', 'iya', 'oke', 'terserah',
-    'belum yakin'
-  ]);
-
-  if (waitResponses.has(normalized)) {
-    return 'WAIT';
+  if (typeof reply !== 'string') return 'UNRECOGNIZED';
+  const raw = reply.trim().replace(/\s+/g, ' ');
+  const normalized = raw.toLowerCase().replace(/[!.?]+$/, '').trim();
+  if (!normalized) return 'UNRECOGNIZED';
+  if (WAIT_REPLIES.has(normalized)) return 'WAIT';
+  if (RESUME_REPLIES.has(normalized)) return 'RESUME';
+  if (STILL_AMBIGUOUS_REPLIES.has(normalized) || /^both\?$/i.test(raw)) return 'STILL_AMBIGUOUS';
+  if ([DOC_ONLY_REPLY_RE, BOTH_OR_IMPL_REPLY_RE, READ_ONLY_REPLY_RE, SKIP_REPLY_RE].some((re) => re.test(raw))) {
+    return 'EXPLICIT_CLARIFICATION';
   }
-  if (resumeResponses.has(normalized)) {
-    return 'RESUME';
-  }
-  if (stillAmbiguousResponses.has(normalized)) {
-    return 'STILL_AMBIGUOUS';
-  }
-
-  // Check for explicit clarification text (contains action verbs)
-  // e.g. "implement it", "document only" - these are not pure WAIT/RESUME/AMBIGUOUS
-  const explicitClarificationPatterns = [
-    /implement/i, /document/i, /edit/i, /code/i,
-    /fix/i, /change/i, /modify/i
-  ];
-  for (const pattern of explicitClarificationPatterns) {
-    if (pattern.test(normalized)) {
-      return null; // explicit clarification, not a pure defer/resume/ambiguous
-    }
-  }
-
-  return null; // unrecognized response
+  return classifyIntent(raw).requiresClarification ? 'UNRECOGNIZED' : 'EXPLICIT_CLARIFICATION';
 }
 
-/**
- * Updated WAIT/DEFER response handling.
- * When WAIT: preserves all clauses, marks DEFERRED state.
- * When RESUME: preserves all clauses for resumption.
- * When STILL_AMBIGUOUS: preserves all clauses, keeps ambiguity gate active.
- * Never replaces the original user intent.
- */
-const WAIT_REPLY_RE =
-  /^(?:wait|pause|later|tidak\s+sela|sekali\s+lalu|maybe\s+later|(?:saya\s+)?mau\s+ lagi|(?:ya\s+)?mungkin\s+ nanti|put off|come\s+back|resume\s+ later)[!.?]*\$/i;
-
-/** Old regex kept for reference; use classifyClarificationReply() instead. */
 const RISK_ORDER = { LOW: 0, MEDIUM: 1, HIGH: 2, CRITICAL: 3 };
 const PROFILE_ORDER = { QUICK: 0, COORDINATED: 1, FULL: 2 };
 const INVOCATION_USAGE = [
@@ -2375,7 +2346,7 @@ function readWorkspaceFile(workspaceDir, rel) {
 function recordedArtifactHash(state, kind) {
   const row = state.artifacts && state.artifacts[kind];
   if (!row) return null;
-  const match = /sha256:([a-f0-9]{64})/i.exec(row.detail || '');
+  const match = /sha256:([a-f0-9]{6,64})/i.exec(row.detail || '');
   return match ? match[1].toLowerCase() : null;
 }
 
@@ -4797,11 +4768,6 @@ function resumeAfterClarification(recoveryState, clarificationText) {
     };
   };
 
-  const STILL_AMBIGUOUS_REPLY_RE = /^(?:yes|yeah|yep|ok|okay|sure|ya|iya|oke|lanjut|continue|proceed|either|maybe|terserah|bebas|not\s+sure|belum\s+yakin|both\?)[!.?]*$/i;
-  const DOC_ONLY_REPLY_RE = /^(?:(?:only\s+|just\s+|hanya\s+|cukup\s+)?(?:doc|docs|documentation|readme|dokumentasi)(?:\s+only|\s+saja)?|(?:just\s+|only\s+|hanya\s+|cukup\s+)?(?:document|dokumentasikan)(?:\s+(?:it|only|saja|existing|the\s+existing(?:\s+one)?))?)[!.?]*$/i;
-  const BOTH_OR_IMPL_REPLY_RE = /^(?:both|keduanya|dua-duanya|(?:doc(?:s)?|dokumentasi)\s*(?:\+|and|dan|&)\s*(?:code|kode|impl(?:ement(?:ation|asi)?)?)|(?:code|kode|impl(?:ement(?:ation|asi)?))\s*(?:\+|and|dan|&)\s*(?:doc(?:s)?|dokumentasi)|(?:implement(?:asikan)?|code)\s+(?:and\s+document|dan\s+dokumentasikan|as\s+well|juga|too)|(?:also\s+)?implement(?:asikan)?(?:\s+(?:it|them|as\s+well|juga|too))?)[!.?]*$/i;
-  const READ_ONLY_REPLY_RE = /^(?:(?:only\s+|just\s+|cukup\s+|hanya\s+)?(?:read[- ]?only|inspect|explain|analyze|analysis|check|analisis|jelaskan|periksa)(?:\s+(?:it|only|saja))?)[!.?]*$/i;
-  const SKIP_REPLY_RE = /^(?:skip(?:\s+it)?|ignore(?:\s+it)?|drop(?:\s+it)?|omit(?:\s+it)?|cancel(?:\s+that)?|tidak\s+perlu|abaikan(?:\s+saja)?|lewati(?:\s+saja)?)[!.?]*$/i;
   const PRONOUN_RE = /\b(?:it|them|this|that|itu|tersebut)\b/i;
   const WAIT_REPLY_RE = /^(?:wait|pause|later|tidak\s+sela|sekali\s+lalu|maybe\s+later|(?:saya\s+)?mau\s+ lagi|(?:ya\s+)?mungkin\s+ nanti|put off|come\s+back|resume\s+ later)[!.?]*\$/i;
 
@@ -4811,10 +4777,16 @@ function resumeAfterClarification(recoveryState, clarificationText) {
     entry.kind === 'ambiguous' ? buildFn(entry, extractMeta(entry)) : [entry.clause]
   ));
 
+  // Classified exactly once; WAIT / RESUME / bare confirmations / unrecognized text never replace or
+  // authorize the original operations, they only keep (or defer) the ambiguity gate.
+  const replyClass = classifyClarificationReply(clarified);
+  const wasDeferred = recoveryState.status === 'DEFERRED';
+  if (replyClass === 'WAIT' && unresolvedIndices.length === 0) {
+    // Nothing is pending: do not revive an obsolete ambiguity and never dispatch on WAIT.
+    return { ok: true, status: 'RESOLVED', requiresClarification: false, selectedAgents: [], resolvedPrompt: ordered.map((o) => o.clause).join('; ') };
+  }
   let finalClauses = [];
-  if (STILL_AMBIGUOUS_REPLY_RE.test(clarified)) {
-    // Non-disambiguating reply ("yes", "ok", "lanjut"): keep every original clause intact
-    // so the ambiguity gate remains active with original unresolvedOperations + riskFloor.
+  if (replyClass !== 'EXPLICIT_CLARIFICATION') {
     finalClauses = ordered.map((o) => o.clause);
   } else if (DOC_ONLY_REPLY_RE.test(clarified)) {
     finalClauses = rewriteAmbiguous((_e, { targetLabel, docLabel }) => [
@@ -4831,34 +4803,9 @@ function resumeAfterClarification(recoveryState, clarificationText) {
       hasPreservedNonAmbiguous ? [] : [`Do not modify ${targetLabel}`]
     ));
   } else {
-    // Classify the clarification reply using the new response classifier
-    const replyClassification = classifyClarificationReply(clarified);
-
-    if (replyClassification === 'WAIT') {
-      // WAIT/DEFER response: preserve all current clauses and mark for later resumption
-      // The ambiguity gate stays active; no clauses are removed or implemented
-      // Mark the intent as DEFERRED with recovery state preservation
-      finalClauses = ordered.map((o) => o.clause);
-    } else if (replyClassification === 'RESUME') {
-      // RESUME response: preserve all clauses for resumption
-      finalClauses = ordered.map((o) => o.clause);
-    } else if (replyClassification === 'STILL_AMBIGUOUS') {
-      // Non-disambiguating reply: keep every original clause intact
-      // so the ambiguity gate remains active with original unresolvedOperations + riskFloor.
-      finalClauses = ordered.map((o) => o.clause);
-    } else if (replyClassification === null) {
-      // Explicit clarification or unrecognized response: fall through to
-      // the existing clarification text handling below
-    } else {
-      // Unknown classification: treat as explicit clarification
-    }
-  }
-
-  // Check for STILL_AMBIGUOUS reply using the old regex as fallback
-  if (STILL_AMBIGUOUS_REPLY_RE.test(clarified) && replyClassification !== 'WAIT' && replyClassification !== 'RESUME') {
-    // Explicit or pronoun-bound clarification text: substitute pronouns with targetLabel
-    // when no concrete domain noun is named, replace addressed ambiguous slot(s) in-place,
-    // and keep unaddressed ambiguous operations when multiple existed.
+    // Explicit clarification text: substitute pronouns with targetLabel when no concrete domain
+    // noun is named, replace addressed ambiguous slot(s) in-place, and keep unaddressed ambiguous
+    // operations when multiple existed.
     let usedClarified = false;
     const clarifiedHasMultiTarget = unresolvedIndices.length > 1;
     const clarifiedLow = clarified.toLowerCase();
@@ -4935,6 +4882,15 @@ function resumeAfterClarification(recoveryState, clarificationText) {
   });
   if (routed.ok) {
     routed.resolvedPrompt = combinedPrompt;
+    if (routed.requiresClarification && routed.recoveryState) {
+      // AMBIGUOUS+WAIT -> DEFERRED; DEFERRED stays DEFERRED on WAIT/unknown/bare replies and only
+      // RESUME or a real clarification reopens it (to AMBIGUOUS, never to implementation).
+      const deferred = replyClass === 'WAIT' || (wasDeferred && (replyClass === 'UNRECOGNIZED' || replyClass === 'STILL_AMBIGUOUS'));
+      routed.status = deferred ? 'DEFERRED' : 'AMBIGUOUS';
+      Object.assign(routed.recoveryState, deferred
+        ? { status: 'DEFERRED', resumeRequired: true, originalIntentPreserved: true, ambiguityPending: true }
+        : { status: 'AMBIGUOUS' });
+    }
   }
   return routed;
 }
@@ -5068,6 +5024,12 @@ function compactRecoveryState(recoveryState) {
     profile: recoveryState.profile,
     riskFloor: recoveryState.riskFloor,
   };
+  if (recoveryState.status === 'DEFERRED' || recoveryState.status === 'AMBIGUOUS') slim.status = recoveryState.status;
+  if (recoveryState.status === 'DEFERRED') {
+    slim.resumeRequired = true;
+    slim.originalIntentPreserved = true;
+    slim.ambiguityPending = true;
+  }
   if (recoveryState.prdPath) slim.prdPath = recoveryState.prdPath;
   if (Array.isArray(recoveryState.affectedPaths) && recoveryState.affectedPaths.length > 0) {
     slim.affectedPaths = recoveryState.affectedPaths;
@@ -5092,6 +5054,13 @@ function compactRecoveryState(recoveryState) {
 }
 
 const MANAGED_STATE_MARKER = 'ship-feature-recovery-state-v1';
+
+// Never persist a recovery state that cannot reconstruct the original intent.
+function incompleteRecoveryStateError(rs) {
+  const filled = (v) => Array.isArray(v) && v.length > 0;
+  if (rs && typeof rs === 'object' && filled(rs.orderedOperations) && filled(rs.unresolvedOperations)) return null;
+  return { ok: false, errorCode: 'RECOVERY_STATE_INCOMPLETE', error: 'Clarification is required but no complete recovery state is available; refusing to write an empty state file.' };
+}
 
 function readStateFileSafely(filePath, fsImpl = fs) {
   const statOpts = fsImpl === fs ? { bigint: true } : undefined;
@@ -5317,6 +5286,7 @@ function emitRouteDecision(out, { includeBrief = false, compact = false, taskTex
     if (out.prdPath) slim.prdPath = out.prdPath;
     if (out.resolvedPrompt) slim.resolvedPrompt = out.resolvedPrompt;
     if (out.requiresClarification) slim.requiresClarification = true;
+    if (out.status) slim.status = out.status;
     if (out.directOrchestrator) slim.directOrchestrator = out.directOrchestrator;
     if (out.clarificationQuestion) slim.clarificationQuestion = out.clarificationQuestion;
     if (out.pendingAgents && out.pendingAgents.length > 0) slim.pendingAgents = out.pendingAgents;
@@ -5505,33 +5475,20 @@ function main(argv) {
     const { usage: _omitUsage, ...compactParsed } = parsed;
     const out = { ...compactParsed, ...routed };
     let stateFileWritten = null;
-    const shouldWriteState = writeStatePath && (routed.ok && routed.recoveryState || routed.requiresClarification);
+    const shouldWriteState = writeStatePath && routed.ok && routed.requiresClarification;
     if (shouldWriteState) {
-      let recoveryState = routed.recoveryState;
-      // When requiresClarification, ensure recoveryState has the minimal needed fields
-      if (routed.requiresClarification && !recoveryState) {
-        // Build recoveryState from the routed result for later clarification resume
-        recoveryState = {
-          selectionMode: routed.selectionMode,
-          mode: routed.mode,
-          profile: routed.profile,
-          riskFloor: routed.risk,
-          prdPath: routed.prdPath || null,
-          affectedPaths: routed.affectedPaths || [],
-          pendingAgents: [],
-          unresolvedOperations: [],
-          orderedOperations: [],
-          preservedIntent: {}
-        };
+      const rs = routed.recoveryState;
+      const incomplete = incompleteRecoveryStateError(rs);
+      if (incomplete) {
+        console.log(JSON.stringify(incomplete, null, compact ? 0 : 2));
+        return 1;
       }
-      if (recoveryState) {
-        const writeRes = writePrivateStateFile(writeStatePath, recoveryState);
-        if (!writeRes.ok) {
-          console.log(JSON.stringify(writeRes, null, compact ? 0 : 2));
-          return 1;
-        }
-        stateFileWritten = writeStatePath;
+      const writeRes = writePrivateStateFile(writeStatePath, rs);
+      if (!writeRes.ok) {
+        console.log(JSON.stringify(writeRes, null, compact ? 0 : 2));
+        return 1;
       }
+      stateFileWritten = writeStatePath;
     }
     emitRouteDecision(out, { includeBrief, compact, taskText: parsed.featurePrompt || '(PRD-backed task)', stateFileWritten });
     return routed.ok ? 0 : 1;
@@ -5933,6 +5890,7 @@ module.exports = {
   REQUIRED_HEADINGS,
   parseInvocation,
   classifyIntent,
+  classifyClarificationReply,
   classifyRisk,
   classifyAndRoute,
   resumeAfterClarification,
@@ -5965,6 +5923,7 @@ module.exports = {
   readManagedStateMeta,
   validateWritableStateTarget,
   writePrivateStateFile,
+  incompleteRecoveryStateError,
 };
 
 if (require.main === module) {
