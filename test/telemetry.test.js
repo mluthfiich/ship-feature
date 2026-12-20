@@ -2226,7 +2226,8 @@ test('acceptance v4: malformed, duplicated, non-independent, unverified, or mism
   try {
     for (const [label, artifactPath, pattern] of [
       ['traversal', `..${path.sep}${path.basename(outside)}`, /escapes the evidence root/],
-      ['absolute outside root', outside, /escapes the evidence root/],
+      // Windows rejects drive-prefixed absolute paths earlier ("must stay inside"); POSIX rejects them by realpath containment ("escapes").
+      ['absolute outside root', outside, /escapes the evidence root|must stay inside the evidence root/],
       ['windows drive', 'C:\\evidence\\r.md', /must stay inside the evidence root/],
       ['UNC', '\\\\server\\share\\r.md', /must stay inside the evidence root/],
       ['symlink escape', 'escape-link.md', /escapes the evidence root/],
