@@ -1959,6 +1959,8 @@ const evidenceArtifact = (name) => {
   fs.writeFileSync(path.join(EVIDENCE_ROOT, name), content);
   return { artifactPath: name, artifactSha256: crypto.createHash('sha256').update(content).digest('hex') };
 };
+const QA_AGENT_PASS = { state: 'RESULT', reportedStatus: 'COMPLETED', verdict: 'PASS', checks: [{ id: 'AC-1', status: 'PASS' }], findings: [] };
+const qaAgentArtifact = () => { const a = evidenceArtifact('qa-agent.md'); return { artifactPath: a.artifactPath, artifactSha256: a.artifactSha256 }; };
 const evidenceContext = (over = {}) => ({
   evidenceRoot: EVIDENCE_ROOT, hostObserved: hostFor(validEvidence()),
   taskId: 'T1', contractRevision: 'rev-abc123', contractSha256: EVIDENCE_HASH, commitSha: EVIDENCE_COMMIT,
@@ -1976,27 +1978,44 @@ const validEvidence = () => ({
       verdict: 'PASS', ...evidenceArtifact('review-quality.md'), createdAt: '2026-12-20T00:00:00Z', findings: [] },
   ],
   qa: {
-    candidateCommitSha: EVIDENCE_COMMIT, environment: 'linux-container', isolated: true, createdAt: '2026-12-20T00:00:00Z',
-    ...evidenceArtifact('qa-log.txt'), commands: [{ name: 'unit', command: 'npm test', exitCode: 0 }],
-    requiredChecks: ['unit'], testSummary: { tests: 5, pass: 5, fail: 0 }, verdict: 'PASS',
+    candidateCommitSha: EVIDENCE_COMMIT, environment: 'linux-container', createdAt: '2026-12-20T00:00:00Z',
+    workspaceMode: 'DISPOSABLE_COPY', osSandbox: 'NOT_PROVIDED', networkIsolation: 'NOT_PROVIDED',
+    workspace: { fingerprintBefore: 'a', fingerprintAfter: 'a', unchanged: true },
+    ...evidenceArtifact('qa-log.txt'),
+    commands: [
+      { name: 'unit', command: 'npm test', argv: ['npm', 'test'], cwd: '.', exitCode: 0, timedOut: false, truncated: false, spawnError: null, stdoutSha256: EVIDENCE_HASH, stderrSha256: EVIDENCE_PATCH },
+      { name: 'build', command: 'npm run build', argv: ['npm', 'run', 'build'], cwd: '.', exitCode: 0, timedOut: false, truncated: false, spawnError: null, stdoutSha256: EVIDENCE_HASH, stderrSha256: EVIDENCE_PATCH },
+    ],
+    requiredChecks: ['unit', 'build'], testSummary: { tests: 5, pass: 5, fail: 0 }, verdict: 'PASS',
+    agentResult: { invocationId: 'toolu-qa', agentId: 'qa-agent', runId: 'run-qa', sessionId: 'sess-parent', ...qaAgentArtifact(), ...QA_AGENT_PASS },
   },
 });
 const hostFor = (ev) => ({
   schemaVersion: 1, observedBy: 'native-e2e-runner', runId: 'run-1', capturedAt: '2026-12-20T00:00:00Z', evidenceDir: 'x', identityAuthentication: 'NOT_AVAILABLE',
   invocations: [
-    { toolUseId: 'toolu-impl', taskId: 'impl-agent', runId: 'run-impl', role: 'backend-engineer', parentSessionId: 'sess-parent', startSeq: 1, endSeq: 5, status: 'completed', reportedStatus: 'COMPLETED', report: null },
+    { toolUseId: 'toolu-impl', taskId: 'impl-agent', runId: 'run-impl', role: 'backend-engineer', parentSessionId: 'sess-parent', startSeq: 1, endSeq: 5, status: 'completed', reportedStatus: 'COMPLETED', lifecycleErrors: [], report: null },
     ...ev.reviews.map((r, i) => ({ toolUseId: r.invocationId, taskId: r.reviewerId, runId: r.runId, role: r.reviewerRole, parentSessionId: r.sessionId,
-      startSeq: 10 + i, endSeq: 20 + i, status: 'completed', reportedStatus: 'COMPLETED', reviewVerdict: r.verdict, report: { file: r.artifactPath, sha256: r.artifactSha256, bytes: 1 } })),
-    { toolUseId: 'toolu-qa', taskId: 'qa-agent', runId: 'run-qa', role: 'qa-engineer', parentSessionId: 'sess-parent', startSeq: 30, endSeq: 40, status: 'completed', reportedStatus: 'COMPLETED', report: null },
+      startSeq: 10 + i, endSeq: 20 + i, status: 'completed', reportedStatus: 'COMPLETED', lifecycleErrors: [], reviewResult: { verdict: r.verdict, findings: r.findings }, report: { file: r.artifactPath, sha256: r.artifactSha256, bytes: 1 } })),
+    { toolUseId: 'toolu-qa', taskId: 'qa-agent', runId: 'run-qa', role: 'qa-engineer', parentSessionId: 'sess-parent', startSeq: 30, endSeq: 40, status: 'completed', reportedStatus: 'COMPLETED', lifecycleErrors: [],
+      report: { file: ev.qa.agentResult.artifactPath, sha256: ev.qa.agentResult.artifactSha256, bytes: 1 }, qaResult: { ...QA_AGENT_PASS } },
   ],
   qa: { execution: { file: ev.qa.artifactPath, sha256: ev.qa.artifactSha256, bytes: 1 },
-    commands: [{ name: 'unit', exitCode: 0, timedOut: false, truncated: false, spawnError: null, tests: { tests: 5, pass: 5, fail: 0 } }],
+    commands: [{ name: 'unit', argv: ['npm', 'test'], cwd: '.', exitCode: 0, signal: null, timedOut: false, truncated: false, spawnError: null, durationMs: 1,
+      stdout: { file: 'qa/unit.stdout', sha256: EVIDENCE_HASH, bytes: 1 }, stderr: { file: 'qa/unit.stderr', sha256: EVIDENCE_PATCH, bytes: 1 }, tests: { tests: 5, pass: 5, fail: 0 } },
+    { name: 'build', argv: ['npm', 'run', 'build'], cwd: '.', exitCode: 0, signal: null, timedOut: false, truncated: false, spawnError: null, durationMs: 1,
+      stdout: { file: 'qa/build.stdout', sha256: EVIDENCE_HASH, bytes: 1 }, stderr: { file: 'qa/build.stderr', sha256: EVIDENCE_PATCH, bytes: 1 }, tests: null }],
     workspace: { mode: 'DISPOSABLE_COPY', fingerprintBefore: 'a', fingerprintAfter: 'a', unchanged: true, osSandbox: 'NOT_PROVIDED', networkIsolation: 'NOT_PROVIDED' } },
 });
 // Models "the reviewer really reported this verdict": the capture follows the evidence unless a test is about a contradiction.
 const syncHostVerdicts = (ev, ctx) => {
   if (!ctx.hostObserved || !ev || !Array.isArray(ev.reviews)) return;
-  for (const r of ev.reviews) { const inv = ctx.hostObserved.invocations.find((i) => r && i.toolUseId === r.invocationId); if (inv) inv.reviewVerdict = r.verdict; }
+  for (const r of ev.reviews) { const inv = ctx.hostObserved.invocations.find((i) => r && i.toolUseId === r.invocationId); if (inv) inv.reviewResult = { verdict: r.verdict, findings: r.findings }; }
+  const q = ev.qa; const agent = ctx.hostObserved.invocations.find((i) => i.role === 'qa-engineer');
+  if (q && typeof q === 'object' && agent && ['PASS', 'FAIL', 'BLOCKED', 'NOT_EVALUATED'].includes(q.verdict)) {
+    const check = { PASS: 'PASS', FAIL: 'FAIL', BLOCKED: 'BLOCKED', NOT_EVALUATED: 'NOT_RUN' }[q.verdict];
+    agent.qaResult = { ...QA_AGENT_PASS, verdict: q.verdict, checks: [{ id: 'AC-1', status: check }] };
+    if (q.agentResult) q.agentResult = { ...q.agentResult, ...agent.qaResult };
+  }
 };
 const fullChecks = (() => {
   const sc = summaryScenarios.F;
@@ -2035,8 +2054,8 @@ test('acceptance v4: structured reviewer/QA evidence gates FULL acceptance when 
   assert.deepStrictEqual(accepted.evidence.reviews.map((r) => r.blockingFindings), [0, 0]);
   assert.strictEqual(accepted.evidence.qa.verdict, 'PASS');
   assert.deepStrictEqual([accepted.evidence.qa.tests, accepted.evidence.qa.pass, accepted.evidence.qa.fail], [5, 5, 0]);
-  assert.strictEqual(accepted.evidence.qa.commandCount, 1);
-  assert.deepStrictEqual(accepted.evidence.qa.requiredChecks, ['unit']);
+  assert.strictEqual(accepted.evidence.qa.commandCount, 2);
+  assert.deepStrictEqual(accepted.evidence.qa.requiredChecks, ['unit', 'build']);
 
   const withFindings = validEvidence();
   withFindings.reviews[0].findings = [
@@ -2127,8 +2146,8 @@ test('acceptance v4: stale bindings, blockers, failed/missing QA or review, and 
   assert.match(qaContextStale.evidenceReasons.join('\n'), /evidence candidate abcdef1234567 does not match current candidate fffffff999999/);
 
   for (const [label, mutate, status, reviewStatus, qaStatus, reviewAccepted, qaAccepted, pattern] of [
-    ['qa command exit', (ev, ctx) => { ev.qa.commands[0].exitCode = 1; ctx.hostObserved.qa.commands[0].exitCode = 1; }, 'NOT_ACCEPTED', 'PASS', 'FAIL', true, false, /QA command unit exited 1/],
-    ['qa summary fail', (ev, ctx) => { ev.qa.testSummary.fail = 2; ctx.hostObserved.qa.commands[0].tests.fail = 2; }, 'NOT_ACCEPTED', 'PASS', 'FAIL', true, false, /QA test summary reports 2 failing test\(s\)/],
+    ['qa command exit', (ev, ctx) => { ev.qa.commands[0].exitCode = 1; ev.qa.verdict = 'FAIL'; ctx.hostObserved.qa.commands[0].exitCode = 1; }, 'NOT_ACCEPTED', 'PASS', 'FAIL', true, false, /QA command unit exited 1/],
+    ['qa summary fail', (ev, ctx) => { ev.qa.testSummary.fail = 2; ev.qa.verdict = 'FAIL'; ctx.hostObserved.qa.commands[0].tests.fail = 2; }, 'NOT_ACCEPTED', 'PASS', 'FAIL', true, false, /QA test summary reports 2 failing test\(s\)/],
     ['qa verdict FAIL', (ev) => { ev.qa.verdict = 'FAIL'; }, 'NOT_ACCEPTED', 'PASS', 'FAIL', true, false, /QA evidence reported FAIL/],
     ['qa verdict BLOCKED', (ev) => { ev.qa.verdict = 'BLOCKED'; }, 'BLOCKED', 'PASS', 'BLOCKED', false, false, /QA evidence reported BLOCKED/],
     ['review verdict BLOCKED', (ev) => { ev.reviews[0].verdict = 'BLOCKED'; }, 'BLOCKED', 'BLOCKED', 'PASS', false, false, /spec-compliance-reviewer reported BLOCKED/],
@@ -2302,7 +2321,7 @@ test('acceptance v4: malformed, duplicated, non-independent, unverified, or mism
   expectInvalid('qa candidate malformed', (ev) => { ev.qa.candidateCommitSha = 'short'; }, /qa\.candidateCommitSha is missing or malformed/);
   expectInvalid('qa environment missing', (ev) => { ev.qa.environment = ''; }, /qa\.environment is missing/);
   expectInvalid('qa environment mismatch', (ev) => { ev.qa.environment = 'other-env'; }, /QA environment does not match the expected environment/);
-  expectInvalid('qa not isolated', (ev) => { ev.qa.isolated = false; }, /qa\.isolated must be true with isolation evidence/);
+  expectInvalid('qa not isolated', (ev) => { ev.qa.workspaceMode = 'NONE'; }, /qa\.workspaceMode must be DISPOSABLE_COPY/);
   expectInvalid('qa createdAt invalid', (ev) => { ev.qa.createdAt = 'not-a-date'; }, /qa\.createdAt is missing or invalid/);
   expectInvalid('qa artifact malformed', (ev) => { ev.qa.artifactSha256 = 'nope'; }, /QA evidence: artifactSha256 is missing or malformed/);
   expectInvalid('qa artifact truncated', (ev) => { ev.qa.artifactSha256 = ev.qa.artifactSha256.slice(0, 12); }, /QA evidence: artifactSha256 is missing or malformed/);

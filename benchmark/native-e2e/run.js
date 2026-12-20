@@ -13,7 +13,7 @@ const cp = require('node:child_process'); const crypto = require('node:crypto');
 const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
-const { pathToFileURL } = require('node:url');
+const { pathToFileURL } = require('node:url'); const { isDeepStrictEqual } = require('node:util');
 
 const ROOT = path.resolve(__dirname, '../..');
 const FIXTURE = path.join(__dirname, 'fixture');
@@ -1164,6 +1164,7 @@ const REQUIRED_REVIEWER_ROLES = ['spec-compliance-reviewer', 'quality-unslop-rev
 const REVIEW_VERDICTS = new Set(['PASS', 'FAIL', 'BLOCKED', 'NOT_EVALUATED', 'INVALID']);
 const FINDING_SEVERITIES = new Set(['CRITICAL', 'HIGH', 'MEDIUM', 'LOW', 'INFO']);
 const FINDING_DISPOSITIONS = new Set(['OPEN', 'FIXED', 'VERIFIED', 'RESOLVED', 'ACCEPTED', 'WONTFIX', 'DEFERRED', 'NOT_APPLICABLE']);
+const FULL_ACCEPTANCE_STATUSES = new Set(['ACCEPTED', 'NOT_ACCEPTED', 'INVALID', 'STALE', 'BLOCKED', 'NOT_EVALUATED']);
 const RESOLVED_DISPOSITIONS = new Set(['FIXED', 'VERIFIED', 'RESOLVED', 'ACCEPTED']);
 
 function nonEmptyString(value) {
@@ -1226,48 +1227,182 @@ const QA_MAX_BYTES = 8 * 1024 * 1024;
 const sha256Hex = (buf) => crypto.createHash('sha256').update(buf).digest('hex');
 
 // Real stream-json fields: system/task_started {task_id, run_id, tool_use_id, subagent_type, session_id} and
-// system/task_notification {task_id, status, summary}. Nothing is invented; the session id is the shared parent session.
+// system/task_notification {task_id, status, summary}. If a notification also carries tool_use_id/run_id (not confirmed in a real run), they must
+// equal the start event's; absent ids are never required or invented. The session id is the shared parent session.
+// A lifecycle that cannot be trusted (start without task_id, repeated start, mismatched or repeated terminal event) is recorded in
+// lifecycleErrors, and such an invocation is never treated as completed.
 function extractSubagentInvocations(rawLines) {
   const byTask = new Map();
   const out = [];
+  const differs = (a, b) => a != null && b != null && a !== b;
   rawLines.forEach((line, seq) => {
     let e;
     try { e = JSON.parse(line); } catch { return; }
-    if (!e || e.type !== 'system' || !e.task_id) return;
+    if (!e || e.type !== 'system') return;
     if (e.subtype === 'task_started') {
-      const inv = { toolUseId: e.tool_use_id || null, taskId: e.task_id, runId: e.run_id || null, role: e.subagent_type || null,
-        parentSessionId: e.session_id || null, startSeq: seq, endSeq: null, status: null, summary: null };
-      byTask.set(e.task_id, inv);
+      const inv = { toolUseId: e.tool_use_id || null, taskId: e.task_id || null, runId: e.run_id || null, role: e.subagent_type || null,
+        parentSessionId: e.session_id || null, startSeq: seq, endSeq: null, status: null, summary: null, lifecycleErrors: [] };
+      if (!inv.taskId) inv.lifecycleErrors.push('task_started has no task_id');
+      else {
+        const prior = byTask.get(inv.taskId);
+        if (prior) for (const i of [prior, inv]) i.lifecycleErrors.push(`task ${inv.taskId} was started more than once`);
+        byTask.set(inv.taskId, inv);
+      }
       out.push(inv);
-    } else if (e.subtype === 'task_notification' && byTask.has(e.task_id)) {
+    } else if (e.subtype === 'task_notification' && e.task_id && byTask.has(e.task_id)) {
       const inv = byTask.get(e.task_id);
+      if (inv.endSeq !== null) { inv.lifecycleErrors.push('duplicate terminal event'); return; }
+      if (differs(e.tool_use_id, inv.toolUseId) || differs(e.run_id, inv.runId)) { inv.lifecycleErrors.push('task_notification ids differ from task_started'); return; }
       inv.endSeq = seq; inv.status = e.status || null; inv.summary = typeof e.summary === 'string' ? e.summary : null;
     }
   });
   return out;
 }
+// Finished successfully with exactly one matching terminal event; anything else is not a completed invocation.
+const invCompleted = (i) => i.status === 'completed' && Number.isInteger(i.endSeq) && !(i.lifecycleErrors || []).length;
 
-// The reviewer's own claim, parsed from its report. Runtime-owned fields (ids, hashes, commit) never come from here.
-function parseReviewResult(summary) {
-  const m = /^REVIEW_RESULT:\s*(\{.*\})\s*$/m.exec(String(summary || ''));
-  if (!m) return null;
-  try {
-    const r = JSON.parse(m[1]);
-    return r && typeof r === 'object' && ['PASS', 'FAIL', 'BLOCKED'].includes(r.verdict) && Array.isArray(r.findings) ? r : null;
-  } catch { return null; }
-}
 const reportedStatus = (summary) => (/^STATUS:\s*([A-Z_]+)/m.exec(String(summary || '')) || [])[1] || null;
 
-function runCaptured(argv, cwd, timeoutMs) {
-  const t0 = Date.now();
-  const opts = { cwd, timeout: timeoutMs, maxBuffer: QA_MAX_BYTES, windowsHide: true };
-  const r = process.platform === 'win32' ? cp.spawnSync(argv.join(' '), { ...opts, shell: true }) : cp.spawnSync(argv[0], argv.slice(1), opts);
-  return {
-    argv, exitCode: Number.isInteger(r.status) ? r.status : null, signal: r.signal || null,
-    timedOut: r.error?.code === 'ETIMEDOUT', truncated: r.error?.code === 'ENOBUFS',
-    spawnError: r.error && !['ETIMEDOUT', 'ENOBUFS'].includes(r.error.code) ? r.error.code || 'SPAWN_ERROR' : null,
-    durationMs: Date.now() - t0, stdout: r.stdout || Buffer.alloc(0), stderr: r.stderr || Buffer.alloc(0),
-  };
+// Shared by reviewer and QA results. Wording is stable: tests and reports quote it.
+function findingProblems(findings, label) {
+  const problems = [];
+  const ids = new Set();
+  findings.forEach((f, i) => {
+    if (!f || typeof f !== 'object' || Array.isArray(f)) { problems.push(`${label} finding ${i} must be an object`); return; }
+    const n = f.id || i;
+    if (!nonEmptyString(f.id)) problems.push(`${label} finding ${i} has no id`);
+    else if (ids.has(f.id)) problems.push(`${label} has duplicate finding ${f.id}`);
+    else ids.add(f.id);
+    if (!FINDING_SEVERITIES.has(f.severity)) problems.push(`${label} finding ${n} has unknown severity`);
+    if (!nonEmptyString(f.description)) problems.push(`${label} finding ${n} has no description`);
+    if (typeof f.blocking !== 'boolean') problems.push(`${label} finding ${n} must declare blocking: true|false`);
+    if (!FINDING_DISPOSITIONS.has(f.disposition)) problems.push(`${label} finding ${n} has unknown disposition`);
+    if (['FIXED', 'VERIFIED'].includes(f.disposition) && !nonEmptyString(f.verification)) problems.push(`${label} finding ${n} is marked ${f.disposition} without verification evidence`);
+  });
+  return problems;
+}
+const hasUnresolvedBlocking = (findings) => findings.some((f) => f && f.blocking === true && !RESOLVED_DISPOSITIONS.has(f.disposition));
+
+// The reviewer's own claim, parsed from its report. Runtime-owned fields (ids, hashes, commit) never come from here.
+// A PASS the report's own STATUS does not back (BLOCKED/FAILED/missing) is INVALID, never PASS.
+function parseReviewResult(summary) {
+  const lines = String(summary || '').match(/^REVIEW_RESULT:.*$/gm) || [];
+  const m = lines.length === 1 ? /^REVIEW_RESULT:\s*(\{.*\})\s*$/.exec(lines[0]) : null; // exactly one line, else no usable result
+  if (!m) return null;
+  let r;
+  try { r = JSON.parse(m[1]); } catch { return null; }
+  if (!r || typeof r !== 'object' || !['PASS', 'FAIL', 'BLOCKED'].includes(r.verdict) || !Array.isArray(r.findings)) return null;
+  const status = reportedStatus(summary);
+  if (r.verdict === 'PASS' && status !== 'COMPLETED') return { verdict: 'INVALID', findings: r.findings, conflict: `report STATUS ${status || '(missing)'} contradicts REVIEW_RESULT PASS` };
+  return { verdict: r.verdict, findings: r.findings };
+}
+
+const QA_CHECK_STATUSES = new Set(['PASS', 'FAIL', 'BLOCKED', 'NOT_RUN']);
+const QA_VERDICTS = new Set(['PASS', 'FAIL', 'BLOCKED', 'NOT_EVALUATED']);
+// The QA agent's own functional verdict, from its QA_RESULT line: {"verdict","checks":[{id,status,evidence?}],"findings":[...]}.
+// state RESULT = valid; MISSING = no line (no report, or the old STATUS-only format); MALFORMED = unusable or self-contradictory.
+function parseQaResult(summary) {
+  const text = String(summary || '');
+  const status = reportedStatus(text);
+  const lines = text.match(/^QA_RESULT:.*$/gm) || [];
+  if (lines.length === 0) return { state: 'MISSING', reportedStatus: status };
+  const bad = (error) => ({ state: 'MALFORMED', reportedStatus: status, error });
+  if (lines.length > 1) return bad('QA_RESULT must appear exactly once');
+  const m = /^QA_RESULT:\s*(\{.*\})\s*$/.exec(lines[0]);
+  if (!m) return bad('QA_RESULT is not a single-line JSON object');
+  let r;
+  try { r = JSON.parse(m[1]); } catch { return bad('QA_RESULT is not valid JSON'); }
+  if (!r || typeof r !== 'object' || Array.isArray(r)) return bad('QA_RESULT must be an object');
+  if (!QA_VERDICTS.has(r.verdict)) return bad(`QA_RESULT has unknown verdict ${JSON.stringify(r.verdict)}`);
+  if (!Array.isArray(r.checks) || !Array.isArray(r.findings)) return bad('QA_RESULT needs checks and findings arrays');
+  const ids = new Set();
+  for (const [i, c] of r.checks.entries()) {
+    if (!c || typeof c !== 'object' || Array.isArray(c) || !nonEmptyString(c.id) || ids.has(c.id) || !QA_CHECK_STATUSES.has(c.status)) return bad(`QA_RESULT check ${i} is malformed`);
+    ids.add(c.id);
+  }
+  const problems = findingProblems(r.findings, 'QA');
+  if (problems.length) return bad(`QA_RESULT ${problems[0]}`);
+  if (r.verdict === 'PASS') {
+    const open = r.checks.find((c) => c.status !== 'PASS');
+    if (r.checks.length === 0) return bad('QA_RESULT claims PASS without any checked criterion');
+    if (open) return bad(`QA_RESULT claims PASS but check ${open.id} is ${open.status}`);
+    if (hasUnresolvedBlocking(r.findings)) return bad('QA_RESULT claims PASS with an unresolved blocking finding');
+    if (status !== 'COMPLETED') return bad(`QA_RESULT claims PASS but the report STATUS is ${status || '(missing)'}`);
+  }
+  return { state: 'RESULT', reportedStatus: status, verdict: r.verdict, checks: r.checks, findings: r.findings };
+}
+
+// ONE place decides the QA verdict. The host proves commands ran and what they returned; it can fail a QA but never upgrades the
+// agent's functional verdict. Without a usable agent verdict the result is never PASS.
+function deriveQaVerdict(hostQa, agent) {
+  const unit = hostQa.commands.find((c) => c.tests);
+  const hostFailed = hostQa.commands.some((c) => c.exitCode !== 0) || !hostQa.workspace.unchanged || !unit || unit.tests.tests === 0 || unit.tests.fail > 0;
+  if (hostFailed) return 'FAIL';
+  if (!agent) return 'NOT_EVALUATED';
+  if (agent.state === 'MALFORMED') return 'INVALID';
+  if (agent.state === 'MISSING') return agent.reportedStatus === 'BLOCKED' ? 'BLOCKED' : agent.reportedStatus === 'FAILED' ? 'FAIL' : 'NOT_EVALUATED';
+  return agent.verdict;
+}
+
+// Runs one argv and captures both streams (each capped at QA_MAX_BYTES). POSIX: no shell, own process group. Windows: through cmd.exe
+// because npm is a .cmd wrapper, so every argument must be plain (no whitespace or shell metacharacters). On timeout or overflow the
+// WHOLE process tree is killed and the result is delivered only after it is gone (or flagged PROCESS_TREE_NOT_TERMINATED).
+// A killed run has no exit code.
+// shortcut: Windows cannot find descendants of an already-exited cmd.exe, so they are detected via held pipes, not killed; use a Job Object if a real run leaks.
+const SAFE_WIN_ARG = /^[\w.:@+=,/\\-]+$/;
+function runCaptured(argv, cwd, timeoutMs, { graceMs = 2000, goneMs = 5000 } = {}) {
+  return new Promise((resolve) => {
+    const t0 = Date.now();
+    const win = process.platform === 'win32';
+    const bufs = { stdout: [], stderr: [] };
+    const sizes = { stdout: 0, stderr: 0 };
+    let child; let timedOut = false; let truncated = false; let killing = false; let settled = false;
+    const timers = [];
+    const done = (extra) => {
+      if (settled) return; settled = true; timers.forEach(clearTimeout);
+      resolve({ argv, exitCode: null, signal: null, timedOut, truncated, spawnError: null, durationMs: Date.now() - t0,
+        stdout: Buffer.concat(bufs.stdout), stderr: Buffer.concat(bufs.stderr), ...extra });
+    };
+    if (win && !argv.every((a) => typeof a === 'string' && SAFE_WIN_ARG.test(a))) return done({ spawnError: 'UNSAFE_ARGV' });
+    try {
+      child = win ? cp.spawn(argv.join(' '), { cwd, shell: true, windowsHide: true, stdio: ['ignore', 'pipe', 'pipe'] })
+        : cp.spawn(argv[0], argv.slice(1), { cwd, detached: true, windowsHide: true, stdio: ['ignore', 'pipe', 'pipe'] });
+    } catch (err) { return done({ spawnError: err.code || 'SPAWN_ERROR' }); }
+    const kill = (sig) => {
+      if (!child.pid) return;
+      if (win) cp.spawnSync('taskkill', ['/PID', String(child.pid), '/T', '/F'], { windowsHide: true });
+      else { try { process.kill(-child.pid, sig); } catch { /* group already gone */ } }
+    };
+    const killTree = () => {
+      if (killing) return; killing = true;
+      kill('SIGTERM');
+      if (!win) timers.push(setTimeout(() => kill('SIGKILL'), graceMs));
+      // The tree must be gone (every pipe closed) shortly after; otherwise report the leak instead of claiming success.
+      timers.push(setTimeout(() => { child.stdout.destroy(); child.stderr.destroy(); done({ exitCode: null, spawnError: 'PROCESS_TREE_NOT_TERMINATED' }); }, graceMs + goneMs));
+    };
+    timers.push(setTimeout(() => { timedOut = true; killTree(); }, timeoutMs));
+    for (const k of ['stdout', 'stderr']) {
+      child[k].on('data', (d) => {
+        const room = QA_MAX_BYTES - sizes[k];
+        if (d.length > room) { truncated = true; if (room > 0) { bufs[k].push(d.subarray(0, room)); sizes[k] += room; } killTree(); return; }
+        bufs[k].push(d); sizes[k] += d.length;
+      });
+    }
+    child.on('error', (e) => { if (!child.pid) done({ spawnError: e.code || 'SPAWN_ERROR' }); });
+    // The leader is gone: nothing left in its group may outlive it (it would otherwise hold the pipes and orphan).
+    child.on('exit', () => { if (!win) kill('SIGKILL'); });
+    child.on('close', async (code, signal) => {
+      if (!win && child.pid) { // wait until the process group is really gone
+        const until = Date.now() + goneMs;
+        for (;;) {
+          try { process.kill(-child.pid, 0); } catch (e) { if (e.code === 'ESRCH') break; }
+          if (Date.now() > until) return done({ exitCode: null, signal, spawnError: 'PROCESS_TREE_NOT_TERMINATED' });
+          kill('SIGKILL'); await new Promise((r) => setTimeout(r, 20));
+        }
+      }
+      done({ exitCode: timedOut || truncated || !Number.isInteger(code) ? null : code, signal: signal || null });
+    });
+  });
 }
 
 // Fingerprint of the files the candidate is judged on (not node_modules/.git); before/after QA proves the run did not edit them.
@@ -1288,36 +1423,46 @@ const parseTestCounts = (text) => {
   return { tests: g('tests'), pass: g('pass'), fail: g('fail') };
 };
 
+// The fields of one QA command the structured evidence must repeat EXACTLY as the host recorded them.
+const QA_VIEW_KEYS = ['name', 'argv', 'cwd', 'exitCode', 'timedOut', 'truncated', 'spawnError', 'stdoutSha256', 'stderrSha256'];
+const hostCommandView = (c) => ({ name: c.name, argv: c.argv, cwd: c.cwd, exitCode: c.exitCode, timedOut: c.timedOut, truncated: c.truncated,
+  spawnError: c.spawnError, stdoutSha256: c.stdout.sha256, stderrSha256: c.stderr.sha256 });
+// The QA agent's own result as it appears in evidence: runtime-owned ids/digest from the captured invocation, content from its report.
+const agentEvidence = (inv, outcome) => ({ invocationId: inv.toolUseId, agentId: inv.taskId, runId: inv.runId, sessionId: inv.parentSessionId,
+  artifactPath: inv.report ? inv.report.file : null, artifactSha256: inv.report ? inv.report.sha256 : null, ...outcome });
+const QA_AGENT_MISSING = { state: 'MISSING', reportedStatus: null };
+
 // Writes the captured reports and QA logs under <runId>.evidence/ and returns the host-observed record. Bytes are written raw.
-function captureHostEvidence({ evidenceDir, runId, rawLines, qaCommands, candidateDir, capturedAt }) {
+async function captureHostEvidence({ evidenceDir, runId, rawLines, qaCommands, candidateDir, capturedAt }) {
   fs.mkdirSync(path.join(evidenceDir, 'reviewers'), { recursive: true });
   const put = (rel, buf) => { fs.writeFileSync(path.join(evidenceDir, rel), buf); return { file: rel.split(path.sep).join('/'), sha256: sha256Hex(buf), bytes: buf.length }; };
   const invocations = extractSubagentInvocations(rawLines).map((inv) => {
     const keep = [...REQUIRED_REVIEWER_ROLES, 'qa-engineer'].includes(inv.role) && inv.summary !== null;
     return {
       toolUseId: inv.toolUseId, taskId: inv.taskId, runId: inv.runId, role: inv.role, parentSessionId: inv.parentSessionId,
-      startSeq: inv.startSeq, endSeq: inv.endSeq, status: inv.status, reportedStatus: reportedStatus(inv.summary),
+      startSeq: inv.startSeq, endSeq: inv.endSeq, status: inv.status, reportedStatus: reportedStatus(inv.summary), lifecycleErrors: inv.lifecycleErrors,
       report: keep ? put(path.join('reviewers', `${inv.role}-${inv.taskId}.txt`), Buffer.from(inv.summary, 'utf8')) : null,
-      reviewVerdict: keep && REQUIRED_REVIEWER_ROLES.includes(inv.role) ? (parseReviewResult(inv.summary) || {}).verdict || null : null,
+      reviewResult: keep && REQUIRED_REVIEWER_ROLES.includes(inv.role) ? parseReviewResult(inv.summary) : null,
+      qaResult: keep && inv.role === 'qa-engineer' ? parseQaResult(inv.summary) : null,
     };
   });
   let qa = null;
   if (Array.isArray(qaCommands) && qaCommands.length > 0) {
     fs.mkdirSync(path.join(evidenceDir, 'qa'), { recursive: true });
     const before = workspaceFingerprint(candidateDir);
-    const commands = qaCommands.map((c) => {
-      const run = runCaptured(c.argv, candidateDir, (c.timeoutSeconds || 120) * 1000);
+    const commands = [];
+    for (const c of qaCommands) {
+      const run = await runCaptured(c.argv, candidateDir, (c.timeoutSeconds || 120) * 1000);
       const out = put(path.join('qa', `${c.name}.stdout`), run.stdout);
       const err = put(path.join('qa', `${c.name}.stderr`), run.stderr);
-      return { name: c.name, argv: c.argv, exitCode: run.exitCode, signal: run.signal, timedOut: run.timedOut, truncated: run.truncated, spawnError: run.spawnError,
-        durationMs: run.durationMs, stdout: out, stderr: err, tests: c.countsTests ? parseTestCounts(run.stdout.toString('utf8')) : null };
-    });
+      commands.push({ name: c.name, argv: c.argv, cwd: '.', exitCode: run.exitCode, signal: run.signal, timedOut: run.timedOut, truncated: run.truncated, spawnError: run.spawnError,
+        durationMs: run.durationMs, stdout: out, stderr: err, tests: c.countsTests ? parseTestCounts(run.stdout.toString('utf8')) : null });
+    }
     const after = workspaceFingerprint(candidateDir);
-    const execution = { schemaVersion: 1, runId, commands,
-      workspace: { mode: 'DISPOSABLE_COPY', fingerprintBefore: before, fingerprintAfter: after, unchanged: before === after, osSandbox: 'NOT_PROVIDED', networkIsolation: 'NOT_PROVIDED' } };
-    qa = { execution: put(path.join('qa', 'execution.json'), Buffer.from(`${JSON.stringify(execution, null, 2)}\n`, 'utf8')),
-      commands: commands.map((c) => ({ name: c.name, exitCode: c.exitCode, timedOut: c.timedOut, truncated: c.truncated, spawnError: c.spawnError, tests: c.tests })),
-      workspace: execution.workspace };
+    // workspace.mode is what the run really was: a disposable copy. It is not an OS or network sandbox and says nothing more.
+    const workspace = { mode: 'DISPOSABLE_COPY', fingerprintBefore: before, fingerprintAfter: after, unchanged: before === after, osSandbox: 'NOT_PROVIDED', networkIsolation: 'NOT_PROVIDED' };
+    const execution = { schemaVersion: 1, runId, commands, workspace };
+    qa = { execution: put(path.join('qa', 'execution.json'), Buffer.from(`${JSON.stringify(execution, null, 2)}\n`, 'utf8')), commands, workspace };
   }
   return { schemaVersion: 1, observedBy: 'native-e2e-runner', runId, capturedAt, evidenceDir: path.basename(evidenceDir),
     identityAuthentication: 'NOT_AVAILABLE', invocations, qa };
@@ -1325,34 +1470,38 @@ function captureHostEvidence({ evidenceDir, runId, rawLines, qaCommands, candida
 
 // Evidence the runner can vouch for: built only from captured invocations and captured process results.
 // A reviewer without a machine-readable REVIEW_RESULT, an unfinished invocation or an unrunnable QA command yields no entry
-// (so the domain stays NOT_EVALUATED); nothing is filled in.
+// (so the domain stays NOT_EVALUATED); nothing is filled in. Report content is re-read from the digest-bound artifact.
 function buildHostEvidence(host, binding, evidenceDir) {
   if (!host || host.observedBy !== 'native-e2e-runner' || !binding) return null;
+  const lastCompleted = (role, needReport = false) => [...host.invocations].reverse().find((i) => i.role === role && invCompleted(i) && (!needReport || i.report));
+  const readReport = (inv) => { try { return inv.report ? fs.readFileSync(path.join(evidenceDir, inv.report.file), 'utf8') : ''; } catch { return null; } };
   const reviews = [];
   for (const role of REQUIRED_REVIEWER_ROLES) {
-    const inv = [...host.invocations].reverse().find((i) => i.role === role && i.status === 'completed' && i.report);
+    const inv = lastCompleted(role, true);
     if (!inv) continue;
-    let text;
-    try { text = fs.readFileSync(path.join(evidenceDir, inv.report.file), 'utf8'); } catch { continue; }
-    const result = parseReviewResult(text);
+    const text = readReport(inv);
+    const result = text === null ? null : parseReviewResult(text);
     if (!result) continue;
     reviews.push({ reviewerRole: role, reviewerId: inv.taskId, runId: inv.runId, sessionId: inv.parentSessionId, invocationId: inv.toolUseId,
       verdict: result.verdict, findings: result.findings, artifactPath: inv.report.file, artifactSha256: inv.report.sha256, createdAt: host.capturedAt });
   }
   let qa;
   const hq = host.qa;
-  if (hq && hq.commands.length > 0 && hq.commands.every((c) => c.exitCode !== null && !c.truncated && !c.spawnError)) {
-    const agent = [...host.invocations].reverse().find((i) => i.role === 'qa-engineer' && i.status === 'completed');
+  if (hq && hq.commands.length > 0 && hq.commands.every((c) => c.exitCode !== null && !c.timedOut && !c.truncated && !c.spawnError)) {
+    const agentInv = lastCompleted('qa-engineer');
+    const text = agentInv ? readReport(agentInv) : null;
+    const outcome = agentInv ? (text === null ? { state: 'MALFORMED', reportedStatus: null, error: 'QA report artifact is unreadable' } : parseQaResult(text)) : null;
     const unit = hq.commands.find((c) => c.tests);
-    const clean = hq.commands.every((c) => c.exitCode === 0 && !c.timedOut) && hq.workspace.unchanged && unit && unit.tests.tests > 0 && unit.tests.fail === 0;
     qa = {
-      candidateCommitSha: binding.commitSha, environment: `disposable-copy-${process.platform}`, isolated: true, createdAt: host.capturedAt,
+      candidateCommitSha: binding.commitSha, environment: `disposable-copy-${process.platform}`, createdAt: host.capturedAt,
+      workspaceMode: hq.workspace.mode, osSandbox: hq.workspace.osSandbox, networkIsolation: hq.workspace.networkIsolation,
+      workspace: { fingerprintBefore: hq.workspace.fingerprintBefore, fingerprintAfter: hq.workspace.fingerprintAfter, unchanged: hq.workspace.unchanged },
       artifactPath: hq.execution.file, artifactSha256: hq.execution.sha256,
-      commands: hq.commands.map((c) => ({ name: c.name, command: c.name, exitCode: c.exitCode })),
+      commands: hq.commands.map((c) => ({ ...hostCommandView(c), command: c.argv.join(' ') })),
       requiredChecks: hq.commands.map((c) => c.name),
       testSummary: unit ? { tests: unit.tests.tests, pass: unit.tests.pass, fail: unit.tests.fail } : { tests: 0, pass: 0, fail: 0 },
-      // The QA agent's own BLOCKED/FAILED report is never converted to PASS by the host's separate run.
-      verdict: agent && ['BLOCKED', 'FAILED'].includes(agent.reportedStatus) ? 'BLOCKED' : (clean ? 'PASS' : 'FAIL'),
+      ...(agentInv ? { agentResult: agentEvidence(agentInv, outcome) } : {}),
+      verdict: deriveQaVerdict(hq, outcome),
     };
   }
   return { schemaVersion: EVIDENCE_SCHEMA_VERSION, task: { taskId: binding.taskId, contractRevision: binding.contractRevision, contractSha256: binding.contractSha256 },
@@ -1361,46 +1510,74 @@ function buildHostEvidence(host, binding, evidenceDir) {
 
 // Does the evidence match what the runner captured? Contradictions (evidence disagrees with the capture) are INVALID;
 // evidence the capture cannot vouch for is SELF_REPORTED; reviews/QA that predate the last implementation are STALE.
-function assessProvenance(evidence, host) {
+// requiredQaCommands (from the scenario policy) are the commands the host MUST have run; evidence cannot shrink that set.
+function assessProvenance(evidence, host, { requiredQaCommands } = {}) {
   const out = { state: 'SELF_REPORTED', contradictions: [], stale: [], notes: [] };
   if (!host || host.observedBy !== 'native-e2e-runner' || !Array.isArray(host.invocations)) { out.notes.push('no host-observed capture for this run; evidence is self-reported'); return out; }
-  const lastImplEnd = Math.max(-1, ...host.invocations.filter((i) => IMPLEMENTATION_ROLES.includes(i.role)).map((i) => (Number.isInteger(i.endSeq) ? i.endSeq : i.startSeq)));
+  // The candidate is final only when EVERY implementation invocation has a valid completed terminal event. Until then nothing
+  // that started later reviewed the final candidate, and no host-observed acceptance is possible.
+  const impls = host.invocations.filter((i) => IMPLEMENTATION_ROLES.includes(i.role));
+  const unfinished = impls.filter((i) => !invCompleted(i));
+  for (const i of unfinished) out.notes.push(`implementation invocation ${i.taskId || i.toolUseId || `at event ${i.startSeq}`} has no valid completed terminal event (${i.status || 'no terminal event'}${(i.lifecycleErrors || []).length ? `; ${i.lifecycleErrors.join('; ')}` : ''})`);
+  const lifecycleOk = unfinished.length === 0;
+  const lastImplEnd = lifecycleOk ? Math.max(-1, ...impls.map((i) => i.endSeq)) : Infinity;
+  const staleReason = lifecycleOk ? 'ran before the last implementation finished' : 'ran while an implementation invocation had no valid completion';
   let matched = 0;
   // Malformed entries are reported by the schema checks; here they are simply not matchable.
   const isObj = (x) => x && typeof x === 'object' && !Array.isArray(x);
   const reviews = Array.isArray(evidence && evidence.reviews) ? evidence.reviews.filter(isObj) : [];
-  const needed = REQUIRED_REVIEWER_ROLES;
   for (const review of reviews) {
     const inv = host.invocations.find((i) => i.toolUseId && i.toolUseId === review.invocationId && i.role === review.reviewerRole);
-    if (!inv || inv.status !== 'completed' || !inv.report) { out.notes.push(`reviewer ${review.reviewerRole}: no completed host-observed invocation ${review.invocationId}`); continue; }
+    if (!inv || !invCompleted(inv) || !inv.report) { out.notes.push(`reviewer ${review.reviewerRole}: no completed host-observed invocation ${review.invocationId}`); continue; }
+    const cap = inv.reviewResult || null;
     if (String(review.artifactSha256).toLowerCase() !== inv.report.sha256) out.contradictions.push(`reviewer ${review.reviewerRole}: artifact digest differs from the captured report`);
-    if (inv.reviewVerdict !== review.verdict) out.contradictions.push(`reviewer ${review.reviewerRole}: verdict ${review.verdict} differs from the captured report (${inv.reviewVerdict || 'no REVIEW_RESULT'})`);
+    if (!cap || cap.verdict !== review.verdict) out.contradictions.push(`reviewer ${review.reviewerRole}: verdict ${review.verdict} differs from the captured report (${cap ? cap.verdict : 'no REVIEW_RESULT'})`);
+    if (cap && cap.conflict) out.contradictions.push(`reviewer ${review.reviewerRole}: ${cap.conflict}`);
+    if (cap && !isDeepStrictEqual(review.findings, cap.findings)) out.contradictions.push(`reviewer ${review.reviewerRole}: findings differ from the captured report`);
     if (review.reviewerId !== inv.taskId || review.runId !== inv.runId || review.sessionId !== inv.parentSessionId) out.contradictions.push(`reviewer ${review.reviewerRole}: ids differ from the captured invocation`);
-    if (inv.startSeq < lastImplEnd) out.stale.push(`reviewer ${review.reviewerRole} ran before the last implementation finished; it did not review the final candidate`);
+    if (inv.startSeq < lastImplEnd) out.stale.push(`reviewer ${review.reviewerRole} ${staleReason}; it did not review the final candidate`);
     matched += 1;
   }
-  const reviewsOk = needed.every((role) => reviews.some((r) => r.reviewerRole === role)) && matched === reviews.length;
+  const reviewsOk = REQUIRED_REVIEWER_ROLES.every((role) => reviews.some((r) => r.reviewerRole === role)) && matched === reviews.length;
   let qaOk = true;
   const q = evidence && isObj(evidence.qa) ? evidence.qa : null;
   if (q) {
     const hq = host.qa;
     if (!hq || !hq.execution || !Array.isArray(hq.commands) || q.artifactSha256 !== hq.execution.sha256) { qaOk = false; out.notes.push('QA artifact is not the host-captured execution record'); }
     else {
-      for (const c of (Array.isArray(q.commands) ? q.commands.filter(isObj) : [])) {
-        const h = hq.commands.find((x) => x.name === c.name);
-        if (!h) { qaOk = false; out.notes.push(`QA command ${c.name} was not run by the host`); }
-        else if (h.exitCode !== c.exitCode) out.contradictions.push(`QA command ${c.name}: declared exit ${c.exitCode} but the host observed ${h.exitCode}`);
+      const hostNames = hq.commands.map((c) => c.name);
+      const evCommands = Array.isArray(q.commands) ? q.commands.filter(isObj) : [];
+      const evNames = evCommands.map((c) => c.name);
+      for (const n of (Array.isArray(requiredQaCommands) && requiredQaCommands.length ? requiredQaCommands : hostNames)) {
+        if (!hostNames.includes(n)) { qaOk = false; out.notes.push(`required QA command ${n} was not run by the host`); }
       }
+      for (const n of hostNames) if (!evNames.includes(n)) out.contradictions.push(`QA command ${n} was executed by the host but is missing from the evidence`);
+      for (const c of evCommands) {
+        const h = hq.commands.find((x) => x.name === c.name);
+        if (!h) { out.contradictions.push(`QA command ${c.name} was not run by the host`); continue; }
+        const hv = hostCommandView(h);
+        const differing = QA_VIEW_KEYS.filter((k) => !isDeepStrictEqual(c[k], hv[k]));
+        if (differing.length) out.contradictions.push(`QA command ${c.name}: ${differing.map((k) => (k === 'exitCode' ? `declared exit ${c.exitCode} but the host observed ${h.exitCode}` : `${k} differs from the host execution record`)).join('; ')}`);
+      }
+      if (!isDeepStrictEqual(Array.isArray(q.requiredChecks) ? [...q.requiredChecks].sort() : null, [...hostNames].sort())) out.contradictions.push('qa.requiredChecks differs from the commands the host executed');
       const unit = hq.commands.find((x) => x.tests);
       if (unit && isObj(q.testSummary) && (q.testSummary.tests !== unit.tests.tests || q.testSummary.pass !== unit.tests.pass || q.testSummary.fail !== unit.tests.fail)) {
         out.contradictions.push('QA testSummary differs from the counts parsed from the captured output');
       }
-      const agent = [...host.invocations].reverse().find((i) => i.role === 'qa-engineer');
-      if (agent && ['BLOCKED', 'FAILED'].includes(agent.reportedStatus) && q.verdict === 'PASS') out.contradictions.push(`QA agent reported ${agent.reportedStatus}; a separate host run cannot turn that into PASS`);
-      if (agent && agent.startSeq < lastImplEnd) out.stale.push('QA agent ran before the last implementation finished');
+      const w = hq.workspace;
+      if (q.workspaceMode !== w.mode || q.osSandbox !== w.osSandbox || q.networkIsolation !== w.networkIsolation || !isObj(q.workspace)
+        || q.workspace.fingerprintBefore !== w.fingerprintBefore || q.workspace.fingerprintAfter !== w.fingerprintAfter || q.workspace.unchanged !== w.unchanged) {
+        out.contradictions.push('QA workspace mode or fingerprint differs from the host execution record');
+      }
+      const agentInv = [...host.invocations].reverse().find((i) => i.role === 'qa-engineer' && invCompleted(i));
+      const outcome = agentInv ? (agentInv.qaResult || QA_AGENT_MISSING) : null;
+      if (agentInv ? !isDeepStrictEqual(q.agentResult, agentEvidence(agentInv, outcome)) : q.agentResult !== undefined) out.contradictions.push('QA agent result differs from the captured QA report');
+      const expected = deriveQaVerdict(hq, outcome);
+      if (q.verdict !== expected) out.contradictions.push(`QA verdict ${q.verdict} differs from the verdict derived from the host commands and the QA agent report (${expected}); a host run cannot upgrade the agent's verdict`);
+      if (agentInv && agentInv.startSeq < lastImplEnd) out.stale.push(`QA agent ${staleReason}`);
     }
   } else qaOk = false;
-  if (reviewsOk && qaOk && out.contradictions.length === 0) out.state = 'HOST_OBSERVED';
+  if (reviewsOk && qaOk && lifecycleOk && out.contradictions.length === 0) out.state = 'HOST_OBSERVED';
   return out;
 }
 
@@ -1519,28 +1696,12 @@ function validateAcceptanceEvidence(evidence, context = {}) {
         seenArtifacts.add(review.artifactSha256);
       }
       const findings = Array.isArray(review.findings) ? review.findings : null;
-      const findingIds = new Set();
       let unresolvedBlocking = false;
       if (!findings) {
         badReview(`reviewer ${role || index} findings must be an array`);
       } else {
-        for (const [findingIndex, finding] of findings.entries()) {
-          if (!finding || typeof finding !== 'object' || Array.isArray(finding)) {
-            badReview(`reviewer ${role || index} finding ${findingIndex} must be an object`);
-            continue;
-          }
-          if (!nonEmptyString(finding.id)) badReview(`reviewer ${role || index} finding ${findingIndex} has no id`);
-          else if (findingIds.has(finding.id)) badReview(`reviewer ${role || index} has duplicate finding ${finding.id}`);
-          else findingIds.add(finding.id);
-          if (!FINDING_SEVERITIES.has(finding.severity)) badReview(`reviewer ${role || index} finding ${finding.id || findingIndex} has unknown severity`);
-          if (!nonEmptyString(finding.description)) badReview(`reviewer ${role || index} finding ${finding.id || findingIndex} has no description`);
-          if (typeof finding.blocking !== 'boolean') badReview(`reviewer ${role || index} finding ${finding.id || findingIndex} must declare blocking: true|false`);
-          if (!FINDING_DISPOSITIONS.has(finding.disposition)) badReview(`reviewer ${role || index} finding ${finding.id || findingIndex} has unknown disposition`);
-          if (finding.blocking === true && !RESOLVED_DISPOSITIONS.has(finding.disposition)) unresolvedBlocking = true;
-          if (['FIXED', 'VERIFIED'].includes(finding.disposition) && !nonEmptyString(finding.verification)) {
-            badReview(`reviewer ${role || index} finding ${finding.id || findingIndex} is marked ${finding.disposition} without verification evidence`);
-          }
-        }
+        for (const problem of findingProblems(findings, `reviewer ${role || index}`)) badReview(problem);
+        unresolvedBlocking = hasUnresolvedBlocking(findings);
       }
       if (review.verdict === 'INVALID') { badReview(`reviewer ${role || index} reported INVALID`); }
       else if (review.verdict === 'BLOCKED') { blocked.push(`reviewer ${role || index} reported BLOCKED`); reviewBlocked = true; }
@@ -1579,7 +1740,16 @@ function validateAcceptanceEvidence(evidence, context = {}) {
     else if (qa.candidateCommitSha !== ctx.commitSha) { stale.push('QA evidence does not match the current candidate commit'); qaStale = true; }
     if (!nonEmptyString(qa.environment)) badQa('qa.environment is missing');
     else if (ctx.environment && qa.environment !== ctx.environment) badQa('QA environment does not match the expected environment');
-    if (qa.isolated !== true) badQa('qa.isolated must be true with isolation evidence');
+    // workspaceMode DISPOSABLE_COPY is the only isolation the runner provides. Legacy `isolated: true` means exactly that and nothing more:
+    // it is NOT an OS sandbox and NOT network isolation.
+    if (qa.workspaceMode !== 'DISPOSABLE_COPY' && qa.isolated !== true) badQa('qa.workspaceMode must be DISPOSABLE_COPY (legacy qa.isolated: true only means a disposable copy, not an OS or network sandbox)');
+    for (const field of ['osSandbox', 'networkIsolation']) {
+      if (qa[field] !== undefined && !['NOT_PROVIDED', 'PROVIDED'].includes(qa[field])) badQa(`qa.${field} must be NOT_PROVIDED or PROVIDED`);
+    }
+    if (qa.agentResult !== undefined) {
+      if (!qa.agentResult || typeof qa.agentResult !== 'object' || Array.isArray(qa.agentResult)) badQa('qa.agentResult must be an object');
+      else if (qa.verdict === 'PASS' && qa.agentResult.verdict !== 'PASS') badQa(`QA verdict PASS contradicts the QA agent's own verdict ${JSON.stringify(qa.agentResult.verdict || qa.agentResult.state)}`);
+    }
     if (!evidenceDateLike(qa.createdAt)) badQa('qa.createdAt is missing or invalid');
     const artifact = evidenceArtifactMatches(qa, ctx.evidenceRoot);
     if (!artifact.ok) {
@@ -1634,7 +1804,7 @@ function validateAcceptanceEvidence(evidence, context = {}) {
     }
     qaOut = {
       candidateCommitSha: qa.candidateCommitSha || null, environment: qa.environment || null,
-      isolated: qa.isolated === true, commandCount: commands ? commands.length : null,
+      workspaceMode: qa.workspaceMode || (qa.isolated === true ? 'DISPOSABLE_COPY' : null), isolated: qa.isolated === true, commandCount: commands ? commands.length : null,
       requiredChecks: requiredChecks || null, verdict: qa.verdict || null,
       tests: summary && Number.isInteger(summary.tests) ? summary.tests : null,
       pass: summary && Number.isInteger(summary.pass) ? summary.pass : null,
@@ -1643,7 +1813,7 @@ function validateAcceptanceEvidence(evidence, context = {}) {
     };
   }
 
-  const prov = assessProvenance(evidence, ctx.hostObserved);
+  const prov = assessProvenance(evidence, ctx.hostObserved, { requiredQaCommands: ctx.requiredQaCommands });
   for (const c of prov.contradictions) sharedInvalid(c);
   for (const st of prov.stale) sharedStalePush(st);
   const provenance = prov.state === 'HOST_OBSERVED' && !hasInvalidNow() ? 'HOST_OBSERVED' : 'SELF_REPORTED';
@@ -1772,7 +1942,8 @@ function evaluateAcceptance({ status, checks, scenario, evidence, evidenceContex
   const effectiveRequired = required.length ? required : Object.keys(checks || {});
   const scenarioPass = status === 'PASS';
   const scenarioAccepted = Boolean(policyValid && scenarioPass && effectiveRequired.length > 0 && effectiveRequired.every((c) => checks && checks[c] === true));
-  const evidenceResult = validateAcceptanceEvidence(evidence, { ...(evidenceContext || {}), reviewRequired, qaRequired });
+  const requiredQaCommands = Array.isArray(policy.qaCommands) ? policy.qaCommands.map((c) => c && c.name).filter(nonEmptyString) : undefined;
+  const evidenceResult = validateAcceptanceEvidence(evidence, { ...(evidenceContext || {}), reviewRequired, qaRequired, requiredQaCommands });
   const reviewAccepted = evidenceResult.reviewAccepted;
   const qaAccepted = evidenceResult.qaAccepted;
   const evidenceAcceptable = !['INVALID', 'STALE', 'BLOCKED', 'NOT_ACCEPTED'].includes(evidenceResult.status);
@@ -2100,7 +2271,7 @@ async function runOnce(runtime, key, model, n, outDir, deps = {}) {
   const evidenceDir = path.join(outDir, `${runId}.evidence`);
   const completeRun = !gateFailed && !turnFailed && turns.length === sc.turns.length;
   const hostObserved = completeRun && qaCommands
-    ? captureHostEvidence({ evidenceDir, runId, rawLines: rawAll, qaCommands, candidateDir: dir, capturedAt: new Date().toISOString() })
+    ? await captureHostEvidence({ evidenceDir, runId, rawLines: rawAll, qaCommands, candidateDir: dir, capturedAt: new Date().toISOString() })
     : null;
   const bindingCtx = (() => {
     const ctx = { ...(evidenceContext && typeof evidenceContext === 'object' ? evidenceContext : {}) };
@@ -2160,11 +2331,19 @@ async function runOnce(runtime, key, model, n, outDir, deps = {}) {
 }
 
 function summarize(dir) {
-  const cacheExp = (r) => (r.cache?.experiment === 'warm' || (!r.cache?.experiment && r.cache?.controlled === true) ? 'warm' : 'uncontrolled');
+  // The runner writes experiment 'warm' or 'uncontrolled'. A recorded state is kept as it is (so 'cold'/'disabled' never merge into another state);
+  // pre-experiment records say only controlled true/false. Missing metadata is 'unknown', never assumed to be 'uncontrolled'.
+  const cacheExp = (r) => {
+    const c = r.cache && typeof r.cache === 'object' ? r.cache : {};
+    if (typeof c.experiment === 'string' && c.experiment.trim()) return c.experiment.trim();
+    if (c.controlled === true) return 'warm';
+    if (c.controlled === false) return 'uncontrolled';
+    return 'unknown';
+  };
   const groups = {};
   for (const f of fs.readdirSync(dir).filter((x) => x.endsWith('.json') && !x.startsWith('summary'))) {
     const r = JSON.parse(fs.readFileSync(path.join(dir, f), 'utf8'));
-    (groups[`${r.runtime.name} | ${r.model} | ${r.scenario} (${r.profile})${r.arm === 'direct' ? ' [direct]' : ''} | ${String(r.repo?.head || 'unknown').slice(0, 7)}${r.repo?.dirty ? '+dirty' : ''}${cacheExp(r) === 'warm' ? ' | cache:warm' : ''}`] ||= []).push(r);
+    (groups[`${r.runtime.name} | ${r.model} | ${r.scenario} (${r.profile})${r.arm === 'direct' ? ' [direct]' : ''} | ${String(r.repo?.head || 'unknown').slice(0, 7)}${r.repo?.dirty ? '+dirty' : ''}${cacheExp(r) !== 'uncontrolled' ? ` | cache:${cacheExp(r)}` : ''}`] ||= []).push(r);
   }
   const round4 = (v) => Math.round(v * 1e4) / 1e4;
   const accountingKind = (r) => {
@@ -2206,13 +2385,31 @@ function summarize(dir) {
     if (acc && 'scenarioAccepted' in acc) {
       const scenarioPass = acc.scenarioPass === true;
       const scenarioAccepted = acc.policyValid !== false && acc.scenarioAccepted === true;
-      const reviewOk = !acc.reviewRequired || acc.reviewAccepted === true;
-      const qaOk = !acc.qaRequired || acc.qaAccepted === true;
-      const fully = scenarioAccepted && reviewOk && qaOk;
       const reviewVerdict = acc.reviewAccepted !== undefined ? acc.reviewAccepted : null;
       const qaVerdict = acc.qaAccepted !== undefined ? acc.qaAccepted : null;
-      return { scenarioPass, scenarioAccepted, fullyAcceptedTask: fully,
-        fullyAcceptedTaskStatus: fully ? 'ACCEPTED' : (scenarioAccepted ? 'NOT_EVALUATED' : 'NOT_ACCEPTED'),
+      // Gated = review/QA required, so a trusted (HOST_OBSERVED) canonical result is the only way to be fully accepted.
+      const gated = acc.reviewRequired === true || acc.qaRequired === true || r.profile === 'FULL';
+      const provenance = acc.trust && typeof acc.trust === 'object' ? acc.trust.provenance : null;
+      let fully;
+      let fullyStatus;
+      if ('fullyAcceptedTask' in acc || 'fullyAcceptedTaskStatus' in acc) {
+        // The canonical result from evaluateAcceptance() is kept verbatim; it is never recomputed from review/QA booleans.
+        // Any internal contradiction fails closed as INVALID.
+        const st = acc.fullyAcceptedTaskStatus;
+        const bad = typeof acc.fullyAcceptedTask !== 'boolean' || !FULL_ACCEPTANCE_STATUSES.has(st) || acc.fullyAcceptedTask !== (st === 'ACCEPTED')
+          || (acc.fullyAcceptedTask && (!scenarioAccepted
+            || (gated && provenance !== 'HOST_OBSERVED')
+            || (acc.provenanceStatus !== undefined && acc.provenanceStatus !== provenance)
+            || (acc.reviewRequired === true && acc.reviewAccepted !== true)
+            || (acc.qaRequired === true && acc.qaAccepted !== true)));
+        fully = !bad && acc.fullyAcceptedTask;
+        fullyStatus = bad ? 'INVALID' : st;
+      } else {
+        // No canonical result (record predates V5.2): only a task whose policy needs no review/QA keeps scenario acceptance.
+        fully = scenarioAccepted && !gated;
+        fullyStatus = fully ? 'ACCEPTED' : (scenarioAccepted ? 'NOT_EVALUATED' : 'NOT_ACCEPTED');
+      }
+      return { scenarioPass, scenarioAccepted, fullyAcceptedTask: fully, fullyAcceptedTaskStatus: fullyStatus, provenance: provenance || null,
         reviewEvaluated: reviewVerdict !== null && reviewVerdict !== undefined, reviewAccepted: reviewVerdict === true,
         qaEvaluated: qaVerdict !== null && qaVerdict !== undefined, qaAccepted: qaVerdict === true,
         basis: typeof acc.basis === 'string' ? acc.basis : 'automated scenario checks only; reviewer and QA verdicts not captured' };
@@ -2244,8 +2441,8 @@ function summarize(dir) {
     const scenarioPassCount = acceptances.filter((x) => x.a.scenarioPass).length;
     const scenarioAcceptedCount = acceptances.filter((x) => x.a.scenarioAccepted).length;
     const fullyAcceptedCount = acceptances.filter((x) => x.a.fullyAcceptedTask).length;
-    const fullyStatuses = { ACCEPTED: 0, NOT_ACCEPTED: 0, NOT_EVALUATED: 0 };
-    for (const x of acceptances) fullyStatuses[x.a.fullyAcceptedTaskStatus] += 1;
+    const fullyStatuses = { ACCEPTED: 0, NOT_ACCEPTED: 0, NOT_EVALUATED: 0 }; // INVALID/STALE/BLOCKED appear only when present
+    for (const x of acceptances) fullyStatuses[x.a.fullyAcceptedTaskStatus] = (fullyStatuses[x.a.fullyAcceptedTaskStatus] || 0) + 1;
     const reviewEvaluated = acceptances.filter((x) => x.a.reviewEvaluated).length;
     const qaEvaluated = acceptances.filter((x) => x.a.qaEvaluated).length;
     const reviewAcceptedCount = acceptances.filter((x) => x.a.reviewEvaluated && x.a.reviewAccepted).length;
@@ -2377,7 +2574,7 @@ function summarize(dir) {
         costBasis: modelDim(r, 'costBasis'),
         currency: known(r.accounting && r.accounting.cost && r.accounting.cost.currency),
         scenario: known(r.scenario),
-        cacheCondition: cacheExp(r),
+        cacheCondition: cacheExp(r) === 'unknown' ? null : cacheExp(r), // unknown stays an UNKNOWN dimension, never a guessed value
       });
       const PROVENANCE = ['provider', 'canonicalModel', 'costBasis'];
       const acceptanceOf = new Map(acceptances.map((x) => [x.r, x.a]));
@@ -2621,4 +2818,4 @@ if (require.main === module) (async () => {
   }
 })();
 
-module.exports = { extractSubagentInvocations, parseReviewResult, runCaptured, captureHostEvidence, buildHostEvidence, assessProvenance, reevaluateAcceptance, loadEvidenceFile, HOST_ERROR, tokens, claudeAccounting, aggregateAccounting, incrementalTurnAccountings, verifyCumulativeResume, evaluateAcceptance, tokensFromAccounting, analyzeTrace, diffStats, referenceSrcChange, probe, summarize, validateApprovalGate, runOnce, claudeArgs, deniedTool, LIMITED_TOOLS, PERMISSIONS };
+module.exports = { extractSubagentInvocations, parseReviewResult, parseQaResult, deriveQaVerdict, runCaptured, captureHostEvidence, buildHostEvidence, assessProvenance, reevaluateAcceptance, loadEvidenceFile, HOST_ERROR, tokens, claudeAccounting, aggregateAccounting, incrementalTurnAccountings, verifyCumulativeResume, evaluateAcceptance, tokensFromAccounting, analyzeTrace, diffStats, referenceSrcChange, probe, summarize, validateApprovalGate, runOnce, claudeArgs, deniedTool, LIMITED_TOOLS, PERMISSIONS };
