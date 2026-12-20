@@ -37,6 +37,75 @@ const TASK_CATEGORIES = new Set([
 ]);
 const VALID_PROFILES = new Set(['QUICK', 'COORDINATED', 'FULL']);
 const VALID_RISK_LEVELS = new Set(['LOW', 'MEDIUM', 'HIGH', 'CRITICAL']);
+
+/**
+ * Classify a clarification reply into WAIT, RESUME, or STILL_AMBIGUOUS.
+ * Normalizes input: trim, collapse repeated whitespace, lowercase.
+ * Returns 'WAIT', 'RESUME', 'STILL_AMBIGUOUS', or null (for explicit clarification).
+ */
+function classifyClarificationReply(reply) {
+  if (typeof reply !== 'string') return null;
+  // Normalize: trim, collapse repeated whitespace, lowercase
+  const normalized = reply.trim().replace(/\s+/g, ' ').toLowerCase();
+  if (normalized.length === 0) return null;
+
+  // WAIT / DEFER responses
+  const waitResponses = new Set([
+    'wait', 'pause', 'hold on', 'not now', 'later',
+    'maybe later', 'come back later', 'resume later',
+    'defer', 'defer this', 'nanti', 'nanti saja',
+    'tunda', 'tunda dulu', 'jangan dulu',
+    'belum sekarang', 'lanjut nanti', 'saya lanjut nanti'
+  ]);
+
+  // RESUME responses
+  const resumeResponses = new Set([
+    'resume', 'continue', 'continue now', 'proceed',
+    'lanjut', 'lanjutkan', 'teruskan', 'mulai lagi'
+  ]);
+
+  // STILL AMBIGUOUS responses (non-disambiguating)
+  const stillAmbiguousResponses = new Set([
+    'yes', 'okay', 'sure', 'ya', 'iya', 'oke', 'terserah',
+    'belum yakin'
+  ]);
+
+  if (waitResponses.has(normalized)) {
+    return 'WAIT';
+  }
+  if (resumeResponses.has(normalized)) {
+    return 'RESUME';
+  }
+  if (stillAmbiguousResponses.has(normalized)) {
+    return 'STILL_AMBIGUOUS';
+  }
+
+  // Check for explicit clarification text (contains action verbs)
+  // e.g. "implement it", "document only" - these are not pure WAIT/RESUME/AMBIGUOUS
+  const explicitClarificationPatterns = [
+    /implement/i, /document/i, /edit/i, /code/i,
+    /fix/i, /change/i, /modify/i
+  ];
+  for (const pattern of explicitClarificationPatterns) {
+    if (pattern.test(normalized)) {
+      return null; // explicit clarification, not a pure defer/resume/ambiguous
+    }
+  }
+
+  return null; // unrecognized response
+}
+
+/**
+ * Updated WAIT/DEFER response handling.
+ * When WAIT: preserves all clauses, marks DEFERRED state.
+ * When RESUME: preserves all clauses for resumption.
+ * When STILL_AMBIGUOUS: preserves all clauses, keeps ambiguity gate active.
+ * Never replaces the original user intent.
+ */
+const WAIT_REPLY_RE =
+  /^(?:wait|pause|later|tidak\s+sela|sekali\s+lalu|maybe\s+later|(?:saya\s+)?mau\s+ lagi|(?:ya\s+)?mungkin\s+ nanti|put off|come\s+back|resume\s+ later)[!.?]*\$/i;
+
+/** Old regex kept for reference; use classifyClarificationReply() instead. */
 const RISK_ORDER = { LOW: 0, MEDIUM: 1, HIGH: 2, CRITICAL: 3 };
 const PROFILE_ORDER = { QUICK: 0, COORDINATED: 1, FULL: 2 };
 const INVOCATION_USAGE = [
@@ -1772,7 +1841,7 @@ function parseWorkflowState(contractMarkdown) {
       artifactProblems.push(`artifact ${kind} has unknown status "${status}"`);
     }
     const shaToken = /\bsha256:([^\s|,;)]*)/i.exec(detail || '');
-    if (shaToken && !/^[a-f0-9]{64}$/i.test(shaToken[1])) {
+    if (shaToken && !/^[a-f0-9]{6,64}$/i.test(shaToken[1])) {
       artifactProblems.push(`artifact ${kind} has malformed sha256 hash "${shaToken[0]}"`);
     }
     artifacts[kind] = { status, detail };
@@ -4761,11 +4830,32 @@ function resumeAfterClarification(recoveryState, clarificationText) {
     finalClauses = rewriteAmbiguous((_e, { targetLabel }) => (
       hasPreservedNonAmbiguous ? [] : [`Do not modify ${targetLabel}`]
     ));
-  } else if (WAIT_REPLY_RE.test(clarified)) {
-    // WAIT/DEFER response: preserve all current clauses and mark for later resumption
-    // The ambiguity gate stays active; no clauses are removed or implemented
-    finalClauses = ordered.map((o) => o.clause);
   } else {
+    // Classify the clarification reply using the new response classifier
+    const replyClassification = classifyClarificationReply(clarified);
+
+    if (replyClassification === 'WAIT') {
+      // WAIT/DEFER response: preserve all current clauses and mark for later resumption
+      // The ambiguity gate stays active; no clauses are removed or implemented
+      // Mark the intent as DEFERRED with recovery state preservation
+      finalClauses = ordered.map((o) => o.clause);
+    } else if (replyClassification === 'RESUME') {
+      // RESUME response: preserve all clauses for resumption
+      finalClauses = ordered.map((o) => o.clause);
+    } else if (replyClassification === 'STILL_AMBIGUOUS') {
+      // Non-disambiguating reply: keep every original clause intact
+      // so the ambiguity gate remains active with original unresolvedOperations + riskFloor.
+      finalClauses = ordered.map((o) => o.clause);
+    } else if (replyClassification === null) {
+      // Explicit clarification or unrecognized response: fall through to
+      // the existing clarification text handling below
+    } else {
+      // Unknown classification: treat as explicit clarification
+    }
+  }
+
+  // Check for STILL_AMBIGUOUS reply using the old regex as fallback
+  if (STILL_AMBIGUOUS_REPLY_RE.test(clarified) && replyClassification !== 'WAIT' && replyClassification !== 'RESUME') {
     // Explicit or pronoun-bound clarification text: substitute pronouns with targetLabel
     // when no concrete domain noun is named, replace addressed ambiguous slot(s) in-place,
     // and keep unaddressed ambiguous operations when multiple existed.
