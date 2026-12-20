@@ -33,7 +33,9 @@ const goodStream = (over = {}) => {
 
 function fixture(t, { script = "console.log('ℹ tests 5');console.log('ℹ pass 5');console.log('ℹ fail 0');", qaOver = {}, lines = goodStream() } = {}) {
   const root = fs.mkdtempSync(path.join(os.tmpdir(), 'sf-host-'));
-  t.after(() => fs.rmSync(root, { recursive: true, force: true }));
+  // On Windows a timed-out command is run through cmd.exe: the shell is killed but its child can outlive it and hold the
+  // directory, so cleanup retries until that short-lived orphan exits.
+  t.after(() => fs.rmSync(root, { recursive: true, force: true, maxRetries: 40, retryDelay: 250 }));
   const cand = path.join(root, 'cand');
   fs.mkdirSync(path.join(cand, 'src'), { recursive: true }); fs.mkdirSync(path.join(cand, 'test'));
   fs.writeFileSync(path.join(cand, 'package.json'), '{"name":"x"}');
@@ -200,7 +202,7 @@ test('host capture: real process outcomes — non-zero exit, timeout, cannot sta
   assert.equal(failing.r.fullyAcceptedTask, false);
   assert.equal(failing.r.qaStatus, 'FAIL');
 
-  const slow = outcome({ script: 'setTimeout(()=>{}, 30000)', qaOver: { timeoutSeconds: 1 } });
+  const slow = outcome({ script: 'setTimeout(()=>{}, 4000)', qaOver: { timeoutSeconds: 1 } });
   assert.equal(slow.f.host.qa.commands[0].timedOut, true);
   assert.equal(slow.f.host.qa.commands[0].exitCode, null, 'a killed process has no exit code to vouch for');
   assert.equal(slow.e.qa, undefined);
