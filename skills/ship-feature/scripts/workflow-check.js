@@ -1772,7 +1772,7 @@ function parseWorkflowState(contractMarkdown) {
       artifactProblems.push(`artifact ${kind} has unknown status "${status}"`);
     }
     const shaToken = /\bsha256:([^\s|,;)]*)/i.exec(detail || '');
-    if (shaToken && !/^[a-f0-9]{6,64}$/i.test(shaToken[1])) {
+    if (shaToken && !/^[a-f0-9]{64}$/i.test(shaToken[1])) {
       artifactProblems.push(`artifact ${kind} has malformed sha256 hash "${shaToken[0]}"`);
     }
     artifacts[kind] = { status, detail };
@@ -2306,7 +2306,7 @@ function readWorkspaceFile(workspaceDir, rel) {
 function recordedArtifactHash(state, kind) {
   const row = state.artifacts && state.artifacts[kind];
   if (!row) return null;
-  const match = /sha256:([a-f0-9]{6,64})/i.exec(row.detail || '');
+  const match = /sha256:([a-f0-9]{64})/i.exec(row.detail || '');
   return match ? match[1].toLowerCase() : null;
 }
 
