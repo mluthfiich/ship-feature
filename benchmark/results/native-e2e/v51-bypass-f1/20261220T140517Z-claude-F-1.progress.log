@@ -1,0 +1,10 @@
+2026-12-20T14:05:17.496Z turn 1 start
+2026-12-20T14:05:31.944Z [+14.4s] agent pm-architect
+2026-12-20T14:07:03.016Z turn 1 end exit=0 timedOut=false 105.5s
+2026-12-20T14:07:03.069Z approvalGate ok=true action=WAIT_FOR_HUMAN_APPROVAL phase=AWAITING_APPROVAL rev=rev-5653be787684
+2026-12-20T14:07:03.069Z turn 2 start
+2026-12-20T14:07:14.479Z [+11.4s] agent backend-engineer
+2026-12-20T14:08:01.816Z [+58.7s] agent spec-compliance-reviewer
+2026-12-20T14:08:04.775Z [+61.7s] agent quality-unslop-reviewer
+2026-12-20T14:09:14.159Z [+131.1s] agent qa-engineer
+2026-12-20T14:09:47.485Z turn 2 end exit=0 timedOut=false 164.4s
