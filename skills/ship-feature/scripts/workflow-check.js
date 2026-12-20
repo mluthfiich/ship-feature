@@ -4769,7 +4769,6 @@ function resumeAfterClarification(recoveryState, clarificationText) {
   };
 
   const PRONOUN_RE = /\b(?:it|them|this|that|itu|tersebut)\b/i;
-  const WAIT_REPLY_RE = /^(?:wait|pause|later|tidak\s+sela|sekali\s+lalu|maybe\s+later|(?:saya\s+)?mau\s+ lagi|(?:ya\s+)?mungkin\s+ nanti|put off|come\s+back|resume\s+ later)[!.?]*\$/i;
 
   const hasPreservedNonAmbiguous = ordered.some((o) => o.kind !== 'ambiguous');
   const unresolvedIndices = ordered.map((o, idx) => (o.kind === 'ambiguous' ? idx : -1)).filter((i) => i >= 0);

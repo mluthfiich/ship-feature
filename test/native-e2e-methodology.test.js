@@ -448,9 +448,9 @@ test('runOnce injects structured evidence, derives candidate commit and patch id
     task: { taskId: 'T1', contractRevision: 'rev-abc123', contractSha256: 'a'.repeat(64) },
     candidate: { commitSha: '0000000', patchSha256: 'b'.repeat(64) },
     reviews: [
-      { reviewerRole: 'spec-compliance-reviewer', reviewerId: 'review-spec', runId: 'run-spec', sessionId: 'sess-spec',
+      { reviewerRole: 'spec-compliance-reviewer', reviewerId: 'review-spec', runId: 'run-spec', sessionId: 'sess-spec', invocationId: 'toolu-spec',
         verdict: 'PASS', ...artifact('r1.md'), createdAt: '2026-12-20T00:00:00Z', findings: [] },
-      { reviewerRole: 'quality-unslop-reviewer', reviewerId: 'review-quality', runId: 'run-quality', sessionId: 'sess-quality',
+      { reviewerRole: 'quality-unslop-reviewer', reviewerId: 'review-quality', runId: 'run-quality', sessionId: 'sess-quality', invocationId: 'toolu-quality',
         verdict: 'PASS', ...artifact('r2.md'), createdAt: '2026-12-20T00:00:00Z', findings: [] },
     ],
     qa: {

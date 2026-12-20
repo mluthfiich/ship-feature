@@ -118,7 +118,27 @@
         "approvalGate": true,
         "reviewRequired": true,
         "qaRequired": true
-      }
+      },
+      "qaCommands": [
+        {
+          "name": "unit",
+          "argv": [
+            "npm",
+            "test"
+          ],
+          "countsTests": true,
+          "timeoutSeconds": 120
+        },
+        {
+          "name": "build",
+          "argv": [
+            "npm",
+            "run",
+            "build"
+          ],
+          "timeoutSeconds": 60
+        }
+      ]
     }
   }
 }

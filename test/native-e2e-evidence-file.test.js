@@ -58,8 +58,8 @@ test('accept: evidence is bound post-run to the recorded task, candidate patch a
       task: { taskId: 'F', contractRevision: 'rev-abc123', contractSha256: CONTRACT },
       candidate: { commitSha: HEAD, patchSha256: sha(patch), ...over },
       reviews: [
-        { reviewerRole: 'spec-compliance-reviewer', reviewerId: 'r-spec', runId: 'run-1', sessionId: 's-1', verdict: 'PASS', ...art('r1.md'), createdAt: '2026-12-20T00:00:00Z', findings: [] },
-        { reviewerRole: 'quality-unslop-reviewer', reviewerId: 'r-qual', runId: 'run-2', sessionId: 's-2', verdict: 'PASS', ...art('r2.md'), createdAt: '2026-12-20T00:00:00Z', findings: [] },
+        { reviewerRole: 'spec-compliance-reviewer', reviewerId: 'r-spec', runId: 'run-1', sessionId: 's-1', invocationId: 'toolu-1', verdict: 'PASS', ...art('r1.md'), createdAt: '2026-12-20T00:00:00Z', findings: [] },
+        { reviewerRole: 'quality-unslop-reviewer', reviewerId: 'r-qual', runId: 'run-2', sessionId: 's-2', invocationId: 'toolu-2', verdict: 'PASS', ...art('r2.md'), createdAt: '2026-12-20T00:00:00Z', findings: [] },
       ],
       qa: { candidateCommitSha: HEAD, environment: 'disposable-copy', isolated: true, createdAt: '2026-12-20T00:00:00Z', ...art('qa.txt'),
         commands: [{ name: 'unit', command: 'npm test', exitCode: 0 }], requiredChecks: ['unit'], testSummary: { tests: 5, pass: 5, fail: 0 }, verdict: 'PASS' },
@@ -70,7 +70,14 @@ test('accept: evidence is bound post-run to the recorded task, candidate patch a
       return reevaluateAcceptance(path.join(dir, 'rec.json'), path.join(dir, 'ev.json'));
     };
     const ok = run(record(), evidence());
-    assert.equal(ok.fullyAcceptedTaskStatus, 'ACCEPTED');
+    // Schema, artifact integrity and candidate/contract binding hold, but nothing proves who ran the reviewers or QA:
+    // self-declared evidence is never FULL ACCEPTED (provenance is separate from validity).
+    assert.equal(ok.evidenceStatus, 'PASS');
+    assert.equal(ok.trust.provenance, 'SELF_REPORTED');
+    assert.equal(ok.trust.identityAuthentication, 'NOT_AVAILABLE');
+    assert.equal(ok.fullyAcceptedTask, false);
+    assert.equal(ok.fullyAcceptedTaskStatus, 'NOT_EVALUATED');
+    assert.match(ok.evidenceReasons.join('\n'), /no host-observed capture/);
     // Evidence for another candidate patch is STALE, never accepted.
     const stale = run(record(), evidence({ patchSha256: 'b'.repeat(64) }));
     assert.equal(stale.evidenceStatus, 'STALE');

@@ -279,9 +279,14 @@ test('per-pass cost counts failed runs against the passes and stays null when a 
     const log = console.log; console.log = () => {};
     try { summarize(dir); } finally { console.log = log; }
     let row = JSON.parse(fs.readFileSync(path.join(dir, 'summary.json'), 'utf8'))[0];
-    assert.deepStrictEqual({ ...row.perPass, basis: undefined }, { passes: 1, finishedRuns: 2, costUsd: 0.4, nonCached: 200, basis: undefined }, '(0.1 + 0.3) / 1 pass from finished runs only');
+    // Legacy records carry no runtime version/permissions/provider/cost basis, so they are not known to be comparable:
+    // the pooled per-pass cost and median are withheld, while the additive campaign spend stays.
+    assert.strictEqual(row.costComparability.status, 'UNKNOWN');
+    assert.strictEqual(row.perPass.costUsd, null);
+    assert.strictEqual(row.runtimeEstimatedCostUsd.median, null);
+    assert.deepStrictEqual({ ...row.perPass, basis: undefined, costUsd: undefined }, { passes: 1, finishedRuns: 2, costUsd: undefined, nonCached: 200, basis: undefined });
+    assert.strictEqual(row.totalAttemptsRuntimeEstimatedCostUsd, 0.4, 'campaign spend is additive and stays available');
     assert.match(row.perPass.basis, /finished runs \(PASS\+FAIL only; BLOCKED\/ERROR\/TIMEOUT excluded from numerator\)/);
-    assert.strictEqual(row.runtimeEstimatedCostUsd.median, 0.2, 'legacy totals.costUsd is still summarized under the v3 name');
     write('c', rec('PASS', null));
     console.log = () => {};
     try { summarize(dir); } finally { console.log = log; }
@@ -1493,7 +1498,7 @@ const summaryAccountingV3 = ({ cost = 0.1, status = 'COMPLETE', wholeTree = stat
   subagents: [{ agentId: 'a' }],
   wholeTreeUsage: { inputTokens: 17, outputTokens: 20, cacheCreationInputTokens: 0, cacheReadInputTokens: 155, nonCached: 37, processed: 192, runtimeEstimatedCostUsd: status === 'COMPLETE' ? cost : null },
   runtimeEstimatedCostUsd: status === 'COMPLETE' ? cost : null,
-  perModelUsage: { m: { inputTokens: 17, outputTokens: 20, cacheCreationInputTokens: 0, cacheReadInputTokens: 155, nonCached: 37, processed: 192, costUSD: status === 'COMPLETE' ? cost : null } },
+  perModelUsage: { m: { inputTokens: 17, outputTokens: 20, cacheCreationInputTokens: 0, cacheReadInputTokens: 155, nonCached: 37, processed: 192, costUSD: status === 'COMPLETE' ? cost : null, provider: 'firstParty', costBasis: 'list', canonicalModel: 'm' } },
   cost: status === 'COMPLETE' ? summaryCostV3(cost) : { runtimeEstimatedCostUsd: null, providerInvoiceCostUsd: null, runtimeEstimateConsistency: 'NONE', runtimeEstimateBasis: null, runtimeEstimateSource: null, costScope: null, currency: 'USD', reasons: ['withheld'] },
   dedupe: { snapshotVerificationStatus: 'VERIFIED' }, reasons: [],
 });
@@ -1514,7 +1519,7 @@ const summaryAccept = (key, status) => {
   return evaluateAcceptance({ status, checks, scenario: sc });
 };
 const summaryRecV3 = ({ status = 'PASS', cost = 0.1, accounting, acceptance, scenario = 'Q', profile = 'QUICK', head = 'ddddddd4444', cache = { controlled: false }, totals = {} } = {}) => ({
-  schema_version: 3, status, repo: { head, dirty: false }, runtime: { name: 'claude' }, model: 'm', scenario, profile, cache,
+  schema_version: 3, status, repo: { head, dirty: false }, runtime: { name: 'claude', version: '2.1.0 (Claude Code)' }, permissions: 'limited', model: 'm', scenario, profile, cache,
   totals: { durationS: 30, nonCached: 100, processed: 1000, cacheRead: 900, runtimeEstimatedCostUsd: cost, providerInvoiceCostUsd: null, agentsInvoked: ['a'], toolInvocations: 1, retries: 0, ...totals },
   ...(accounting ? { accounting } : {}), ...(acceptance ? { acceptance } : {}),
 });
@@ -1544,7 +1549,7 @@ test('summary v3: all-attempt cost scope, finished-run perPass scope and per-sta
     assert.strictEqual(row.runtimeEstimatedCostPerScenarioAcceptedTaskUsd, 0.6, 'all attempt costs / 1 accepted scenario task');
     assert.strictEqual(row.runtimeEstimatedCostPerFullyAcceptedTaskUsd, 0.6);
     assert.strictEqual(row.runtimeEstimatedCostPerScenarioPassUsd, 0.6);
-    assert.match(row.runtimeEstimatedCostBasis, /all-attempt metrics include PASS\/FAIL\/BLOCKED\/ERROR\/TIMEOUT/);
+    assert.match(row.runtimeEstimatedCostBasis, /per-task metrics include PASS\/FAIL\/BLOCKED\/ERROR\/TIMEOUT attempts and are null unless the group is COMPARABLE/);
     assert.match(row.runtimeEstimatedCostBasis, /perPass separately covers finished PASS\+FAIL attempts only \(BLOCKED\/ERROR\/TIMEOUT excluded from its numerator\) divided by scenario passes/);
     assert.match(row.runtimeEstimatedCostBasis, /^v3 accounting: runtimeEstimatedCostUsd/);
     assert.deepStrictEqual({ ...row.perPass, basis: undefined }, { passes: 1, finishedRuns: 2, costUsd: 0.4, nonCached: 200, basis: undefined },
@@ -1750,13 +1755,24 @@ test('summary v3: v3, v2 and legacy sources are counted; legacy totals prefer ru
     assert.deepStrictEqual(row.costSourceCounts, { accountingV3: 1, accountingV2: 1, legacy: 2, total: 4 });
     assert.match(row.runtimeEstimatedCostBasis, /^mixed: v3 runtimeEstimatedCostUsd, v2 providerReportedCost and legacy totals fallback/);
     assert.strictEqual(row.totalAttemptsRuntimeEstimatedCostUsd, 1, '0.1 + 0.2 + 0.3 (preferred over 0.9) + 0.4');
-    assert.strictEqual(row.runtimeEstimatedCostPerScenarioAcceptedTaskUsd, 0.3333);
-    assert.strictEqual(row.runtimeEstimatedCostPerFullyAcceptedTaskUsd, 0.3333);
-    assert.strictEqual(row.runtimeEstimatedCostPerScenarioPassUsd, 0.3333);
+    // v3 + v2 + legacy attempts are not known to be comparable (v2/legacy carry no provider/cost basis), so no pooled ratio exists.
+    assert.strictEqual(row.costComparability.status, 'PARTIAL');
+    assert.strictEqual(row.costComparability.pooledMetricsAvailable, false);
+    assert.strictEqual(row.runtimeEstimatedCostPerScenarioAcceptedTaskUsd, null);
+    assert.strictEqual(row.runtimeEstimatedCostPerFullyAcceptedTaskUsd, null);
+    assert.strictEqual(row.runtimeEstimatedCostPerScenarioPassUsd, null);
     assert.strictEqual(row.perPass.passes, 3);
     assert.strictEqual(row.perPass.finishedRuns, 4);
-    assert.strictEqual(row.perPass.costUsd, 0.3333);
+    assert.strictEqual(row.perPass.costUsd, null);
     assert.strictEqual(row.perPass.nonCached, 133);
+    assert.strictEqual(row.runtimeEstimatedCostUsd.median, null);
+    // The one fully classified attempt forms a subgroup, but three attempts cannot be placed, so its ratios stay unavailable.
+    assert.strictEqual(row.costComparability.unclassifiedAttempts, 3);
+    assert.strictEqual(row.costComparability.comparableSubgroups.length, 1);
+    assert.strictEqual(row.costComparability.comparableSubgroups[0].runtimeEstimatedCostPerScenarioAcceptedTaskUsd, null);
+    assert.deepStrictEqual(
+      { spend: row.costComparability.campaignSpend.knownCostSumUsd, complete: row.costComparability.campaignSpend.complete },
+      { spend: 1, complete: true });
     assert.deepStrictEqual(row.costCoverage, {
       attempts: 4, known: 4, unknown: 0, allKnown: true, knownCostSumUsd: 1,
       byStatus: {
@@ -1776,7 +1792,7 @@ test('summary v3: v3, v2 and legacy sources are counted; legacy totals prefer ru
     assert.strictEqual(row.acceptance.qaAccepted, null);
     assert.strictEqual(row.acceptance.qaEvaluated, 0);
     assert.match(row.acceptance.basis, /legacy record/);
-    assert.strictEqual(row.runtimeEstimatedCostUsd.median, 0.25);
+    assert.strictEqual(row.runtimeEstimatedCostUsd.median, null, 'a pooled median over attempts that are not known to be comparable is withheld');
     assert.strictEqual(row.accounting.recordsWithAccounting, 2);
     assert.strictEqual(row.accounting.legacyRecords, 2);
     assert.strictEqual(row.accounting.statuses.COMPLETE, 2);
@@ -1944,7 +1960,7 @@ const evidenceArtifact = (name) => {
   return { artifactPath: name, artifactSha256: crypto.createHash('sha256').update(content).digest('hex') };
 };
 const evidenceContext = (over = {}) => ({
-  evidenceRoot: EVIDENCE_ROOT,
+  evidenceRoot: EVIDENCE_ROOT, hostObserved: hostFor(validEvidence()),
   taskId: 'T1', contractRevision: 'rev-abc123', contractSha256: EVIDENCE_HASH, commitSha: EVIDENCE_COMMIT,
   patchSha256: EVIDENCE_PATCH, environment: 'linux-container', implementationIds: ['impl-agent'], reviewRequired: true, qaRequired: true,
   ...over,
@@ -1954,9 +1970,9 @@ const validEvidence = () => ({
   task: { taskId: 'T1', contractRevision: 'rev-abc123', contractSha256: EVIDENCE_HASH },
   candidate: { commitSha: EVIDENCE_COMMIT, patchSha256: EVIDENCE_PATCH },
   reviews: [
-    { reviewerRole: 'spec-compliance-reviewer', reviewerId: 'review-spec', runId: 'run-spec', sessionId: 'sess-spec',
+    { reviewerRole: 'spec-compliance-reviewer', reviewerId: 'review-spec', runId: 'run-spec', sessionId: 'sess-spec', invocationId: 'toolu-spec',
       verdict: 'PASS', ...evidenceArtifact('review-spec.md'), createdAt: '2026-12-20T00:00:00Z', findings: [] },
-    { reviewerRole: 'quality-unslop-reviewer', reviewerId: 'review-quality', runId: 'run-quality', sessionId: 'sess-quality',
+    { reviewerRole: 'quality-unslop-reviewer', reviewerId: 'review-quality', runId: 'run-quality', sessionId: 'sess-quality', invocationId: 'toolu-quality',
       verdict: 'PASS', ...evidenceArtifact('review-quality.md'), createdAt: '2026-12-20T00:00:00Z', findings: [] },
   ],
   qa: {
@@ -1965,13 +1981,30 @@ const validEvidence = () => ({
     requiredChecks: ['unit'], testSummary: { tests: 5, pass: 5, fail: 0 }, verdict: 'PASS',
   },
 });
+const hostFor = (ev) => ({
+  schemaVersion: 1, observedBy: 'native-e2e-runner', runId: 'run-1', capturedAt: '2026-12-20T00:00:00Z', evidenceDir: 'x', identityAuthentication: 'NOT_AVAILABLE',
+  invocations: [
+    { toolUseId: 'toolu-impl', taskId: 'impl-agent', runId: 'run-impl', role: 'backend-engineer', parentSessionId: 'sess-parent', startSeq: 1, endSeq: 5, status: 'completed', reportedStatus: 'COMPLETED', report: null },
+    ...ev.reviews.map((r, i) => ({ toolUseId: r.invocationId, taskId: r.reviewerId, runId: r.runId, role: r.reviewerRole, parentSessionId: r.sessionId,
+      startSeq: 10 + i, endSeq: 20 + i, status: 'completed', reportedStatus: 'COMPLETED', reviewVerdict: r.verdict, report: { file: r.artifactPath, sha256: r.artifactSha256, bytes: 1 } })),
+    { toolUseId: 'toolu-qa', taskId: 'qa-agent', runId: 'run-qa', role: 'qa-engineer', parentSessionId: 'sess-parent', startSeq: 30, endSeq: 40, status: 'completed', reportedStatus: 'COMPLETED', report: null },
+  ],
+  qa: { execution: { file: ev.qa.artifactPath, sha256: ev.qa.artifactSha256, bytes: 1 },
+    commands: [{ name: 'unit', exitCode: 0, timedOut: false, truncated: false, spawnError: null, tests: { tests: 5, pass: 5, fail: 0 } }],
+    workspace: { mode: 'DISPOSABLE_COPY', fingerprintBefore: 'a', fingerprintAfter: 'a', unchanged: true, osSandbox: 'NOT_PROVIDED', networkIsolation: 'NOT_PROVIDED' } },
+});
+// Models "the reviewer really reported this verdict": the capture follows the evidence unless a test is about a contradiction.
+const syncHostVerdicts = (ev, ctx) => {
+  if (!ctx.hostObserved || !ev || !Array.isArray(ev.reviews)) return;
+  for (const r of ev.reviews) { const inv = ctx.hostObserved.invocations.find((i) => r && i.toolUseId === r.invocationId); if (inv) inv.reviewVerdict = r.verdict; }
+};
 const fullChecks = (() => {
   const sc = summaryScenarios.F;
   return Object.fromEntries(sc.acceptance.requiredChecks.map((c) => [c, true]));
 })();
-const evalFullWith = (evidence, ctx = evidenceContext()) => evaluateAcceptance({
+const evalFullWith = (evidence, ctx = evidenceContext()) => (syncHostVerdicts(evidence, ctx), evaluateAcceptance({
   status: 'PASS', checks: fullChecks, scenario: summaryScenarios.F, evidence, evidenceContext: ctx,
-});
+}));
 
 test('acceptance v4: structured reviewer/QA evidence gates FULL acceptance when bound to task, contract, and candidate', () => {
   const absent = evalFullWith(undefined);
@@ -2094,8 +2127,8 @@ test('acceptance v4: stale bindings, blockers, failed/missing QA or review, and 
   assert.match(qaContextStale.evidenceReasons.join('\n'), /evidence candidate abcdef1234567 does not match current candidate fffffff999999/);
 
   for (const [label, mutate, status, reviewStatus, qaStatus, reviewAccepted, qaAccepted, pattern] of [
-    ['qa command exit', (ev) => { ev.qa.commands[0].exitCode = 1; }, 'NOT_ACCEPTED', 'PASS', 'FAIL', true, false, /QA command unit exited 1/],
-    ['qa summary fail', (ev) => { ev.qa.testSummary.fail = 2; }, 'NOT_ACCEPTED', 'PASS', 'FAIL', true, false, /QA test summary reports 2 failing test\(s\)/],
+    ['qa command exit', (ev, ctx) => { ev.qa.commands[0].exitCode = 1; ctx.hostObserved.qa.commands[0].exitCode = 1; }, 'NOT_ACCEPTED', 'PASS', 'FAIL', true, false, /QA command unit exited 1/],
+    ['qa summary fail', (ev, ctx) => { ev.qa.testSummary.fail = 2; ctx.hostObserved.qa.commands[0].tests.fail = 2; }, 'NOT_ACCEPTED', 'PASS', 'FAIL', true, false, /QA test summary reports 2 failing test\(s\)/],
     ['qa verdict FAIL', (ev) => { ev.qa.verdict = 'FAIL'; }, 'NOT_ACCEPTED', 'PASS', 'FAIL', true, false, /QA evidence reported FAIL/],
     ['qa verdict BLOCKED', (ev) => { ev.qa.verdict = 'BLOCKED'; }, 'BLOCKED', 'PASS', 'BLOCKED', false, false, /QA evidence reported BLOCKED/],
     ['review verdict BLOCKED', (ev) => { ev.reviews[0].verdict = 'BLOCKED'; }, 'BLOCKED', 'BLOCKED', 'PASS', false, false, /spec-compliance-reviewer reported BLOCKED/],
@@ -2135,7 +2168,8 @@ test('acceptance v4: stale bindings, blockers, failed/missing QA or review, and 
   assert.strictEqual(quickStale.fullyAcceptedTaskStatus, 'STALE');
   const failedEvidence = validEvidence();
   failedEvidence.reviews[0].verdict = 'FAIL';
-  const quickFailed = quick({ evidence: failedEvidence, evidenceContext: evidenceContext() });
+  const quickFailedCtx = evidenceContext(); syncHostVerdicts(failedEvidence, quickFailedCtx);
+  const quickFailed = quick({ evidence: failedEvidence, evidenceContext: quickFailedCtx });
   assert.strictEqual(quickFailed.evidenceStatus, 'NOT_ACCEPTED');
   assert.strictEqual(quickFailed.fullyAcceptedTask, false);
   assert.strictEqual(quickFailed.fullyAcceptedTaskStatus, 'NOT_ACCEPTED');
@@ -2190,7 +2224,14 @@ test('acceptance v4: malformed, duplicated, non-independent, unverified, or mism
   expectInvalid('reused reviewerId', (ev) => { ev.reviews[1].reviewerId = ev.reviews[0].reviewerId; }, /reviewer identity review-spec is reused across review evidence/);
   expectInvalid('implementation independence', null, /reviewer review-spec is also an implementation agent; independence is not established/, { implementationIds: ['impl-agent', 'review-spec'] });
   expectInvalid('reused runId', (ev) => { ev.reviews[1].runId = ev.reviews[0].runId; }, /review runId run-spec is reused across review evidence/);
-  expectInvalid('reused sessionId', (ev) => { ev.reviews[1].sessionId = ev.reviews[0].sessionId; }, /review sessionId sess-spec is reused across review evidence/);
+  expectInvalid('reused invocationId', (ev) => { ev.reviews[1].invocationId = ev.reviews[0].invocationId; }, /review invocationId toolu-spec is reused across review evidence/);
+  expectInvalid('missing invocationId', (ev) => { delete ev.reviews[0].invocationId; }, /reviewer spec-compliance-reviewer is missing invocationId/);
+  // The parent session id is genuinely shared by every subagent in a real run, so sharing it is not a violation.
+  const sharedSession = evalMutation((ev, ctx) => {
+    ev.reviews[1].sessionId = ev.reviews[0].sessionId;
+    ctx.hostObserved.invocations.find((i) => i.toolUseId === 'toolu-quality').parentSessionId = ev.reviews[0].sessionId;
+  });
+  assert.strictEqual(sharedSession.evidenceStatus, 'PASS');
   expectInvalid('duplicate artifact hash', (ev) => { Object.assign(ev.reviews[1], { artifactPath: ev.reviews[0].artifactPath, artifactSha256: ev.reviews[0].artifactSha256 }); }, /reviewer evidence artifacts are duplicated \(/);
   expectInvalid('malformed review artifact hash', (ev) => { ev.reviews[0].artifactSha256 = 'xyz'; }, /reviewer spec-compliance-reviewer: artifactSha256 is missing or malformed/);
   expectInvalid('missing review createdAt', (ev) => { delete ev.reviews[0].createdAt; }, /reviewer spec-compliance-reviewer has missing or invalid createdAt/);
@@ -2489,7 +2530,8 @@ test('summary v5.1: estimate validity is independent of cost comparability; unkn
   const META = { provider: 'firstParty', costBasis: 'list', canonicalModel: 'claude-sonnet-5-5' };
   const rec = (cost, { meta = META, version = '2.1.0', permissions = 'limited', currency = 'USD', status = 'PASS' } = {}) => {
     const accounting = summaryAccountingV3({ cost });
-    accounting.perModelUsage = { m: { ...accounting.perModelUsage.m, ...meta } };
+    const { provider, costBasis, canonicalModel, ...usage } = accounting.perModelUsage.m; // the fixture default metadata is replaced, not merged
+    accounting.perModelUsage = { m: { ...usage, ...meta } };
     accounting.cost = { ...accounting.cost, currency };
     return { ...summaryRecV3({ status, cost, accounting, acceptance: summaryAccept('Q', status) }), runtime: { name: 'claude', version }, permissions };
   };
@@ -2545,4 +2587,91 @@ test('summary v5.1: estimate validity is independent of cost comparability; unkn
   // Different scenarios are never pooled into one group at all.
   const mixed = rows([rec(0.1), { ...rec(0.3), scenario: 'C', profile: 'COORDINATED' }]);
   assert.strictEqual(mixed.length, 2);
+});
+
+test('summary v5.2: per-task cost is computed inside comparable subgroups only; campaign spend stays additive', () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'sf-v52-cost-'));
+  const META = { provider: 'firstParty', costBasis: 'list', canonicalModel: 'claude-sonnet-5-5' };
+  const rec = (cost, status, { meta = META, version = '2.1.0', permissions = 'limited', currency = 'USD', accountingStatus = 'COMPLETE' } = {}) => {
+    const accounting = summaryAccountingV3({ cost, status: accountingStatus });
+    const { provider, costBasis, canonicalModel, ...usage } = accounting.perModelUsage.m;
+    accounting.perModelUsage = { m: { ...usage, ...meta } };
+    accounting.cost = { ...accounting.cost, currency };
+    return { ...summaryRecV3({ status, cost, accounting, acceptance: summaryAccept('Q', status) }), runtime: { name: 'claude', version }, permissions };
+  };
+  const summarizeOf = (records) => {
+    fs.rmSync(dir, { recursive: true, force: true }); fs.mkdirSync(dir, { recursive: true });
+    records.forEach((r, i) => fs.writeFileSync(path.join(dir, `r${i}.json`), JSON.stringify(r)));
+    const out = readSummaryRows(dir);
+    assert.strictEqual(out.length, 1);
+    return out[0];
+  };
+  const perTask = (row) => [row.runtimeEstimatedCostPerScenarioAcceptedTaskUsd, row.runtimeEstimatedCostPerFullyAcceptedTaskUsd, row.runtimeEstimatedCostPerScenarioPassUsd];
+  const sub = (row) => row.costComparability.comparableSubgroups.map((g) => [g.attempts, g.runtimeEstimatedCostPerScenarioAcceptedTaskUsd]).sort((a, b) => (a[1] ?? 9) - (b[1] ?? 9));
+  try {
+    // Same everything: one comparable group; the pooled value equals the subgroup value (0.1 + 0.3 over 1 accepted task).
+    const same = summarizeOf([rec(0.1, 'PASS'), rec(0.3, 'FAIL')]);
+    assert.strictEqual(same.costComparability.status, 'COMPARABLE');
+    assert.deepStrictEqual(perTask(same), [0.4, 0.4, 0.4]);
+    assert.deepStrictEqual(sub(same), [[2, 0.4]]);
+    assert.strictEqual(same.costComparability.campaignSpend.knownCostSumUsd, 0.4);
+
+    // Any single differing dimension: no pooled ratio, per-subgroup ratios (0.1 and 0.3), spend still 0.4.
+    for (const [dim, over] of [
+      ['runtimeVersion', { version: '2.2.0' }],
+      ['permissions', { permissions: 'bypass' }],
+      ['provider', { meta: { ...META, provider: 'bedrock' } }],
+      ['canonicalModel', { meta: { ...META, canonicalModel: 'claude-haiku-5-5' } }],
+      ['costBasis', { meta: { ...META, costBasis: 'batch' } }],
+      ['currency', { currency: 'EUR' }],
+    ]) {
+      const row = summarizeOf([rec(0.1, 'PASS'), rec(0.3, 'PASS', over)]);
+      assert.strictEqual(row.costComparability.status, 'INCOMPARABLE', dim);
+      assert.deepStrictEqual(perTask(row), [null, null, null], `${dim}: nothing pooled across incomparable attempts`);
+      assert.strictEqual(row.perPass.costUsd, null, dim);
+      assert.strictEqual(row.runtimeEstimatedCostUsd.median, null, dim);
+      assert.deepStrictEqual(sub(row), [[1, 0.1], [1, 0.3]], `${dim}: each subgroup keeps its own ratio`);
+      assert.strictEqual(row.totalAttemptsRuntimeEstimatedCostUsd, 0.4, `${dim}: campaign spend is additive`);
+      assert.strictEqual(row.costComparability.campaignSpend.knownCostSumUsd, 0.4, dim);
+      assert.strictEqual(row.costComparability.pooledMetricsAvailable, false, dim);
+    }
+
+    // Several subgroups, one of them with no accepted task: that ratio is null (not zero), the other is exact.
+    const multi = summarizeOf([rec(0.1, 'FAIL'), rec(0.3, 'FAIL'), rec(0.5, 'PASS', { version: '2.2.0' })]);
+    assert.deepStrictEqual(perTask(multi), [null, null, null]);
+    assert.deepStrictEqual(sub(multi), [[1, 0.5], [2, null]]);
+    assert.strictEqual(multi.costComparability.campaignSpend.knownCostSumUsd, 0.9);
+
+    // Two accepted tasks in one subgroup, one in the other.
+    const split = summarizeOf([rec(0.1, 'PASS'), rec(0.3, 'PASS'), rec(0.5, 'PASS', { permissions: 'bypass' })]);
+    assert.deepStrictEqual(sub(split), [[2, 0.2], [1, 0.5]]);
+    assert.deepStrictEqual(perTask(split), [null, null, null]);
+
+    // Unknown metadata is never comparable: no pooled ratio and no subgroup, but the spend and individual estimates remain.
+    const unknown = summarizeOf([rec(0.1, 'PASS', { meta: {} }), rec(0.3, 'FAIL', { meta: {} })]);
+    assert.strictEqual(unknown.costComparability.status, 'UNKNOWN');
+    assert.deepStrictEqual(perTask(unknown), [null, null, null]);
+    assert.deepStrictEqual(unknown.costComparability.comparableSubgroups, []);
+    assert.strictEqual(unknown.costComparability.unclassifiedAttempts, 2);
+    assert.strictEqual(unknown.costComparability.estimateValidity.ESTIMATE_VALID, 2);
+    assert.strictEqual(unknown.totalAttemptsRuntimeEstimatedCostUsd, 0.4);
+
+    // A valid estimate next to a group with an unknown-cost attempt: the subgroup cannot divide an incomplete spend.
+    const incomplete = summarizeOf([rec(0.1, 'PASS'), rec(0.3, 'BLOCKED', { accountingStatus: 'PARTIAL' })]);
+    assert.strictEqual(incomplete.costComparability.estimateValidity.ESTIMATE_VALID, 1);
+    assert.deepStrictEqual(perTask(incomplete), [null, null, null]);
+    assert.deepStrictEqual(sub(incomplete), [[2, null]], 'the unknown-cost attempt sits in the subgroup, so its ratio is withheld');
+    assert.strictEqual(incomplete.costComparability.comparableSubgroups[0].validEstimates, 1);
+    assert.strictEqual(incomplete.totalAttemptsRuntimeEstimatedCostUsd, null);
+    assert.strictEqual(incomplete.costComparability.campaignSpend.knownCostSumUsd, 0.1);
+    assert.strictEqual(incomplete.costComparability.campaignSpend.complete, false);
+
+    // No valid estimate at all: nothing to add, divide or compare.
+    const none = summarizeOf([rec(0.1, 'PASS', { accountingStatus: 'PARTIAL' })]);
+    assert.strictEqual(none.costComparability.status, 'UNKNOWN');
+    assert.deepStrictEqual(perTask(none), [null, null, null]);
+    assert.strictEqual(none.costComparability.campaignSpend.knownCostSumUsd, null);
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
 });
