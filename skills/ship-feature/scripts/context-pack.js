@@ -804,11 +804,12 @@ function cacheInputDigest(inputs) {
 }
 
 function readCacheEntry(cacheFile, expected) {
-  if (!fs.existsSync(cacheFile)) return { hit: false, reason: 'CACHE_NOT_FOUND' };
   let raw;
   try {
     raw = fs.readFileSync(cacheFile, 'utf8');
-  } catch {
+  } catch (error) {
+    if (error && (error.code === 'ENOENT' || error.code === 'ENOTDIR'))
+      return { hit: false, reason: 'CACHE_NOT_FOUND' };
     return { hit: false, reason: 'CACHE_READ_ERROR' };
   }
   let cached;

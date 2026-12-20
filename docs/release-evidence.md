@@ -358,7 +358,28 @@ Committed and pushed at `f675c3e`; CI run #113 (`50587750829`) passed **7/7** (`
 - No Git tag, npm publish or GitHub Release exists.
 - The reviewer's DRY/WET/SOLID behavior is measured only on `case-03`: 6 runs, one fixture, one inherited model, one author who wrote the key and matched the results. The 12-run baseline metrics predate the current reviewer text.
 
-## 8. Release gate
+## 8. V5.5 Cache & Execution Efficiency (`b26546c`)
+
+**Cache & execution efficiency optimizations** (`skills/ship-feature/scripts/context-pack.js`, `benchmark/local-cache/`):
+
+- **Deduplicated Markdown hashing**: `sha256Hex(markdown)` computed once and reused for both the 12-char `sha256` prefix and the full `markdownDigest`, replacing two separate SHA-256 calls per pack build.
+- **Cache-hit digest reuse**: on a verified cache hit, `markdownDigest` is reused from the already-integrity-verified cached entry instead of re-hashing the cached markdown.
+- **Skip cache input work when disabled**: `cacheInputState()`/`cacheInputDigest()` (JSON.stringify + SHA-256) run only when `--cache-dir` is set; `inputDigest` is `''` when cache is off.
+- **Lazy generator digest**: `GENERATOR_DIGEST` computed on first `generatorDigestValue()` call, not at module load, so importing helpers (`sha256Hex`, etc.) does not hash the full source file upfront.
+- **Simplified cache reads**: replaced `fs.existsSync()` + `fs.readFileSync()` check-then-read with direct `fs.readFileSync()` in try/catch; `ENOENT`/`ENOTDIR` → `CACHE_NOT_FOUND`, `EISDIR`/other → `CACHE_READ_ERROR`. All eight miss reasons preserved.
+- **Enhanced local cache benchmark** (`benchmark/local-cache/run.js`): multi-fixture (small/typical/large), 50 iterations per scenario, deterministic seeded AB/BA order, raw samples retained, p95 + MAD, paired absolute/percentage difference, CLI wall-clock measurement (includes Node startup), and a performance verdict. New fixtures `small/` and `large/` added alongside `typical/`. Tests updated in `test/local-cache-benchmark.test.js` (4 tests, all pass).
+
+**Benchmark result** (`benchmark/results/cache-execution-v55-20261220/`, Node `v24.22.1`, macOS arm64):
+- status `PASS`, performance verdict `NO_MATERIAL_DIFFERENCE` across all 3 fixtures × 5 roles.
+- Warm median 0.146–0.227 ms vs uncached median 0.152–0.207 ms; paired percentage difference −25% to −9% (dominated by measurement noise at sub-ms scale), paired absolute difference ≤0.042 ms.
+- CLI wall-clock: cold 37.441 ms, warm 37.222 ms, uncached 32.988 ms — Node startup dominates; no cache effect at full-CLI granularity.
+- Integrity probes `INVALID_JSON` and `ARTIFACT_STALE` both `PASS`. All markdown SHA-256 digests match baseline exactly. 0 model calls, 0 tokens measured, remote `NOT RUN`, token savings claimed `false`.
+
+**Cache decision: `KEEP_OPT_IN`** — per the V5.5 criterion (repeatable median improvement ≥5% AND ≥1 ms absolute improvement for a representative typical CLI workload, no p95 regression, no correctness regression), the disk cache does not demonstrate a useful advantage. Keep `--cache-dir` opt-in; do not enable by default; do not add more cache layers; claim no performance or token savings. The cache remains valuable for deterministic output and fail-closed integrity, not speed.
+
+**Runtime agent execution**: BLOCKED — no paid model calls / remote agent benchmarks in this pass (HTTP 429 quota on both runtimes per `benchmark/methodology.md`). Orchestration-level efficiency (agent count, context reuse, test duplication) is governed by `SKILL.md` instructions (route once, minimum agents, JIT references, shared review snapshot, targeted tests) but is not instrumented or measured at runtime.
+
+## 9. Release gate
 
 | Gate | Status |
 |---|---|
