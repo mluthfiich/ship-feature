@@ -4734,6 +4734,7 @@ function resumeAfterClarification(recoveryState, clarificationText) {
   const READ_ONLY_REPLY_RE = /^(?:(?:only\s+|just\s+|cukup\s+|hanya\s+)?(?:read[- ]?only|inspect|explain|analyze|analysis|check|analisis|jelaskan|periksa)(?:\s+(?:it|only|saja))?)[!.?]*$/i;
   const SKIP_REPLY_RE = /^(?:skip(?:\s+it)?|ignore(?:\s+it)?|drop(?:\s+it)?|omit(?:\s+it)?|cancel(?:\s+that)?|tidak\s+perlu|abaikan(?:\s+saja)?|lewati(?:\s+saja)?)[!.?]*$/i;
   const PRONOUN_RE = /\b(?:it|them|this|that|itu|tersebut)\b/i;
+  const WAIT_REPLY_RE = /^(?:wait|pause|later|tidak\s+sela|sekali\s+lalu|maybe\s+later|(?:saya\s+)?mau\s+ lagi|(?:ya\s+)?mungkin\s+ nanti|put off|come\s+back|resume\s+ later)[!.?]*\$/i;
 
   const hasPreservedNonAmbiguous = ordered.some((o) => o.kind !== 'ambiguous');
   const unresolvedIndices = ordered.map((o, idx) => (o.kind === 'ambiguous' ? idx : -1)).filter((i) => i >= 0);
@@ -4760,6 +4761,10 @@ function resumeAfterClarification(recoveryState, clarificationText) {
     finalClauses = rewriteAmbiguous((_e, { targetLabel }) => (
       hasPreservedNonAmbiguous ? [] : [`Do not modify ${targetLabel}`]
     ));
+  } else if (WAIT_REPLY_RE.test(clarified)) {
+    // WAIT/DEFER response: preserve all current clauses and mark for later resumption
+    // The ambiguity gate stays active; no clauses are removed or implemented
+    finalClauses = ordered.map((o) => o.clause);
   } else {
     // Explicit or pronoun-bound clarification text: substitute pronouns with targetLabel
     // when no concrete domain noun is named, replace addressed ambiguous slot(s) in-place,
@@ -5410,13 +5415,33 @@ function main(argv) {
     const { usage: _omitUsage, ...compactParsed } = parsed;
     const out = { ...compactParsed, ...routed };
     let stateFileWritten = null;
-    if (writeStatePath && routed.ok && routed.recoveryState) {
-      const writeRes = writePrivateStateFile(writeStatePath, routed.recoveryState);
-      if (!writeRes.ok) {
-        console.log(JSON.stringify(writeRes, null, compact ? 0 : 2));
-        return 1;
+    const shouldWriteState = writeStatePath && (routed.ok && routed.recoveryState || routed.requiresClarification);
+    if (shouldWriteState) {
+      let recoveryState = routed.recoveryState;
+      // When requiresClarification, ensure recoveryState has the minimal needed fields
+      if (routed.requiresClarification && !recoveryState) {
+        // Build recoveryState from the routed result for later clarification resume
+        recoveryState = {
+          selectionMode: routed.selectionMode,
+          mode: routed.mode,
+          profile: routed.profile,
+          riskFloor: routed.risk,
+          prdPath: routed.prdPath || null,
+          affectedPaths: routed.affectedPaths || [],
+          pendingAgents: [],
+          unresolvedOperations: [],
+          orderedOperations: [],
+          preservedIntent: {}
+        };
       }
-      stateFileWritten = writeStatePath;
+      if (recoveryState) {
+        const writeRes = writePrivateStateFile(writeStatePath, recoveryState);
+        if (!writeRes.ok) {
+          console.log(JSON.stringify(writeRes, null, compact ? 0 : 2));
+          return 1;
+        }
+        stateFileWritten = writeStatePath;
+      }
     }
     emitRouteDecision(out, { includeBrief, compact, taskText: parsed.featurePrompt || '(PRD-backed task)', stateFileWritten });
     return routed.ok ? 0 : 1;
