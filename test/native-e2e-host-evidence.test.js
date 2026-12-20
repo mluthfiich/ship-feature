@@ -35,7 +35,12 @@ function fixture(t, { script = "console.log('ℹ tests 5');console.log('ℹ pass
   const root = fs.mkdtempSync(path.join(os.tmpdir(), 'sf-host-'));
   // On Windows a timed-out command is run through cmd.exe: the shell is killed but its child can outlive it and hold the
   // directory, so cleanup retries until that short-lived orphan exits.
-  t.after(() => fs.rmSync(root, { recursive: true, force: true, maxRetries: 40, retryDelay: 250 }));
+  // If it still cannot be removed on Windows (EBUSY/EPERM), the OS temp cleaner owns it; the assertions above are unaffected.
+  t.after(() => {
+    try { fs.rmSync(root, { recursive: true, force: true, maxRetries: 40, retryDelay: 250 }); } catch (err) {
+      if (!(process.platform === 'win32' && ['EBUSY', 'EPERM'].includes(err.code))) throw err;
+    }
+  });
   const cand = path.join(root, 'cand');
   fs.mkdirSync(path.join(cand, 'src'), { recursive: true }); fs.mkdirSync(path.join(cand, 'test'));
   fs.writeFileSync(path.join(cand, 'package.json'), '{"name":"x"}');

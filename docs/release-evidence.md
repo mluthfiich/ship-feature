@@ -4,7 +4,7 @@ This is the only document that states the **current** verification status. Every
 
 Status vocabulary: `PASS` (run, passed, on the stated commit) · `HISTORICAL PASS` (passed on an earlier commit) · `PARTIALLY VERIFIED` · `NOT RUN` · `BLOCKED` (external condition, e.g. HTTP 429 quota) · `FAIL`. CI results and local results are never merged into one number.
 
-## 0b. V5.2 trusted-evidence status — **PARTIALLY READY** (product `aef2bb3` on top of `ce56ab1`; CI #127 on `aef2bb3`: **4/7**, the three Windows jobs failed one test-cleanup `EBUSY`, see the limitation row; fix follows in the next commit)
+## 0b. V5.2 trusted-evidence status — **PARTIALLY READY** (product `aef2bb3` on top of `ce56ab1`; CI #127 on `aef2bb3`: **4/7** and CI #128 on `af83a2b`: **5/7**; the Windows jobs that failed did so on one test-cleanup `EBUSY` (see the limitation row); fix in the next commit, CI result for it is recorded below once read)
 
 The V5.2 brief forbade commit/push; the user then explicitly authorised committing and pushing, which produced `aef2bb3`. No paid benchmark was run (`NOT RUN`, zero quota spent).
 
