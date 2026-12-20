@@ -90,9 +90,10 @@ function sha256Hex(value) {
 
 const PROFILE_ENABLED = process.env.SHIP_FEATURE_PROFILE === '1';
 function profilePhase(name, fn) {
+  if (!PROFILE_ENABLED) return { result: fn(), ms: 0 };
   const start = performance.now();
   const result = fn();
-  return { result, ms: PROFILE_ENABLED ? performance.now() - start : 0 };
+  return { result, ms: performance.now() - start };
 }
 function emitProfile(entry, phases) {
   if (!PROFILE_ENABLED) return;
@@ -799,12 +800,20 @@ function compactWhitespace(text) {
   return out.join('\n');
 }
 
+function stableKey(value) {
+  return JSON.stringify(value);
+}
+
+function sortByStableKey(items) {
+  return items.map((item) => ({ key: stableKey(item), item })).sort((a, b) => a.key.localeCompare(b.key)).map((entry) => entry.item);
+}
+
 function cacheInputState({ role, contractText, contractPath, objective, paths, refs, focus, tasks, mode, compact, effectiveBudget, reuseInfo }) {
   const artifactState = {
-    reused: [...(reuseInfo.reused || [])].map(({ kind, path: artifactPath, sha256 }) => ({ kind, path: artifactPath, sha256 })).sort((a, b) => JSON.stringify(a).localeCompare(JSON.stringify(b))),
-    stale: [...(reuseInfo.stale || [])].map(({ kind, path: artifactPath, recordedHash, actualHash, reason }) => ({ kind, path: artifactPath, recordedHash: recordedHash || null, actualHash: actualHash || null, reason })).sort((a, b) => JSON.stringify(a).localeCompare(JSON.stringify(b))),
-    unverified: [...(reuseInfo.unverifiedArtifacts || [])].map(({ kind, path: artifactPath, recordedHash }) => ({ kind, path: artifactPath, recordedHash: recordedHash || null })).sort((a, b) => JSON.stringify(a).localeCompare(JSON.stringify(b))),
-    artifacts: [...(reuseInfo.artifacts || [])].map(({ kind, status, state, recordedHash, actualHash }) => ({ kind, status, state, recordedHash: recordedHash || null, actualHash: actualHash || null })).sort((a, b) => JSON.stringify(a).localeCompare(JSON.stringify(b))),
+    reused: sortByStableKey([...(reuseInfo.reused || [])].map(({ kind, path: artifactPath, sha256 }) => ({ kind, path: artifactPath, sha256 }))),
+    stale: sortByStableKey([...(reuseInfo.stale || [])].map(({ kind, path: artifactPath, recordedHash, actualHash, reason }) => ({ kind, path: artifactPath, recordedHash: recordedHash || null, actualHash: actualHash || null, reason }))),
+    unverified: sortByStableKey([...(reuseInfo.unverifiedArtifacts || [])].map(({ kind, path: artifactPath, recordedHash }) => ({ kind, path: artifactPath, recordedHash: recordedHash || null }))),
+    artifacts: sortByStableKey([...(reuseInfo.artifacts || [])].map(({ kind, status, state, recordedHash, actualHash }) => ({ kind, status, state, recordedHash: recordedHash || null, actualHash: actualHash || null }))),
   };
   return {
     role,
@@ -1136,7 +1145,7 @@ function buildContextPack({
     cacheMissReason: cacheEnabled ? (cacheMissReason || 'CACHE_NOT_FOUND') : null,
     cacheSchemaVersion: CACHE_SCHEMA_VERSION,
     generatorVersion: GENERATOR_VERSION,
-    generatorDigest: `sha256:${generatorDigestValue()}`,
+    generatorDigest: cacheEnabled ? `sha256:${generatorDigestValue()}` : null,
     inputDigest,
     markdownDigest,
     cacheWriteStatus: cacheEnabled ? 'PENDING' : 'DISABLED',

@@ -170,12 +170,19 @@ function buildOptions(fixture, spec, cacheDir, workspaceDir, contractText) {
 // negative delta = warm faster (improvement)
 // positive delta = warm slower (regression)
 function computePairedStats(warmSamples, uncachedSamples) {
-  const pairs = warmSamples.map((w, i) => ({ warm: w, uncached: uncachedSamples[i] }));
-  const deltas = pairs.map((p) => p.warm - p.uncached);
-  const validDeltas = deltas.filter((d) => Number.isFinite(d));
-  const successfulPairs = validDeltas.length;
-  const failedPairs = pairs.length - successfulPairs;
-  if (validDeltas.length === 0) {
+  const pairCount = Math.max(warmSamples.length, uncachedSamples.length);
+  const pairs = [];
+  for (let i = 0; i < pairCount; i += 1) {
+    const warm = warmSamples[i];
+    const uncached = uncachedSamples[i];
+    const warmValid = Number.isFinite(warm);
+    const uncachedValid = Number.isFinite(uncached);
+    pairs.push({ warm, uncached, warmValid, uncachedValid });
+  }
+  const validPairs = pairs.filter((p) => p.warmValid && p.uncachedValid);
+  const successfulPairs = validPairs.length;
+  const failedPairs = pairCount - successfulPairs;
+  if (validPairs.length === 0) {
     return {
       medianDeltaMs: null,
       meanDeltaMs: null,
@@ -188,19 +195,18 @@ function computePairedStats(warmSamples, uncachedSamples) {
       failedPairs,
     };
   }
-  const sortedDeltas = [...validDeltas].sort((a, b) => a - b);
+  const deltas = validPairs.map((p) => p.warm - p.uncached);
+  const sortedDeltas = [...deltas].sort((a, b) => a - b);
   const middle = Math.floor(sortedDeltas.length / 2);
   const medianDelta = sortedDeltas.length % 2 === 1 ? sortedDeltas[middle] : (sortedDeltas[middle - 1] + sortedDeltas[middle]) / 2;
-  const meanDelta = validDeltas.reduce((sum, d) => sum + d, 0) / validDeltas.length;
+  const meanDelta = deltas.reduce((sum, d) => sum + d, 0) / deltas.length;
   const p95Index = Math.ceil(sortedDeltas.length * 0.95) - 1;
   const p95Delta = sortedDeltas[Math.max(0, p95Index)];
-  const absDevs = validDeltas.map((d) => Math.abs(d - medianDelta)).sort((a, b) => a - b);
+  const absDevs = deltas.map((d) => Math.abs(d - medianDelta)).sort((a, b) => a - b);
   const madMiddle = Math.floor(absDevs.length / 2);
   const madDelta = absDevs.length % 2 === 1 ? absDevs[madMiddle] : (absDevs[madMiddle - 1] + absDevs[madMiddle]) / 2;
-  const percents = validDeltas.map((d, i) => {
-    const uncached = pairs[i].uncached;
-    return uncached > 0 ? (d / uncached) * 100 : null;
-  }).filter((p) => p !== null);
+  // Percentage uses the SAME valid pair: delta / that pair's own uncached value.
+  const percents = validPairs.map((p) => p.uncached > 0 ? ((p.warm - p.uncached) / p.uncached) * 100 : null).filter((p) => p !== null);
   let medianPercent = null;
   let meanPercent = null;
   if (percents.length > 0) {
@@ -216,18 +222,30 @@ function computePairedStats(warmSamples, uncachedSamples) {
     meanDeltaPercent: meanPercent === null ? null : round3(meanPercent),
     p95DeltaMs: round3(p95Delta),
     madDeltaMs: round3(madDelta),
-    rawDeltasMs: validDeltas.map((d) => round3(d)),
+    rawDeltasMs: deltas.map((d) => round3(d)),
     successfulPairs,
     failedPairs,
   };
 }
 
-function classifyVerdict(pairedStats, sampleCount, effectMs, effectPercent) {
+// Classification policy (sign convention):
+//   delta = warm - uncached   (negative = warm faster = improvement)
+//   delta > 0                 (positive = warm slower = regression)
+//
+//   IMPROVED   : medianDelta < -effectMs AND medianDeltaPercent < -effectPercent AND signal exceeds noise (MAD < |median|)
+//   REGRESSED  : medianDelta >  effectMs AND medianDeltaPercent >  effectPercent AND signal exceeds noise (MAD < |median|)
+//   NO_MATERIAL_DIFFERENCE : sufficient samples, within thresholds
+//   INCONCLUSIVE : insufficient samples, or mixed signals, or high variance
+//   NOT_RUN    : no valid pairs at all
+//
+// p95 is descriptive statistics only; it is NOT used as a verdict guardrail.
+function classifyVerdict(pairedStats, effectMs, effectPercent) {
   if (pairedStats.successfulPairs === 0) return 'NOT_RUN';
   if (pairedStats.successfulPairs < MIN_PAIRS_FOR_VERDICT) return 'INCONCLUSIVE';
   const medianDelta = pairedStats.medianDeltaMs;
   const medianPercent = pairedStats.medianDeltaPercent;
   const mad = pairedStats.madDeltaMs;
+  if (medianDelta === null || medianPercent === null) return 'INCONCLUSIVE';
   const signalExceedsNoise = mad === null || mad === 0 || Math.abs(medianDelta) > mad;
   if (signalExceedsNoise && medianDelta < -effectMs && medianPercent < -effectPercent) {
     return 'IMPROVED';
@@ -236,6 +254,32 @@ function classifyVerdict(pairedStats, sampleCount, effectMs, effectPercent) {
     return 'REGRESSED';
   }
   return 'NO_MATERIAL_DIFFERENCE';
+}
+
+// Aggregate a list of independent verdicts into one.
+// Policy:
+//   ALL IMPROVED   -> IMPROVED
+//   ALL REGRESSED  -> REGRESSED
+//   Mixed IMPROVED+REGRESSED -> INCONCLUSIVE
+//   Any INCONCLUSIVE present (and at least one ran) -> INCONCLUSIVE
+//   ALL NO_MATERIAL_DIFFERENCE -> NO_MATERIAL_DIFFERENCE
+//   All NOT_RUN -> NOT_RUN
+// Never converts all-INCONCLUSIVE into NO_MATERIAL_DIFFERENCE.
+function aggregateVerdicts(verdicts) {
+  const ran = verdicts.filter((v) => v !== 'NOT_RUN');
+  if (ran.length === 0) return 'NOT_RUN';
+  const allImproved = ran.every((v) => v === 'IMPROVED');
+  const allRegressed = ran.every((v) => v === 'REGRESSED');
+  const allNoDiff = ran.every((v) => v === 'NO_MATERIAL_DIFFERENCE');
+  const hasImproved = ran.includes('IMPROVED');
+  const hasRegressed = ran.includes('REGRESSED');
+  const hasInconclusive = ran.includes('INCONCLUSIVE');
+  if (allImproved) return 'IMPROVED';
+  if (allRegressed) return 'REGRESSED';
+  if (hasImproved && hasRegressed) return 'INCONCLUSIVE';
+  if (hasInconclusive) return 'INCONCLUSIVE';
+  if (allNoDiff) return 'NO_MATERIAL_DIFFERENCE';
+  return 'INCONCLUSIVE';
 }
 
 function measureScenario({ fixture, spec, iterations, cacheDir, workspaceDir, contractText, rng }) {
@@ -399,30 +443,86 @@ function cliRun(scriptPath, args) {
   return outcome;
 }
 
+function cliArgsFromOptions(options, contractFile, cacheDir) {
+  const args = ['build',
+    '--role', options.role,
+    '--contract', contractFile,
+    '--json'];
+  if (options.objective && options.objective.length > 0) { args.push('--objective', options.objective); }
+  if (options.paths && options.paths.length > 0) { args.push('--paths', options.paths.join(',')); }
+  if (options.refs && options.refs.length > 0) { args.push('--refs', options.refs.join(',')); }
+  if (options.focus && options.focus.length > 0) { args.push('--ac', options.focus.join(',')); }
+  if (options.tasks && options.tasks.length > 0) { args.push('--task', options.tasks.join(',')); }
+  if (options.workspaceDir) { args.push('--workspace', options.workspaceDir); }
+  if (options.mode && options.mode.length > 0) { args.push('--mode', options.mode); }
+  if (options.compact === true) { args.push('--compact'); }
+  if (options.maxBytes && options.maxBytes > 0) { args.push('--max-bytes', String(options.maxBytes)); }
+  if (cacheDir) { args.push('--cache-dir', cacheDir); }
+  return args;
+}
+
+// Validate a single CLI execution result strictly.
+// Returns { ok, parsed, error } where parsed is the JSON-parsed stdout.
+function validateCliRun(outcome, expectedOk, expectedCacheHit, expectedWriteStatus) {
+  const problem = [];
+  if (outcome.error) problem.push('spawn error: ' + outcome.error.message);
+  if (outcome.signal) problem.push('killed by signal: ' + outcome.signal);
+  if (outcome.status !== 0) problem.push('non-zero exit code: ' + outcome.status);
+  if (!expectedOk && outcome.status === 0) problem.push('expected failure but exited 0');
+  let parsed = null;
+  let parseError = null;
+  try {
+    parsed = JSON.parse(outcome.stdout);
+  } catch (error) {
+    parseError = 'invalid JSON stdout: ' + error.message;
+    problem.push(parseError);
+  }
+  if (parsed) {
+    if (parsed.ok !== expectedOk) problem.push(`ok=${parsed.ok} expected ${expectedOk}`);
+    if (expectedCacheHit !== undefined && parsed.cacheHit !== expectedCacheHit) {
+      problem.push(`cacheHit=${parsed.cacheHit} expected ${expectedCacheHit}`);
+    }
+    if (expectedWriteStatus !== undefined && parsed.cacheWriteStatus !== expectedWriteStatus) {
+      problem.push(`cacheWriteStatus=${parsed.cacheWriteStatus} expected ${expectedWriteStatus}`);
+    }
+    if (parsed.artifactStatus !== 'VERIFIED' && parsed.artifactStatus !== 'NONE' && parsed.artifactStatus !== 'UNVERIFIED') {
+      problem.push(`unexpected artifactStatus=${parsed.artifactStatus}`);
+    }
+  }
+  return { ok: problem.length === 0, parsed, error: problem.join('; ') || null, parseError };
+}
+
 function measureCliPairs(fixture, spec, pairs, seed, workspaceDir, contractText) {
   const scriptPath = path.join(REPO_ROOT, 'skills', 'ship-feature', 'scripts', 'context-pack.js');
-  const cliArgs = ['build', '--role', spec.role, '--contract', fixture.contractAbs, '--json'];
+  const baseOptions = buildOptions(fixture, spec, '', workspaceDir, contractText);
+  const contractFile = fs.mkdtempSync(path.join(os.tmpdir(), 'sf-cli-contract-'));
+  const contractPath = path.join(contractFile, 'contract.md');
+  fs.writeFileSync(contractPath, contractText, 'utf8');
+  const cliArgsBase = cliArgsFromOptions(baseOptions, contractPath, '');
   const rng = createSeededRandom(seed);
   const pairRecords = [];
   const failures = [];
 
   // Cold measurement: fresh cache directory, single run including write.
-    const coldResults = [];
-    for (let i = 0; i < pairs; i += 1) {
-      const coldCacheDir = fs.mkdtempSync(path.join(os.tmpdir(), 'sf-cli-cold-'));
-      try {
-        const timed = timeCall(() => cliRun(scriptPath, [...cliArgs, '--cache-dir', coldCacheDir]));
-        const outcome = timed.result;
-        coldResults.push({
-          ms: round3(timed.ms),
-          exit: outcome.status,
-          ok: outcome.ok && outcome.status === 0 && !outcome.error && !outcome.signal,
-          stderr: outcome.stderr || '',
-        });
-      } finally {
-        fs.rmSync(coldCacheDir, { recursive: true, force: true });
-      }
+  const coldResults = [];
+  for (let i = 0; i < pairs; i += 1) {
+    const coldCacheDir = fs.mkdtempSync(path.join(os.tmpdir(), 'sf-cli-cold-'));
+    let coldOutcome;
+    try {
+      const timed = timeCall(() => cliRun(scriptPath, [...cliArgsBase, '--cache-dir', coldCacheDir]));
+      coldOutcome = timed.result;
+      coldResults.push({
+        ms: round3(timed.ms),
+        exit: coldOutcome.status,
+        ok: coldOutcome.ok && coldOutcome.status === 0 && !coldOutcome.error && !coldOutcome.signal,
+        stderr: coldOutcome.stderr || '',
+      });
+    } catch (error) {
+      coldResults.push({ ms: null, exit: null, ok: false, stderr: '', error: error.message });
+    } finally {
+      fs.rmSync(coldCacheDir, { recursive: true, force: true });
     }
+  }
 
   // Paired warm/uncached experiments with randomized AB/BA order.
   for (let pair = 1; pair <= pairs; pair += 1) {
@@ -430,28 +530,42 @@ function measureCliPairs(fixture, spec, pairs, seed, workspaceDir, contractText)
     const order = warmFirst ? 'WARM_UNCACHED' : 'UNCACHED_WARM';
     const cacheDir = fs.mkdtempSync(path.join(os.tmpdir(), 'sf-cli-pair-'));
 
-    // Prime the warm cache (excluded from measured warm-hit latency).
-    const prime = cliRun(scriptPath, [...cliArgs, '--cache-dir', cacheDir]);
-    const primeOk = prime.ok && prime.status === 0 && !prime.error && !prime.signal;
-
     let warmResult = null;
     let uncachedResult = null;
     let warmMs = NaN;
     let uncachedMs = NaN;
+    let warmParseError = null;
+    let uncachedParseError = null;
+    let primeOk = false;
+    let warmOk = false;
+    let uncachedOk = false;
+    let warmCacheHit = false;
+    let warmWriteStatus = null;
+    let uncachedWriteStatus = null;
+    let warmDigest = null;
+    let uncachedDigest = null;
+    let warmBytes = null;
+    let uncachedBytes = null;
+
+    // Prime the warm cache (excluded from measured warm-hit latency).
+    const primeOutcome = cliRun(scriptPath, [...cliArgsBase, '--cache-dir', cacheDir]);
+    const primeValidation = validateCliRun(primeOutcome, true, false, 'WRITTEN');
+    primeOk = primeValidation.ok;
+    if (!primeOk) failures.push(`cli pair ${pair} (${order}) prime failed: ${primeValidation.error}`);
 
     try {
       if (warmFirst) {
-        const warmTimed = timeCall(() => cliRun(scriptPath, [...cliArgs, '--cache-dir', cacheDir]));
+        const warmTimed = timeCall(() => cliRun(scriptPath, [...cliArgsBase, '--cache-dir', cacheDir]));
         warmResult = warmTimed.result;
         warmMs = warmTimed.ms;
-        const uncachedTimed = timeCall(() => cliRun(scriptPath, [...cliArgs]));
+        const uncachedTimed = timeCall(() => cliRun(scriptPath, [...cliArgsBase]));
         uncachedResult = uncachedTimed.result;
         uncachedMs = uncachedTimed.ms;
       } else {
-        const uncachedTimed = timeCall(() => cliRun(scriptPath, [...cliArgs]));
+        const uncachedTimed = timeCall(() => cliRun(scriptPath, [...cliArgsBase]));
         uncachedResult = uncachedTimed.result;
         uncachedMs = uncachedTimed.ms;
-        const warmTimed = timeCall(() => cliRun(scriptPath, [...cliArgs, '--cache-dir', cacheDir]));
+        const warmTimed = timeCall(() => cliRun(scriptPath, [...cliArgsBase, '--cache-dir', cacheDir]));
         warmResult = warmTimed.result;
         warmMs = warmTimed.ms;
       }
@@ -459,16 +573,31 @@ function measureCliPairs(fixture, spec, pairs, seed, workspaceDir, contractText)
       fs.rmSync(cacheDir, { recursive: true, force: true });
     }
 
-    const warmOk = warmResult.ok && warmResult.status === 0 && !warmResult.error && !warmResult.signal;
-    const uncachedOk = uncachedResult.ok && uncachedResult.status === 0 && !uncachedResult.error && !uncachedResult.signal;
-    let warmCacheHit = false;
-    if (warmOk) {
-      try { warmCacheHit = JSON.parse(warmResult.stdout).cacheHit === true; } catch { warmCacheHit = warmResult.stdout.includes('"cacheHit":'); }
-    }
-    const pairOk = primeOk && warmCacheHit && uncachedOk;
+    const warmValidation = validateCliRun(warmResult, true, true, 'HIT');
+    warmOk = warmValidation.ok;
+    warmCacheHit = warmValidation.parsed ? warmValidation.parsed.cacheHit === true : false;
+    warmWriteStatus = warmValidation.parsed ? warmValidation.parsed.cacheWriteStatus : null;
+    warmDigest = warmValidation.parsed ? warmValidation.parsed.markdownDigest : null;
+    warmBytes = warmValidation.parsed ? warmValidation.parsed.bytes : null;
+    warmParseError = warmValidation.parseError;
+    if (!warmOk) failures.push(`cli pair ${pair} (${order}) warm failed: ${warmValidation.error}`);
 
-    if (!pairOk) {
-      failures.push(`cli pair ${pair} (${order}): primeOk=${primeOk} warmOk=${warmOk} warmHitOk=${warmHitOk} uncachedOk=${uncachedOk}`);
+    const uncachedValidation = validateCliRun(uncachedResult, true, false, 'DISABLED');
+    uncachedOk = uncachedValidation.ok;
+    uncachedWriteStatus = uncachedValidation.parsed ? uncachedValidation.parsed.cacheWriteStatus : null;
+    uncachedDigest = uncachedValidation.parsed ? uncachedValidation.parsed.markdownDigest : null;
+    uncachedBytes = uncachedValidation.parsed ? uncachedValidation.parsed.bytes : null;
+    uncachedParseError = uncachedValidation.parseError;
+    if (!uncachedOk) failures.push(`cli pair ${pair} (${order}) uncached failed: ${uncachedValidation.error}`);
+
+    // Warm and uncached must produce identical markdown digest and bytes.
+    if (warmOk && uncachedOk) {
+      if (warmDigest !== uncachedDigest) {
+        failures.push(`cli pair ${pair} (${order}) warm/uncached markdown digest mismatch: warm=${warmDigest} uncached=${uncachedDigest}`);
+      }
+      if (warmBytes !== null && uncachedBytes !== null && warmBytes !== uncachedBytes) {
+        failures.push(`cli pair ${pair} (${order}) warm/uncached bytes mismatch: warm=${warmBytes} uncached=${uncachedBytes}`);
+      }
     }
 
     pairRecords.push({
@@ -483,8 +612,16 @@ function measureCliPairs(fixture, spec, pairs, seed, workspaceDir, contractText)
       uncachedOk,
       warmCacheHit,
       primeOk,
+      warmWriteStatus,
+      uncachedWriteStatus,
+      warmDigest,
+      uncachedDigest,
+      warmBytes,
+      uncachedBytes,
       warmStderr: warmResult ? warmResult.stderr : null,
       uncachedStderr: uncachedResult ? uncachedResult.stderr : null,
+      warmParseError,
+      uncachedParseError,
     });
   }
 
@@ -502,6 +639,12 @@ function measureCliPairs(fixture, spec, pairs, seed, workspaceDir, contractText)
     p95DeltaMs: null, madDeltaMs: null, rawDeltasMs: [], successfulPairs: 0, failedPairs: pairRecords.length,
   };
 
+  // CLI failures always affect benchmark failure status.
+  const hasCliFailures = failures.length > 0 || pairRecords.some((p) => !p.warmOk || !p.uncachedOk || !p.primeOk);
+
+  // Clean up the temp contract file.
+  try { fs.rmSync(contractFile, { recursive: true, force: true }); } catch { /* best-effort */ }
+
   return {
     script: 'context-pack.js build --role ' + spec.role,
     pairs: pairRecords,
@@ -510,8 +653,9 @@ function measureCliPairs(fixture, spec, pairs, seed, workspaceDir, contractText)
     warmStatistics: warmStats,
     uncachedStatistics: uncachedStats,
     paired,
-    verdict: classifyVerdict(paired, validDeltas.length, CLI_EFFECT_MS, CLI_EFFECT_PERCENT),
+    verdict: classifyVerdict(paired, CLI_EFFECT_MS, CLI_EFFECT_PERCENT),
     failures,
+    hasCliFailures,
   };
 }
 
@@ -575,6 +719,12 @@ function runBenchmark({ iterations = 25, fixtureName = 'typical', seed = null, c
     if (cli) {
       try {
         cliMeasurement = measureCliPairs(fixture, backendSpec, DEFAULT_CLI_PAIRS, resolvedSeed, workspaceDir, contractText);
+        if (cliMeasurement.failures && cliMeasurement.failures.length > 0) {
+          failures.push(...cliMeasurement.failures.map((f) => `[cli] ${f}`));
+        }
+        if (cliMeasurement.hasCliFailures) {
+          failures.push(`[cli] CLI execution failures detected for ${backendSpec.name} (warm/uncached/prime failures)`);
+        }
       } catch (error) {
         failures.push(`cli benchmark: ${error.message}`);
         cliMeasurement = { script: 'context-pack.js build --role backend', verdict: 'NOT_RUN', failures: [error.message] };
@@ -590,7 +740,6 @@ function runBenchmark({ iterations = 25, fixtureName = 'typical', seed = null, c
         successfulPairs: validScenarios.reduce((sum, s) => sum + s.warmVsUncached.pairedSuccessfulPairs, 0),
         failedPairs: validScenarios.reduce((sum, s) => sum + s.warmVsUncached.pairedFailedPairs, 0),
       },
-      validScenarios.length,
       IN_PROCESS_EFFECT_MS,
       IN_PROCESS_EFFECT_PERCENT,
     );
@@ -598,14 +747,7 @@ function runBenchmark({ iterations = 25, fixtureName = 'typical', seed = null, c
     let cliVerdict = 'NOT_RUN';
     if (cliMeasurement && cliMeasurement.verdict) cliVerdict = cliMeasurement.verdict;
 
-    let overallVerdict = 'NOT_RUN';
-    const verdicts = [inProcessVerdict, cliVerdict].filter((v) => v !== 'NOT_RUN');
-    if (verdicts.length > 0) {
-      if (verdicts.every((v) => v === 'IMPROVED')) overallVerdict = 'IMPROVED';
-      else if (verdicts.every((v) => v === 'REGRESSED')) overallVerdict = 'REGRESSED';
-      else if (verdicts.includes('IMPROVED') || verdicts.includes('REGRESSED')) overallVerdict = 'INCONCLUSIVE';
-      else overallVerdict = 'NO_MATERIAL_DIFFERENCE';
-    }
+    const overallVerdict = aggregateVerdicts([inProcessVerdict, cliVerdict]);
 
     const result = {
       schemaVersion: SCHEMA_VERSION,
@@ -668,8 +810,6 @@ function runAllFixtures({ iterations = 50, seed = null, cli = false } = {}) {
   const resolvedSeed = seed !== null && seed !== undefined ? seed : DEFAULT_SEED;
   const fixtureResults = {};
   let allFailures = [];
-  let cliMeasurement = null;
-  let overallVerdict = 'NOT_RUN';
 
   let headCommit = null;
   let workingTreeDirty = false;
@@ -689,23 +829,22 @@ function runAllFixtures({ iterations = 50, seed = null, cli = false } = {}) {
   try { benchmarkRunnerSha256 = sha256Hex(fs.readFileSync(__filename, 'utf8')); } catch { /* best-effort */ }
 
   const combinedManifestParts = [];
+  const cliMeasurements = {};
+  const inProcessVerdicts = [];
+  const cliVerdicts = [];
   for (const name of FIXTURE_NAMES) {
     const result = runBenchmark({ iterations, fixtureName: name, seed: resolvedSeed, cli });
     fixtureResults[name] = result;
     allFailures = allFailures.concat(result.failures.map((f) => `[${name}] ${f}`));
-    if (result.cliMeasurement) cliMeasurement = result.cliMeasurement;
+    if (result.cliMeasurement) cliMeasurements[name] = result.cliMeasurement;
+    inProcessVerdicts.push(result.inProcessVerdict);
+    cliVerdicts.push(result.cliVerdict);
     combinedManifestParts.push(result.source.fixtureManifestSha256);
   }
 
-  const verdicts = Object.values(fixtureResults).map((r) => r.overallVerdict);
-  const improved = verdicts.filter((v) => v === 'IMPROVED').length;
-  const regressed = verdicts.filter((v) => v === 'REGRESSED').length;
-  if (verdicts.length > 0) {
-    if (improved === verdicts.length) overallVerdict = 'IMPROVED';
-    else if (regressed === verdicts.length) overallVerdict = 'REGRESSED';
-    else if (improved > 0 || regressed > 0) overallVerdict = 'INCONCLUSIVE';
-    else overallVerdict = 'NO_MATERIAL_DIFFERENCE';
-  }
+  const inProcessVerdict = aggregateVerdicts(inProcessVerdicts);
+  const cliVerdict = aggregateVerdicts(cliVerdicts);
+  const overallVerdict = aggregateVerdicts([inProcessVerdict, cliVerdict]);
 
   return {
     schemaVersion: SCHEMA_VERSION,
@@ -738,9 +877,9 @@ function runAllFixtures({ iterations = 50, seed = null, cli = false } = {}) {
     },
     seed: resolvedSeed,
     fixtures: fixtureResults,
-    cliMeasurement,
-    inProcessVerdict: overallVerdict,
-    cliVerdict: cliMeasurement ? cliMeasurement.verdict : 'NOT_RUN',
+    cliMeasurements,
+    inProcessVerdict,
+    cliVerdict,
     overallVerdict,
     failures: allFailures,
   };
@@ -809,16 +948,24 @@ function generateReadme(result) {
   lines.push('Cold includes the first-call cache write; the first cold call also includes first-use module/function warm-up. Warm and uncached runs both produce the same markdown digest and bytes as the cold pack.');
   lines.push('');
   lines.push('## CLI wall-clock (includes Node.js process startup)');
-  if (result.cliMeasurement) {
-    const cm = result.cliMeasurement;
-    lines.push('| Condition | ms | Exit |');
-    lines.push('|---|---:|---:|');
-    if (cm.coldStatistics) lines.push('| Cold (cache write) | ' + cm.coldStatistics.medianMs + ' | ' + cm.cold.map((c) => c.exit).join(',') + ' |');
-    if (cm.warmStatistics) lines.push('| Warm (cache hit) | ' + cm.warmStatistics.medianMs + ' | — |');
-    if (cm.uncachedStatistics) lines.push('| Uncached (no cache) | ' + cm.uncachedStatistics.medianMs + ' | — |');
-    lines.push('');
-    lines.push('CLI paired verdict: `' + cm.verdict + '` (' + cm.paired.successfulPairs + ' successful pairs, ' + cm.paired.failedPairs + ' failed).');
-    lines.push('CLI process startup dominates; cache makes no measurable difference at full-CLI wall-clock granularity.');
+  if (result.cliMeasurements) {
+    for (const name of FIXTURE_NAMES) {
+      const cm = result.cliMeasurements[name];
+      if (!cm) continue;
+      lines.push('### Fixture: `' + name + '` — role `' + (cm.pairs[0] && cm.pairs[0].warmExit !== undefined ? 'backend' : 'unknown') + '`');
+      lines.push('');
+      lines.push('| Condition | ms | Exit |');
+      lines.push('|---|---:|---:|');
+      if (cm.coldStatistics) lines.push('| Cold (cache write) | ' + cm.coldStatistics.medianMs + ' | ' + cm.cold.map((c) => c.exit).join(',') + ' |');
+      if (cm.warmStatistics) lines.push('| Warm (cache hit) | ' + cm.warmStatistics.medianMs + ' | — |');
+      if (cm.uncachedStatistics) lines.push('| Uncached (no cache) | ' + cm.uncachedStatistics.medianMs + ' | — |');
+      lines.push('');
+      lines.push('CLI paired verdict: `' + cm.verdict + '` (' + cm.paired.successfulPairs + ' successful pairs, ' + cm.paired.failedPairs + ' failed).');
+      if (cm.failures && cm.failures.length > 0) {
+        lines.push('CLI failures: ' + cm.failures.join('; '));
+      }
+      lines.push('');
+    }
   } else {
     lines.push('CLI measurement not requested (`--cli`).');
   }
@@ -914,4 +1061,4 @@ if (require.main === module) {
   }
 }
 
-module.exports = { runBenchmark, runAllFixtures, ROLE_SCENARIOS, REPO_ROOT, FIXTURES, SCHEMA_VERSION, computePairedStats, classifyVerdict, generateReadme };
+module.exports = { runBenchmark, runAllFixtures, ROLE_SCENARIOS, REPO_ROOT, FIXTURES, SCHEMA_VERSION, computePairedStats, classifyVerdict, aggregateVerdicts, cliArgsFromOptions, generateReadme };

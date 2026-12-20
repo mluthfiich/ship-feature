@@ -86,6 +86,25 @@ Legacy Section 12 content without `Task graph:` rows is retained unchanged (unle
 
 `build --json` exposes `cacheEnabled`, `cacheHit`, `cacheMissReason`, `cacheSchemaVersion`, `generatorVersion`, `generatorDigest`, `inputDigest`, `markdownDigest`, `cacheWriteStatus`, `artifactStatus` (`VERIFIED`, `STALE`, `UNVERIFIED`, `NOT_REUSABLE`, or `NONE`), `artifacts`, `invalidArtifacts`, `unverifiedArtifacts`, `artifactDiagnostics`, and `adaptive.{reusedArtifacts,staleArtifacts}` in addition to the existing fields. `--cache-dir` and `--workspace` remain optional; claiming a `VERIFIED` artifact still requires `--workspace`.
 
+### Cache performance decision (V5.7)
+
+Measured across small/typical/large fixtures (50 paired CLI runs per fixture, macOS Node v24.22.1):
+
+| Dimension | Result |
+|---|---|
+| In-process warm vs uncached | `NO_MATERIAL_DIFFERENCE` (sub-ms differences) |
+| CLI warm vs uncached | `REGRESSED` (~14.5% slower, ~4ms added) |
+| Overall verdict | `INCONCLUSIVE` |
+| Cache hit rate improvement | None measured |
+
+The disk cache does **not** meet the V5.7 decision gate (≥5% median improvement AND ≥1ms absolute median improvement AND ≥50 valid paired CLI measurements). CLI warm cache is consistently slower than uncached due to process startup and file-I/O overhead dominating.
+
+Decision: `DEPRECATE_AS_PERFORMANCE_OPTIMIZATION` — the cache remains opt-in (`--cache-dir`) for backward compatibility and as an integrity/reuse feature, but is **not** a performance optimization. Do not enable by default. Do not add another cache layer. Do not claim speed or token savings. Cache integrity, fail-closed validation, artifact freshness, and path containment are fully preserved.
+
+### Cache serialization optimization (V5.7)
+
+`cacheInputState` now uses `sortByStableKey()` which pre-computes a stable `JSON.stringify` key once per element (O(n)) instead of calling `JSON.stringify` on every sort comparison (O(n log n)). This reduces `cacheInputMs` on cache hits without changing cache keys or digest output.
+
 ### Single-profile fallback extraction
 
 When a native agent is unavailable and a fallback needs a role profile, never read the entire `references/agent-roles.md`. Extract only `Shared bar (all roles)` plus that single agent's section:

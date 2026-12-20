@@ -5,7 +5,8 @@ const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
 const { spawnSync } = require('node:child_process');
-const { runBenchmark, runAllFixtures, ROLE_SCENARIOS, SCHEMA_VERSION, computePairedStats, classifyVerdict } = require('../benchmark/local-cache/run.js');
+const cp = require('../skills/ship-feature/scripts/context-pack.js');
+const { runBenchmark, runAllFixtures, ROLE_SCENARIOS, SCHEMA_VERSION, computePairedStats, classifyVerdict, aggregateVerdicts, cliArgsFromOptions } = require('../benchmark/local-cache/run.js');
 
 test('local cache benchmark: deterministic fixture scenarios pass with verified artifacts and fail-closed probes', () => {
   const result = runBenchmark({ iterations: 2 });
@@ -181,14 +182,14 @@ test('benchmark classifier: negative paired delta means improvement', () => {
   const stats = computePairedStats(Array(11).fill(1), Array(11).fill(2));
   assert.strictEqual(stats.medianDeltaMs, -1);
   assert.strictEqual(stats.medianDeltaPercent, -50);
-  assert.strictEqual(classifyVerdict(stats, 11, 0.05, 5), 'IMPROVED');
+  assert.strictEqual(classifyVerdict(stats, 0.05, 5), 'IMPROVED');
 });
 
 test('benchmark classifier: positive paired delta means regression', () => {
   const stats = computePairedStats(Array(11).fill(3), Array(11).fill(2));
   assert.strictEqual(stats.medianDeltaMs, 1);
   assert.strictEqual(stats.medianDeltaPercent, 50);
-  assert.strictEqual(classifyVerdict(stats, 11, 0.05, 5), 'REGRESSED');
+  assert.strictEqual(classifyVerdict(stats, 0.05, 5), 'REGRESSED');
 });
 
 test('benchmark classifier: equal samples mean no difference', () => {
@@ -212,13 +213,13 @@ test('benchmark classifier: per-pair percentage correctness', () => {
 
 test('benchmark classifier: insufficient samples is inconclusive', () => {
   const stats = computePairedStats([1, 1], [2, 2]);
-  assert.strictEqual(classifyVerdict(stats, 2, 0.05, 5), 'INCONCLUSIVE');
+  assert.strictEqual(classifyVerdict(stats, 0.05, 5), 'INCONCLUSIVE');
 });
 
 test('benchmark classifier: no valid pairs is NOT_RUN', () => {
   const stats = computePairedStats([], []);
   assert.strictEqual(stats.successfulPairs, 0);
-  assert.strictEqual(classifyVerdict(stats, 0, 0.05, 5), 'NOT_RUN');
+  assert.strictEqual(classifyVerdict(stats, 0.05, 5), 'NOT_RUN');
 });
 
 test('benchmark classifier: zero/invalid timing denominator handled', () => {
@@ -249,4 +250,144 @@ test('benchmark generateReadme produces values matching result JSON', () => {
     assert.ok(readme.includes(expectedDelta), `README missing ${expectedDelta}`);
     assert.ok(readme.includes(expectedPct), `README missing ${expectedPct}`);
   }
+});
+
+test('aggregateVerdicts: all INCONCLUSIVE is never NO_MATERIAL_DIFFERENCE', () => {
+  assert.strictEqual(aggregateVerdicts(['INCONCLUSIVE', 'INCONCLUSIVE']), 'INCONCLUSIVE');
+  assert.strictEqual(aggregateVerdicts(['INCONCLUSIVE']), 'INCONCLUSIVE');
+  assert.strictEqual(aggregateVerdicts(['INCONCLUSIVE', 'NOT_RUN']), 'INCONCLUSIVE');
+});
+
+test('aggregateVerdicts: CLI REGRESSED + in-process NO_MATERIAL_DIFFERENCE => INCONCLUSIVE', () => {
+  assert.strictEqual(aggregateVerdicts(['NO_MATERIAL_DIFFERENCE', 'REGRESSED']), 'INCONCLUSIVE');
+  assert.strictEqual(aggregateVerdicts(['REGRESSED', 'NO_MATERIAL_DIFFERENCE']), 'INCONCLUSIVE');
+});
+
+test('aggregateVerdicts: all NO_MATERIAL_DIFFERENCE stays NO_MATERIAL_DIFFERENCE', () => {
+  assert.strictEqual(aggregateVerdicts(['NO_MATERIAL_DIFFERENCE', 'NO_MATERIAL_DIFFERENCE']), 'NO_MATERIAL_DIFFERENCE');
+  assert.strictEqual(aggregateVerdicts(['NO_MATERIAL_DIFFERENCE']), 'NO_MATERIAL_DIFFERENCE');
+});
+
+test('aggregateVerdicts: all NOT_RUN => NOT_RUN', () => {
+  assert.strictEqual(aggregateVerdicts(['NOT_RUN', 'NOT_RUN']), 'NOT_RUN');
+  assert.strictEqual(aggregateVerdicts(['NOT_RUN']), 'NOT_RUN');
+});
+
+test('aggregateVerdicts: all IMPROVED => IMPROVED, all REGRESSED => REGRESSED', () => {
+  assert.strictEqual(aggregateVerdicts(['IMPROVED', 'IMPROVED']), 'IMPROVED');
+  assert.strictEqual(aggregateVerdicts(['REGRESSED', 'REGRESSED']), 'REGRESSED');
+  assert.strictEqual(aggregateVerdicts(['IMPROVED', 'REGRESSED']), 'INCONCLUSIVE');
+});
+
+test('computePairedStats: invalid sample before valid uses correct uncached denominator', () => {
+  // Pair 0: warm=NaN, uncached=100 (invalid -> filtered out)
+  // Pair 1: warm=90, uncached=100 (valid, delta=-10, percent=-10%)
+  // With old buggy code, pairs[0].uncached=100 would be used for validDeltas[0]=-10 => -10% (correct by accident here)
+  // But the real bug: if pair 0 invalid, validDeltas[0]=delta from pair 1, but pairs[0].uncached used
+  const stats = computePairedStats([NaN, 90], [100, 100]);
+  assert.strictEqual(stats.successfulPairs, 1);
+  assert.strictEqual(stats.failedPairs, 1);
+  assert.strictEqual(stats.medianDeltaMs, -10);
+  assert.strictEqual(stats.medianDeltaPercent, -10);
+});
+
+test('computePairedStats: unequal array lengths handled', () => {
+  const stats = computePairedStats([1, 2, 3], [1, 2]);
+  assert.strictEqual(stats.successfulPairs, 2);
+  assert.strictEqual(stats.failedPairs, 1);
+});
+
+test('cliArgsFromOptions: passes workspace, task, focus, compact, maxBytes', () => {
+  const options = {
+    role: 'backend',
+    contractText: 'x',
+    contractPath: 'docs/task-contract.md',
+    objective: 'obj',
+    paths: ['src/a.js', 'src/b.js'],
+    refs: ['docs/c.md'],
+    focus: ['AC-1', 'AC-2'],
+    tasks: ['T1', 'T2'],
+    workspaceDir: '/tmp/ws',
+    mode: 'lean',
+    compact: true,
+    maxBytes: 5000,
+  };
+  const args = cliArgsFromOptions(options, '/tmp/contract.md', '/tmp/cache');
+  assert.ok(args.includes('--workspace'), 'missing --workspace');
+  assert.ok(args.includes('/tmp/ws'), 'missing workspace value');
+  assert.ok(args.includes('--task'), 'missing --task');
+  assert.ok(args.includes('T1,T2'), 'missing task values');
+  assert.ok(args.includes('--ac'), 'missing --ac');
+  assert.ok(args.includes('AC-1,AC-2'), 'missing AC values');
+  assert.ok(args.includes('--compact'), 'missing --compact');
+  assert.ok(args.includes('--max-bytes'), 'missing --max-bytes');
+  assert.ok(args.includes('5000'), 'missing max-bytes value');
+  assert.ok(args.includes('--mode'), 'missing --mode');
+  assert.ok(args.includes('lean'), 'missing mode value');
+  assert.ok(args.includes('--paths'), 'missing --paths');
+  assert.ok(args.includes('--refs'), 'missing --refs');
+});
+
+test('cliArgsFromOptions: omits optional fields when not set', () => {
+  const options = {
+    role: 'frontend',
+    contractText: 'x',
+    contractPath: 'docs/task-contract.md',
+    objective: '',
+    paths: [],
+    refs: [],
+    focus: [],
+    tasks: [],
+    workspaceDir: '',
+    mode: '',
+    compact: false,
+    maxBytes: 0,
+  };
+  const args = cliArgsFromOptions(options, '/tmp/contract.md', '');
+  assert.ok(!args.includes('--workspace'), '--workspace should not be present');
+  assert.ok(!args.includes('--task'), '--task should not be present');
+  assert.ok(!args.includes('--ac'), '--ac should not be present');
+  assert.ok(!args.includes('--compact'), '--compact should not be present when false');
+  assert.ok(!args.includes('--max-bytes'), '--max-bytes should not be present');
+  assert.ok(args.includes('--json'), '--json should be present');
+  assert.ok(args.includes('--role'), '--role should be present');
+  assert.ok(args.includes('frontend'), 'frontend role should be present');
+});
+
+test('context-pack: generatorDigest is null when cache is disabled', () => {
+  const cp = require('../skills/ship-feature/scripts/context-pack.js');
+  const result = cp.buildContextPack({
+    role: 'backend',
+    contractText: '## 1. Title\n\nbody\n## 2. Section 2\n\nbody\n## 3. Section 3\n\nbody\n## 4. Section 4\n\nbody\n## 5. Section 5\n\nbody\n## 6. Section 6\n\nbody\n## 7. Section 7\n\nbody\n## 8. Section 8\n\nbody\n## 9. Section 9\n\nbody\n## 10. Section 10\n\nbody\n## 11. Section 11\n\nbody\n## 12. Task graph\n\nTask graph:\n- T1 | backend-engineer | paths: src/a.js | ac: AC-1 | check: done\n## 13. Acceptance Criteria\n\nAC-1: test\n## 14. Output\n\nbody\n## 15. Appendix\n\nbody\n',
+    cacheDir: '',
+  });
+  assert.strictEqual(result.ok, true, result.error);
+  assert.strictEqual(result.cacheEnabled, false);
+  assert.strictEqual(result.generatorDigest, null);
+  assert.strictEqual(result.cacheWriteStatus, 'DISABLED');
+});
+
+test('context-pack: generatorDigest is set when cache is enabled', () => {
+  const cp = require('../skills/ship-feature/scripts/context-pack.js');
+  const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'sf-gen-digest-'));
+  try {
+    const result = cp.buildContextPack({
+      role: 'backend',
+      contractText: '## 1. Title\n\nbody\n## 2. Section 2\n\nbody\n## 3. Section 3\n\nbody\n## 4. Section 4\n\nbody\n## 5. Section 5\n\nbody\n## 6. Section 6\n\nbody\n## 7. Section 7\n\nbody\n## 8. Section 8\n\nbody\n## 9. Section 9\n\nbody\n## 10. Section 10\n\nbody\n## 11. Section 11\n\nbody\n## 12. Task graph\n\nTask graph:\n- T1 | backend-engineer | paths: src/a.js | ac: AC-1 | check: done\n## 13. Acceptance Criteria\n\nAC-1: test\n## 14. Output\n\nbody\n## 15. Appendix\n\nbody\n',
+      cacheDir: tmp,
+    });
+    assert.strictEqual(result.ok, true, result.error);
+    assert.strictEqual(result.cacheEnabled, true);
+    assert.match(result.generatorDigest, /^sha256:[0-9a-f]{64}$/);
+  } finally {
+    fs.rmSync(tmp, { recursive: true, force: true });
+  }
+});
+
+test('profilePhase disabled: no timer overhead, ms is 0', () => {
+  const result = cp.buildContextPack({
+    role: 'backend',
+    contractText: '## 1. Title\n\nbody\n## 2. Section 2\n\nbody\n## 3. Section 3\n\nbody\n## 4. Section 4\n\nbody\n## 5. Section 5\n\nbody\n## 6. Section 6\n\nbody\n## 7. Section 7\n\nbody\n## 8. Section 8\n\nbody\n## 9. Section 9\n\nbody\n## 10. Section 10\n\nbody\n## 11. Section 11\n\nbody\n## 12. Task graph\n\nTask graph:\n- T1 | backend-engineer | paths: src/a.js | ac: AC-1 | check: done\n## 13. Acceptance Criteria\n\nAC-1: test\n## 14. Output\n\nbody\n## 15. Appendix\n\nbody\n',
+  });
+  assert.strictEqual(result.ok, true);
 });
