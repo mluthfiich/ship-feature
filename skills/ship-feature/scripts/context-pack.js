@@ -90,7 +90,13 @@ function sha256Hex(value) {
 
 // Bind cache entries to the exact generator implementation, so an output-semantics
 // change invalidates old entries even when nobody remembers to bump a version.
-const GENERATOR_DIGEST = sha256Hex(fs.readFileSync(__filename, 'utf8'));
+// Lazily computed on first use so importing the module for helpers (e.g. sha256Hex)
+// does not pay the cost of hashing the full source file when the cache is unused.
+let GENERATOR_DIGEST;
+function generatorDigestValue() {
+  if (!GENERATOR_DIGEST) GENERATOR_DIGEST = sha256Hex(fs.readFileSync(__filename, 'utf8'));
+  return GENERATOR_DIGEST;
+}
 
 function isWithinRoot(root, target) {
   const rel = path.relative(root, target);
@@ -813,7 +819,7 @@ function readCacheEntry(cacheFile, expected) {
   }
   if (!cached || typeof cached !== 'object' || Array.isArray(cached)) return { hit: false, reason: 'INVALID_JSON' };
   if (cached.cacheSchemaVersion !== CACHE_SCHEMA_VERSION) return { hit: false, reason: 'SCHEMA_MISMATCH' };
-  if (cached.generatorVersion !== GENERATOR_VERSION || cached.generatorDigest !== `sha256:${GENERATOR_DIGEST}`) {
+  if (cached.generatorVersion !== GENERATOR_VERSION || cached.generatorDigest !== `sha256:${generatorDigestValue()}`) {
     return { hit: false, reason: 'GENERATOR_MISMATCH' };
   }
   if (cached.inputDigest !== expected.inputDigest || cached.role !== expected.role) return { hit: false, reason: 'INPUT_MISMATCH' };
@@ -938,24 +944,25 @@ function buildContextPack({
   ])];
 
   const cacheEnabled = Boolean(cacheDir);
-  const cacheInputs = cacheInputState({
-    role,
-    contractText,
-    contractPath,
-    objective,
-    paths: dedupedPaths,
-    refs: dedupedRefs,
-    focus: focusIds,
-    tasks: requestedTasks,
-    mode: effectiveMode,
-    compact: useCompact,
-    effectiveBudget,
-    reuseInfo,
-  });
-  const inputDigest = cacheInputDigest(cacheInputs);
+  let inputDigest = '';
   let cacheFile = '';
   let cacheMissReason = null;
   if (cacheEnabled) {
+    const cacheInputs = cacheInputState({
+      role,
+      contractText,
+      contractPath,
+      objective,
+      paths: dedupedPaths,
+      refs: dedupedRefs,
+      focus: focusIds,
+      tasks: requestedTasks,
+      mode: effectiveMode,
+      compact: useCompact,
+      effectiveBudget,
+      reuseInfo,
+    });
+    inputDigest = cacheInputDigest(cacheInputs);
     cacheFile = path.join(path.resolve(cacheDir), `cp-${role}-${inputDigest.replace(/^sha256:/, '').slice(0, 16)}.json`);
     if (reuseInfo.stale.length > 0) {
       cacheMissReason = 'ARTIFACT_STALE';
@@ -969,9 +976,9 @@ function buildContextPack({
           cacheMissReason: null,
           cacheSchemaVersion: CACHE_SCHEMA_VERSION,
           generatorVersion: GENERATOR_VERSION,
-          generatorDigest: `sha256:${GENERATOR_DIGEST}`,
+          generatorDigest: `sha256:${generatorDigestValue()}`,
           inputDigest,
-          markdownDigest: `sha256:${sha256Hex(cacheRead.entry.markdown)}`,
+          markdownDigest: cacheRead.entry.markdownDigest,
           cacheWriteStatus: 'HIT',
         };
       }
@@ -1051,8 +1058,9 @@ function buildContextPack({
   const compactBodyEnd = output.indexOf('## Acceptance criteria traceability');
   const compactBodyBytes = Buffer.byteLength(output.slice(compactBodyStart, compactBodyEnd).join('\n'), 'utf8');
   const bytesSaved = Math.max(0, rawBodyBytes - compactBodyBytes);
-  const sha256 = sha256Hex(markdown).slice(0, 12);
-  const markdownDigest = `sha256:${sha256Hex(markdown)}`;
+  const markdownHash = sha256Hex(markdown);
+  const sha256 = markdownHash.slice(0, 12);
+  const markdownDigest = `sha256:${markdownHash}`;
   const budgetExceeded = effectiveBudget > 0 ? bytes > effectiveBudget : false;
   const artifactStatus = reuseInfo.stale.length > 0 ? 'STALE'
     : reuseInfo.unverifiedArtifacts.length > 0 ? 'UNVERIFIED'
@@ -1081,7 +1089,7 @@ function buildContextPack({
     cacheMissReason: cacheEnabled ? (cacheMissReason || 'CACHE_NOT_FOUND') : null,
     cacheSchemaVersion: CACHE_SCHEMA_VERSION,
     generatorVersion: GENERATOR_VERSION,
-    generatorDigest: `sha256:${GENERATOR_DIGEST}`,
+    generatorDigest: `sha256:${generatorDigestValue()}`,
     inputDigest,
     markdownDigest,
     cacheWriteStatus: cacheEnabled ? 'PENDING' : 'DISABLED',
@@ -1109,7 +1117,7 @@ function buildContextPack({
         cacheHit: false,
         cacheSchemaVersion: CACHE_SCHEMA_VERSION,
         generatorVersion: GENERATOR_VERSION,
-        generatorDigest: `sha256:${GENERATOR_DIGEST}`,
+        generatorDigest: `sha256:${generatorDigestValue()}`,
         inputDigest,
         markdownDigest,
         createdAt: new Date().toISOString(),
@@ -1338,7 +1346,7 @@ module.exports = {
   AGENT_HEADINGS,
   CACHE_SCHEMA_VERSION,
   GENERATOR_VERSION,
-  GENERATOR_DIGEST,
+  get GENERATOR_DIGEST() { return generatorDigestValue(); },
   VALID_ARTIFACT_KINDS,
   normalizeRole,
   splitContract,
