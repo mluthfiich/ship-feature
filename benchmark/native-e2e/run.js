@@ -9,7 +9,7 @@
 // Pass/fail is decided by independent HTTP probes and `npm test` on the result, never by the agent's own claims.
 // The agent CLI runs with permission checks off, inside a throwaway directory only.
 'use strict';
-const cp = require('node:child_process');
+const cp = require('node:child_process'); const crypto = require('node:crypto');
 const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
@@ -444,7 +444,7 @@ function claudeAccounting(events, { sessionId = null } = {}) {
       else { invalid = true; costInvalid = true; resultSchemaInvalid = true; resultIssues.push(`result.total_cost_usd is not a non-negative finite number: ${JSON.stringify(r.total_cost_usd)}`); }
     }
     const snapSession = typeof r.session_id === 'string' && r.session_id ? r.session_id : null;
-    const signature = JSON.stringify({ session: snapSession, models: [...names].sort().map((n) => [n, models[n].inputTokens, models[n].outputTokens, models[n].cacheCreationInputTokens, models[n].cacheReadInputTokens, models[n].costUSD]), totalPresent, totalCost, invalid, missing, costInvalid });
+    const signature = JSON.stringify({ session: snapSession, models: [...names].sort().map((n) => [n, models[n].inputTokens, models[n].outputTokens, models[n].cacheCreationInputTokens, models[n].cacheReadInputTokens, models[n].costUSD, models[n].provider, models[n].costBasis, models[n].canonicalModel]), totalPresent, totalCost, invalid, missing, costInvalid });
     if (snapshots.has(signature)) { dedupe.duplicateResultSnapshots += 1; continue; }
     snapshots.set(signature, { models, names: [...names].sort(), totalCost, totalPresent, invalid, missing, costInvalid, sessionId: snapSession });
   }
@@ -500,6 +500,7 @@ function claudeAccounting(events, { sessionId = null } = {}) {
     const sameSession = count > 0 && Boolean(expectedSession) && snaps.every((s) => s.sessionId !== null && s.sessionId === expectedSession);
     let noDisappear = true; let monoTokens = true; let monoCost = true;
     const svReasons = [];
+    const metadataConflicts = [];
     for (let i = 1; i < count; i += 1) {
       const prev = snaps[i - 1]; const cur = snaps[i];
       for (const n of prev.names) {
@@ -510,6 +511,12 @@ function claudeAccounting(events, { sessionId = null } = {}) {
         }
         if (prev.models[n].costUSD !== null && cur.models[n].costUSD !== null && cur.models[n].costUSD < prev.models[n].costUSD) {
           monoCost = false; svReasons.push(`cost non-monotonic snapshot ${i + 1}: ${n}.costUSD ${prev.models[n].costUSD} -> ${cur.models[n].costUSD}`);
+        }
+        for (const field of ['provider', 'costBasis', 'canonicalModel']) {
+          const a = prev.models[n][field] ?? null; const b = cur.models[n][field] ?? null;
+          if (a !== b) {
+            metadataConflicts.push(`model ${n} ${field} changed across snapshots: ${a} -> ${b}`);
+          }
         }
       }
       if (complete || (prev.models && cur.models)) {
@@ -523,18 +530,19 @@ function claudeAccounting(events, { sessionId = null } = {}) {
         }
       }
     }
+    const metadataConsistent = metadataConflicts.length === 0;
     const hasInvalid = snaps.some((s) => s.invalid);
     let status;
     if (count === 0) status = 'NONE';
     else if (hasInvalid) status = 'INVALID';
     else if (!complete) status = 'PARTIAL';
-    else if (!sameSession || !noDisappear || !monoTokens || !monoCost) status = 'INVALID';
+    else if (!sameSession || !noDisappear || !monoTokens || !monoCost || !metadataConsistent) status = 'INVALID';
     else status = count === 1 ? 'VERIFIED' : 'VERIFIED';
-    const reasonsOut = [...new Set(svReasons)];
+    const reasonsOut = [...new Set([...svReasons, ...metadataConflicts])];
     if (count > 0 && !complete && !hasInvalid) reasonsOut.push('result snapshots have missing token or cost fields');
     if (count > 0 && !sameSession) reasonsOut.push('result snapshots do not share one verified session');
     return { status, snapshotCount: count, completeFields: complete, sameSession, noDisappearingModels: noDisappear, monotonicTokens: monoTokens, monotonicCost: monoCost,
-      usedSnapshot: false, reasons: reasonsOut };
+      metadataConsistent, metadataConflicts, usedSnapshot: false, reasons: reasonsOut };
   };
 
   if (distinct.length > 1) {
@@ -799,9 +807,11 @@ function verifyCumulativeResume(list, resumed) {
     noDisappearingModels: false,
     perModelTokensMonotonic: false,
     perModelCostMonotonic: false,
+    perModelMetadataConsistent: false,
     combinedObservedWithinFinalAggregate: false,
   };
   const reasons = [];
+  const metadataReasons = [];
   if (input.length >= 2 && checks.turnsValid) {
     const sid = input[0].sessionId;
     checks.sameSession = Boolean(typeof sid === 'string' && sid) && input.every((a) => typeof a.sessionId === 'string' && a.sessionId === sid
@@ -838,12 +848,24 @@ function verifyCumulativeResume(list, resumed) {
       checks.noDisappearingModels = true;
       checks.perModelTokensMonotonic = true;
       checks.perModelCostMonotonic = true;
+      checks.perModelMetadataConsistent = true;
       for (let i = 1; i < input.length; i += 1) {
         const prev = input[i - 1].perModelUsage; const cur = input[i].perModelUsage;
         for (const name of Object.keys(prev)) {
           if (!cur[name]) { checks.noDisappearingModels = false; continue; }
           for (const f of USAGE_FIELDS) if (cur[name][f] < prev[name][f]) checks.perModelTokensMonotonic = false;
           if (cur[name].costUSD < prev[name].costUSD) checks.perModelCostMonotonic = false;
+          // Provider/cost-basis/canonical-model metadata is part of the cost identity. A
+          // silent change across resume snapshots means the same model name no longer
+          // refers to the same priced model, so the cumulative cost cannot be trusted.
+          for (const field of ['provider', 'costBasis', 'canonicalModel']) {
+            const a = prev[name][field] ?? null;
+            const b = cur[name][field] ?? null;
+            if (a !== b) {
+              checks.perModelMetadataConsistent = false;
+              metadataReasons.push(`model ${name} ${field} changed across resume snapshots: ${a} -> ${b}`);
+            }
+          }
         }
       }
     }
@@ -886,10 +908,12 @@ function verifyCumulativeResume(list, resumed) {
     noDisappearingModels: 'a model disappears from a later cumulative snapshot',
     perModelTokensMonotonic: 'per-model token totals are not monotonic non-decreasing across resume snapshots',
     perModelCostMonotonic: 'per-model cost is not monotonic non-decreasing across resume snapshots',
+    perModelMetadataConsistent: 'per-model provider/costBasis/canonicalModel metadata changed across resume snapshots',
     combinedObservedWithinFinalAggregate: 'combined observed main/subagent input/cache split is unavailable or exceeds the final whole-tree aggregate',
   };
   const failedChecks = Object.keys(checks).filter((k) => checks[k] !== true);
   for (const k of failedChecks) reasons.push(reasonFor[k] || `failed check ${k}`);
+  for (const reason of metadataReasons) if (!reasons.includes(reason)) reasons.push(reason);
   let status;
   if (!resumed) status = 'NOT_APPLICABLE';
   else if (input.length < 2) status = 'INSUFFICIENT_TURNS';
@@ -1135,8 +1159,331 @@ function aggregateAccounting(turnAccountings, { runtime = 'claude', resumed = fa
 const ACCEPTANCE_PROFILES = ['QUICK', 'COORDINATED', 'FULL'];
 const FULL_MANDATORY_AGENTS = ['pm-architect', 'backend-engineer', 'spec-compliance-reviewer', 'quality-unslop-reviewer', 'qa-engineer'];
 const COORDINATED_AGENTS = ['backend-engineer', 'frontend-engineer'];
+const EVIDENCE_SCHEMA_VERSION = 1;
+const REQUIRED_REVIEWER_ROLES = ['spec-compliance-reviewer', 'quality-unslop-reviewer'];
+const REVIEW_VERDICTS = new Set(['PASS', 'FAIL', 'BLOCKED', 'NOT_EVALUATED', 'INVALID']);
+const FINDING_SEVERITIES = new Set(['CRITICAL', 'HIGH', 'MEDIUM', 'LOW', 'INFO']);
+const FINDING_DISPOSITIONS = new Set(['OPEN', 'FIXED', 'VERIFIED', 'RESOLVED', 'ACCEPTED', 'WONTFIX', 'DEFERRED', 'NOT_APPLICABLE']);
+const RESOLVED_DISPOSITIONS = new Set(['FIXED', 'VERIFIED', 'RESOLVED', 'ACCEPTED']);
 
-function evaluateAcceptance({ status, checks, scenario }) {
+function nonEmptyString(value) {
+  return typeof value === 'string' && value.trim().length > 0;
+}
+
+function evidenceShaLike(value, min = 6) {
+  return typeof value === 'string' && new RegExp(`^[a-f0-9]{${min},64}$`, 'i').test(value);
+}
+
+function evidenceDateLike(value) {
+  return typeof value === 'string' && value.trim().length > 0 && !Number.isNaN(Date.parse(value));
+}
+
+function evidenceArtifactMatches(record, field = 'artifactSha256', pathField = 'artifactPath') {
+  if (!evidenceShaLike(record && record[field])) return { ok: false, reason: `${field} is missing or malformed` };
+  if (!record[pathField]) return { ok: true };
+  try {
+    const actual = crypto.createHash('sha256').update(fs.readFileSync(record[pathField], 'utf8'), 'utf8').digest('hex');
+    if (!actual.startsWith(String(record[field]).toLowerCase())) {
+      return { ok: false, reason: `${field} does not match ${record[pathField]}` };
+    }
+    return { ok: true };
+  } catch {
+    return { ok: false, reason: `evidence artifact is missing or unreadable: ${record[pathField]}` };
+  }
+}
+
+// Validate structured reviewer/QA evidence against the current task, contract, and candidate.
+// This is deliberately fail-closed: an agent being invoked, or a reviewer merely writing "PASS",
+// is not evidence. Every mandatory verdict must be present, structurally valid, and bound to the
+// current candidate/contract revision.
+function validateAcceptanceEvidence(evidence, context = {}) {
+  const invalid = [];
+  const stale = [];
+  const sharedStale = [];
+  const blocked = [];
+  const failed = [];
+  const notEvaluated = [];
+  const reviewsOut = [];
+  let qaOut = null;
+  let sharedInvalidFlag = false;
+  const sharedInvalid = (reason) => { sharedInvalidFlag = true; invalid.push(reason); };
+  let sharedStaleFlag = false;
+  const sharedStalePush = (reason) => { sharedStaleFlag = true; sharedStale.push(reason); };
+  const empty = {
+    status: 'NOT_EVALUATED', reviewStatus: 'NOT_EVALUATED', qaStatus: 'NOT_EVALUATED',
+    reviewAccepted: null, qaAccepted: null, reviewEvidenceValid: null, qaEvidenceValid: null,
+    reasons: ['structured reviewer/QA evidence is absent'], reviews: [], qa: null,
+  };
+  if (!evidence) return empty;
+  const ctx = context && typeof context === 'object' ? context : null;
+  if (!ctx) return { ...empty, reasons: ['evidence binding context is unavailable'] };
+  const requiredContext = ['taskId', 'contractRevision', 'contractSha256', 'commitSha'];
+  const missingContext = requiredContext.filter((key) => !nonEmptyString(ctx[key]));
+  if (missingContext.length > 0) {
+    return { ...empty, reasons: [`evidence binding context is incomplete: ${missingContext.join(', ')}`] };
+  }
+  if (typeof evidence !== 'object' || Array.isArray(evidence)) {
+    return { ...empty, status: 'INVALID', reasons: ['evidence must be an object'], reviewEvidenceValid: false, qaEvidenceValid: false };
+  }
+  if (evidence.schemaVersion !== EVIDENCE_SCHEMA_VERSION) {
+    sharedInvalid(`unsupported evidence schemaVersion: ${JSON.stringify(evidence.schemaVersion)}`);
+  }
+  const task = evidence.task && typeof evidence.task === 'object' ? evidence.task : null;
+  const candidate = evidence.candidate && typeof evidence.candidate === 'object' ? evidence.candidate : null;
+  if (!task) sharedInvalid('evidence.task is missing');
+  else {
+    if (!nonEmptyString(task.taskId)) sharedInvalid('evidence.task.taskId is missing');
+    else if (task.taskId !== ctx.taskId) sharedStalePush(`evidence task ${task.taskId} does not match current task ${ctx.taskId}`);
+    if (!nonEmptyString(task.contractRevision)) sharedInvalid('evidence.task.contractRevision is missing');
+    else if (task.contractRevision !== ctx.contractRevision) sharedStalePush(`evidence contract revision ${task.contractRevision} does not match ${ctx.contractRevision}`);
+    if (!evidenceShaLike(task.contractSha256)) sharedInvalid('evidence.task.contractSha256 is missing or malformed');
+    else if (task.contractSha256 !== ctx.contractSha256) sharedStalePush('evidence contract hash does not match the current contract');
+  }
+  if (!candidate) sharedInvalid('evidence.candidate is missing');
+  else {
+    if (!evidenceShaLike(candidate.commitSha, 7)) sharedInvalid('evidence.candidate.commitSha is missing or malformed');
+    else if (candidate.commitSha !== ctx.commitSha) sharedStalePush(`evidence candidate ${candidate.commitSha} does not match current candidate ${ctx.commitSha}`);
+    if (!evidenceShaLike(candidate.patchSha256)) sharedInvalid('evidence.candidate.patchSha256 is missing or malformed');
+    else if (ctx.patchSha256 && candidate.patchSha256 !== ctx.patchSha256) sharedStalePush('evidence patch hash does not match the current candidate patch');
+  }
+
+  const expectedRoles = Array.isArray(ctx.expectedReviewerRoles) && ctx.expectedReviewerRoles.length
+    ? [...new Set(ctx.expectedReviewerRoles)]
+    : [...REQUIRED_REVIEWER_ROLES];
+  const reviews = Array.isArray(evidence.reviews) ? evidence.reviews : null;
+  const seenRoles = new Set();
+  const seenReviewers = new Set();
+  const seenRuns = new Set();
+  const seenArtifacts = new Set();
+  let reviewInvalid = false;
+  let reviewBlocked = false;
+  let reviewFailed = false;
+  let reviewNotEvaluated = false;
+  const badReview = (reason) => { invalid.push(reason); reviewInvalid = true; };
+  if (!reviews) {
+    badReview('evidence.reviews must be an array');
+  } else {
+    if (reviews.length === 0) notEvaluated.push('reviewer evidence is missing');
+    for (const [index, review] of reviews.entries()) {
+      if (!review || typeof review !== 'object' || Array.isArray(review)) {
+        badReview(`evidence.reviews[${index}] must be an object`);
+        continue;
+      }
+      const role = review.reviewerRole;
+      if (!nonEmptyString(role)) badReview(`evidence.reviews[${index}].reviewerRole is missing`);
+      else if (!expectedRoles.includes(role)) badReview(`unexpected reviewer role: ${role}`);
+      else if (seenRoles.has(role)) badReview(`duplicate reviewer evidence for role ${role}`);
+      else seenRoles.add(role);
+      for (const field of ['reviewerId', 'runId', 'sessionId']) {
+        if (!nonEmptyString(review[field])) badReview(`reviewer ${role || index} is missing ${field}`);
+      }
+      if (nonEmptyString(review.reviewerId)) {
+        if (Array.isArray(ctx.implementationIds) && ctx.implementationIds.includes(review.reviewerId)) {
+          badReview(`reviewer ${review.reviewerId} is also an implementation agent; independence is not established`);
+        }
+        if (seenReviewers.has(review.reviewerId)) badReview(`reviewer identity ${review.reviewerId} is reused across review evidence`);
+        seenReviewers.add(review.reviewerId);
+      }
+      for (const field of ['runId', 'sessionId']) {
+        if (nonEmptyString(review[field])) {
+          if (seenRuns.has(review[field])) badReview(`review ${field} ${review[field]} is reused across review evidence`);
+          seenRuns.add(review[field]);
+        }
+      }
+      if (!REVIEW_VERDICTS.has(review.verdict)) badReview(`reviewer ${role || index} has unknown verdict ${JSON.stringify(review.verdict)}`);
+      if (!evidenceDateLike(review.createdAt)) badReview(`reviewer ${role || index} has missing or invalid createdAt`);
+      const artifact = evidenceArtifactMatches(review);
+      if (!artifact.ok) badReview(`reviewer ${role || index}: ${artifact.reason}`);
+      if (nonEmptyString(review.artifactSha256)) {
+        if (seenArtifacts.has(review.artifactSha256)) badReview(`reviewer evidence artifacts are duplicated (${review.artifactSha256})`);
+        seenArtifacts.add(review.artifactSha256);
+      }
+      const findings = Array.isArray(review.findings) ? review.findings : null;
+      const findingIds = new Set();
+      let unresolvedBlocking = false;
+      if (!findings) {
+        badReview(`reviewer ${role || index} findings must be an array`);
+      } else {
+        for (const [findingIndex, finding] of findings.entries()) {
+          if (!finding || typeof finding !== 'object' || Array.isArray(finding)) {
+            badReview(`reviewer ${role || index} finding ${findingIndex} must be an object`);
+            continue;
+          }
+          if (!nonEmptyString(finding.id)) badReview(`reviewer ${role || index} finding ${findingIndex} has no id`);
+          else if (findingIds.has(finding.id)) badReview(`reviewer ${role || index} has duplicate finding ${finding.id}`);
+          else findingIds.add(finding.id);
+          if (!FINDING_SEVERITIES.has(finding.severity)) badReview(`reviewer ${role || index} finding ${finding.id || findingIndex} has unknown severity`);
+          if (!nonEmptyString(finding.description)) badReview(`reviewer ${role || index} finding ${finding.id || findingIndex} has no description`);
+          if (typeof finding.blocking !== 'boolean') badReview(`reviewer ${role || index} finding ${finding.id || findingIndex} must declare blocking: true|false`);
+          if (!FINDING_DISPOSITIONS.has(finding.disposition)) badReview(`reviewer ${role || index} finding ${finding.id || findingIndex} has unknown disposition`);
+          if (finding.blocking === true && !RESOLVED_DISPOSITIONS.has(finding.disposition)) unresolvedBlocking = true;
+          if (['FIXED', 'VERIFIED'].includes(finding.disposition) && !nonEmptyString(finding.verification)) {
+            badReview(`reviewer ${role || index} finding ${finding.id || findingIndex} is marked ${finding.disposition} without verification evidence`);
+          }
+        }
+      }
+      if (review.verdict === 'INVALID') { badReview(`reviewer ${role || index} reported INVALID`); }
+      else if (review.verdict === 'BLOCKED') { blocked.push(`reviewer ${role || index} reported BLOCKED`); reviewBlocked = true; }
+      else if (review.verdict === 'FAIL') { failed.push(`reviewer ${role || index} reported FAIL`); reviewFailed = true; }
+      else if (review.verdict === 'NOT_EVALUATED') { notEvaluated.push(`reviewer ${role || index} is NOT_EVALUATED`); reviewNotEvaluated = true; }
+      else if (review.verdict === 'PASS' && unresolvedBlocking) {
+        failed.push(`reviewer ${role || index} reported PASS with unresolved blocking findings`);
+        reviewFailed = true;
+      }
+      reviewsOut.push({
+        reviewerRole: role || null, reviewerId: review.reviewerId || null, runId: review.runId || null,
+        sessionId: review.sessionId || null, verdict: review.verdict || null,
+        findingCount: findings ? findings.length : null,
+        blockingFindings: findings ? findings.filter((f) => f && f.blocking === true && !RESOLVED_DISPOSITIONS.has(f.disposition)).length : null,
+        artifactSha256: review.artifactSha256 || null, createdAt: review.createdAt || null,
+      });
+    }
+    const missingRoles = expectedRoles.filter((role) => !seenRoles.has(role));
+    if (missingRoles.length > 0) notEvaluated.push(`missing reviewer evidence for: ${missingRoles.join(', ')}`);
+  }
+
+  const qaRaw = evidence.qa;
+  const qa = qaRaw && typeof qaRaw === 'object' && !Array.isArray(qaRaw) ? qaRaw : null;
+  let qaInvalid = false;
+  let qaBlocked = false;
+  let qaFailed = false;
+  let qaNotEvaluated = false;
+  let qaStale = false;
+  const badQa = (reason) => { invalid.push(reason); qaInvalid = true; };
+  if (!qa) {
+    if (qaRaw !== undefined && qaRaw !== null) badQa('qa evidence must be an object');
+    else { notEvaluated.push('QA evidence is missing'); qaNotEvaluated = true; }
+  } else {
+    if (!evidenceShaLike(qa.candidateCommitSha, 7)) badQa('qa.candidateCommitSha is missing or malformed');
+    else if (candidate && qa.candidateCommitSha !== candidate.commitSha) { stale.push('QA evidence tests a different candidate commit'); qaStale = true; }
+    else if (qa.candidateCommitSha !== ctx.commitSha) { stale.push('QA evidence does not match the current candidate commit'); qaStale = true; }
+    if (!nonEmptyString(qa.environment)) badQa('qa.environment is missing');
+    else if (ctx.environment && qa.environment !== ctx.environment) badQa('QA environment does not match the expected environment');
+    if (qa.isolated !== true) badQa('qa.isolated must be true with isolation evidence');
+    if (!evidenceDateLike(qa.createdAt)) badQa('qa.createdAt is missing or invalid');
+    const artifact = evidenceArtifactMatches(qa);
+    if (!artifact.ok) badQa(`QA evidence: ${artifact.reason}`);
+    const commands = Array.isArray(qa.commands) ? qa.commands : null;
+    const commandNames = new Set();
+    if (!commands || commands.length === 0) badQa('qa.commands must be a non-empty array');
+    else {
+      for (const [index, command] of commands.entries()) {
+        if (!command || typeof command !== 'object' || Array.isArray(command)) {
+          badQa(`qa.commands[${index}] must be an object`);
+          continue;
+        }
+        if (!nonEmptyString(command.name)) badQa(`qa.commands[${index}].name is missing`);
+        else if (commandNames.has(command.name)) badQa(`qa.commands has duplicate name ${command.name}`);
+        else commandNames.add(command.name);
+        if (!nonEmptyString(command.command)) badQa(`qa.commands[${index}].command is missing`);
+        if (!Number.isInteger(command.exitCode) || command.exitCode < 0) badQa(`qa.commands[${index}].exitCode must be a known non-negative integer`);
+        else if (command.exitCode !== 0) { failed.push(`QA command ${command.name || index} exited ${command.exitCode}`); qaFailed = true; }
+      }
+    }
+    const requiredChecks = Array.isArray(qa.requiredChecks) ? qa.requiredChecks : null;
+    if (!requiredChecks || requiredChecks.length === 0) badQa('qa.requiredChecks must be a non-empty array');
+    else {
+      for (const check of requiredChecks) {
+        if (!nonEmptyString(check)) badQa('qa.requiredChecks must contain non-empty strings');
+        else if (!commandNames.has(check)) badQa(`qa.requiredChecks names a command that was not executed: ${check}`);
+      }
+    }
+    const summary = qa.testSummary && typeof qa.testSummary === 'object' && !Array.isArray(qa.testSummary) ? qa.testSummary : null;
+    if (!summary) badQa('qa.testSummary is missing');
+    else {
+      for (const field of ['tests', 'pass', 'fail']) {
+        if (!Number.isInteger(summary[field]) || summary[field] < 0) badQa(`qa.testSummary.${field} must be a non-negative integer`);
+      }
+      if (Number.isInteger(summary.tests) && Number.isInteger(summary.pass) && Number.isInteger(summary.fail)) {
+        if (summary.tests === 0) badQa('qa.testSummary reports zero tests');
+        if (summary.pass > summary.tests) badQa('qa.testSummary.pass exceeds tests');
+        if (summary.fail > 0) { failed.push(`QA test summary reports ${summary.fail} failing test(s)`); qaFailed = true; }
+      }
+    }
+    if (!REVIEW_VERDICTS.has(qa.verdict)) badQa(`QA evidence has unknown verdict ${JSON.stringify(qa.verdict)}`);
+    else if (qa.verdict === 'INVALID') { badQa('QA evidence reported INVALID'); }
+    else if (qa.verdict === 'BLOCKED') { blocked.push('QA evidence reported BLOCKED'); qaBlocked = true; }
+    else if (qa.verdict === 'FAIL') { failed.push('QA evidence reported FAIL'); qaFailed = true; }
+    else if (qa.verdict === 'NOT_EVALUATED') { notEvaluated.push('QA evidence is NOT_EVALUATED'); qaNotEvaluated = true; }
+    else if (qa.verdict === 'PASS' && qaFailed) {
+      failed.push('QA evidence reported PASS despite a failed command or test summary');
+    }
+    qaOut = {
+      candidateCommitSha: qa.candidateCommitSha || null, environment: qa.environment || null,
+      isolated: qa.isolated === true, commandCount: commands ? commands.length : null,
+      requiredChecks: requiredChecks || null, verdict: qa.verdict || null,
+      tests: summary && Number.isInteger(summary.tests) ? summary.tests : null,
+      pass: summary && Number.isInteger(summary.pass) ? summary.pass : null,
+      fail: summary && Number.isInteger(summary.fail) ? summary.fail : null,
+      artifactSha256: qa.artifactSha256 || null, createdAt: qa.createdAt || null,
+    };
+  }
+
+  const reviewRequired = ctx.reviewRequired !== false;
+  const qaRequired = ctx.qaRequired !== false;
+  let reviewStatus;
+  if (reviewInvalid) reviewStatus = 'INVALID';
+  else if (reviewBlocked) reviewStatus = 'BLOCKED';
+  else if (reviewFailed) reviewStatus = 'FAIL';
+  else if (reviewNotEvaluated || notEvaluated.some((reason) => reason.startsWith('reviewer') || reason.startsWith('missing reviewer'))) reviewStatus = 'NOT_EVALUATED';
+  else if (expectedRoles.every((role) => seenRoles.has(role))) reviewStatus = 'PASS';
+  else reviewStatus = 'NOT_EVALUATED';
+  let qaStatus;
+  if (qaInvalid) qaStatus = 'INVALID';
+  else if (qaBlocked) qaStatus = 'BLOCKED';
+  else if (qaFailed) qaStatus = 'FAIL';
+  else if (qaNotEvaluated) qaStatus = 'NOT_EVALUATED';
+  else if (qa && qa.verdict === 'PASS') qaStatus = 'PASS';
+  else qaStatus = 'NOT_EVALUATED';
+
+  // A shared binding (schema/task/contract/candidate) failure contaminates both
+  // domains: a reviewer or QA verdict bound to another task or candidate is not
+  // evidence for the current one, and malformed shared fields make the whole
+  // document inconsistent. Domain-specific failures already set their own status.
+  if (sharedInvalidFlag) {
+    if (reviewStatus !== 'FAIL' && reviewStatus !== 'BLOCKED') reviewStatus = 'INVALID';
+    if (qaStatus !== 'FAIL' && qaStatus !== 'BLOCKED') qaStatus = 'INVALID';
+  }
+  if (sharedStaleFlag) {
+    if (reviewStatus === 'PASS') reviewStatus = 'STALE';
+    if (qaStatus === 'PASS') qaStatus = 'STALE';
+  } else if (qaStale && qaStatus === 'PASS') qaStatus = 'STALE';
+
+  const staleAll = [...sharedStale, ...stale];
+  const hasInvalid = invalid.length > 0;
+  const hasBlocked = blocked.length > 0 || reviewStatus === 'BLOCKED' || qaStatus === 'BLOCKED';
+  const hasFailed = failed.length > 0 || reviewStatus === 'FAIL' || qaStatus === 'FAIL';
+  let status;
+  if (hasInvalid) status = 'INVALID';
+  else if (hasBlocked) status = 'BLOCKED';
+  else if (staleAll.length > 0) status = 'STALE';
+  else if (hasFailed) status = 'NOT_ACCEPTED';
+  else if ((reviewRequired && reviewStatus !== 'PASS') || (qaRequired && qaStatus !== 'PASS')) status = 'NOT_EVALUATED';
+  else if (reviewStatus === 'NOT_EVALUATED' && reviewsOut.length > 0) status = 'NOT_EVALUATED';
+  else if (qaStatus === 'NOT_EVALUATED' && qaOut) status = 'NOT_EVALUATED';
+  else if (reviewNotEvaluated || qaNotEvaluated) status = 'NOT_EVALUATED';
+  else status = 'PASS';
+  const reasons = [...new Set([...invalid, ...staleAll, ...blocked, ...failed, ...notEvaluated])];
+  const domainAccepted = (domainStatus) => {
+    if (domainStatus === 'PASS') return ['PASS', 'NOT_ACCEPTED'].includes(status) ? true : false;
+    if (domainStatus === 'NOT_EVALUATED') return null;
+    return false;
+  };
+  return {
+    status,
+    reviewStatus,
+    qaStatus,
+    reviewAccepted: domainAccepted(reviewStatus),
+    qaAccepted: domainAccepted(qaStatus),
+    reviewEvidenceValid: reviewStatus === 'INVALID' ? false : (reviewsOut.length > 0 ? true : null),
+    qaEvidenceValid: qaStatus === 'INVALID' ? false : (qaOut ? true : null),
+    reasons,
+    reviews: reviewsOut,
+    qa: qaOut,
+  };
+}
+
+function evaluateAcceptance({ status, checks, scenario, evidence, evidenceContext }) {
   const policy = scenario && typeof scenario === 'object' && scenario.acceptance && typeof scenario.acceptance === 'object' ? scenario.acceptance : {};
   const profile = scenario && typeof scenario === 'object' ? scenario.profile : undefined;
   const policyReasons = [];
@@ -1184,9 +1531,19 @@ function evaluateAcceptance({ status, checks, scenario }) {
   const effectiveRequired = required.length ? required : Object.keys(checks || {});
   const scenarioPass = status === 'PASS';
   const scenarioAccepted = Boolean(policyValid && scenarioPass && effectiveRequired.length > 0 && effectiveRequired.every((c) => checks && checks[c] === true));
-  const reviewAccepted = null; const qaAccepted = null;
-  const fullyAcceptedTask = Boolean(scenarioAccepted && (!reviewRequired || reviewAccepted === true) && (!qaRequired || qaAccepted === true));
-  const fullyAcceptedTaskStatus = fullyAcceptedTask ? 'ACCEPTED' : (scenarioAccepted ? 'NOT_EVALUATED' : 'NOT_ACCEPTED');
+  const evidenceResult = validateAcceptanceEvidence(evidence, { ...(evidenceContext || {}), reviewRequired, qaRequired });
+  const reviewAccepted = evidenceResult.reviewAccepted;
+  const qaAccepted = evidenceResult.qaAccepted;
+  const evidenceAcceptable = !['INVALID', 'STALE', 'BLOCKED', 'NOT_ACCEPTED'].includes(evidenceResult.status);
+  const fullyAcceptedTask = Boolean(scenarioAccepted && evidenceAcceptable && (!reviewRequired || reviewAccepted === true) && (!qaRequired || qaAccepted === true));
+  let fullyAcceptedTaskStatus;
+  if (fullyAcceptedTask) fullyAcceptedTaskStatus = 'ACCEPTED';
+  else if (!scenarioAccepted) fullyAcceptedTaskStatus = 'NOT_ACCEPTED';
+  else if (evidenceResult.status === 'INVALID') fullyAcceptedTaskStatus = 'INVALID';
+  else if (evidenceResult.status === 'STALE') fullyAcceptedTaskStatus = 'STALE';
+  else if (evidenceResult.status === 'BLOCKED') fullyAcceptedTaskStatus = 'BLOCKED';
+  else if (evidenceResult.status === 'NOT_ACCEPTED') fullyAcceptedTaskStatus = 'NOT_ACCEPTED';
+  else fullyAcceptedTaskStatus = 'NOT_EVALUATED';
   const defaultRules = {
     profile, requiredAgents: profile === 'FULL' ? [...FULL_MANDATORY_AGENTS] : profile === 'COORDINATED' ? [...COORDINATED_AGENTS] : [],
     approvalGate: Boolean(scenario?.approvalAfterTurn), reviewRequired, qaRequired,
@@ -1196,8 +1553,11 @@ function evaluateAcceptance({ status, checks, scenario }) {
     scenarioPass,
     scenarioAccepted,
     requiredChecks: effectiveRequired,
-    reviewAccepted, reviewStatus: 'NOT_EVALUATED', reviewRequired,
-    qaAccepted, qaStatus: 'NOT_EVALUATED', qaRequired,
+    reviewAccepted, reviewStatus: evidenceResult.reviewStatus, reviewRequired, reviewEvidenceValid: evidenceResult.reviewEvidenceValid,
+    qaAccepted, qaStatus: evidenceResult.qaStatus, qaRequired, qaEvidenceValid: evidenceResult.qaEvidenceValid,
+    evidenceStatus: evidenceResult.status,
+    evidenceReasons: evidenceResult.reasons,
+    evidence: { reviews: evidenceResult.reviews, qa: evidenceResult.qa },
     fullyAcceptedTask, fullyAcceptedTaskStatus,
     policyValid, policyReasons,
     profileRules: rawRules && typeof rawRules === 'object' && !Array.isArray(rawRules) ? { ...rawRules } : defaultRules,
@@ -1391,7 +1751,7 @@ function tokensFromAccounting(acct) {
 }
 
 async function runOnce(runtime, key, model, n, outDir, deps = {}) {
-  const { runTurn: turnRunner = runTurn, setup: setupDir = setup, rawDir: rawDirOverride, arm = 'skill', warm = false } = deps; // tests inject these; real runs use the defaults
+  const { runTurn: turnRunner = runTurn, setup: setupDir = setup, rawDir: rawDirOverride, arm = 'skill', warm = false, evidence = null, evidenceContext = null } = deps; // tests inject these; real runs use the defaults
   const direct = arm === 'direct';
   if (direct && (SCENARIOS[key].approvalAfterTurn || runtime !== 'claude')) throw new Error('the direct arm supports Claude Code scenarios without an approval turn (Q, C)');
   const sc = SCENARIOS[key];
@@ -1487,9 +1847,19 @@ async function runOnce(runtime, key, model, n, outDir, deps = {}) {
   // The host failed before the model ran (no usage reported, startup error on stderr): not evidence about the skill, so neither PASS nor FAIL.
   const envError = turns.some((t, i) => t.exitCode !== 0 && !t.timedOut && !turnReported[i] && HOST_ERROR.test(t.stderrTail || ''));
   const status = blocked ? 'BLOCKED' : envError ? 'ERROR' : turns.some((t) => t.timedOut) ? 'TIMEOUT' : Object.values(checks).every(Boolean) ? 'PASS' : 'FAIL';
-  const acceptance = evaluateAcceptance({ status, checks, scenario: sc });
-  // nonCached depends on what was already cached; processed does not. Cache state experiment: warm-up turn (system prompt/tool prefix only) or uncontrolled.
   const ver = (c, a) => (sh(c, a, ROOT).stdout || '').trim().split('\n')[0];
+  const acceptance = evaluateAcceptance({ status, checks, scenario: sc, evidence, evidenceContext: (() => {
+    if (!evidence) return null;
+    const ctx = { ...(evidenceContext && typeof evidenceContext === 'object' ? evidenceContext : {}) };
+    // Candidate identity is derived from the run itself; task/contract binding must be
+    // supplied by the caller because this harness does not author task contracts.
+    if (ctx.commitSha === undefined) ctx.commitSha = ver('git', ['rev-parse', 'HEAD']);
+    if (ctx.patchSha256 === undefined && patchFile) {
+      ctx.patchSha256 = crypto.createHash('sha256').update(fs.readFileSync(path.join(outDir, patchFile), 'utf8'), 'utf8').digest('hex');
+    }
+    return ctx;
+  })() });
+  // nonCached depends on what was already cached; processed does not. Cache state experiment: warm-up turn (system prompt/tool prefix only) or uncontrolled.
   const vals = (f) => turns.map((t) => t.tokens?.[f]).filter((v) => Number.isFinite(v));
   const sum = (f) => (vals(f).length ? vals(f).reduce((a, b) => a + b, 0) : null);
   const totalValues = useAccountingTotals ? (() => {
@@ -1625,10 +1995,10 @@ function summarize(dir) {
     const sourceBasis = costSourceCounts.accountingV3 === rs.length
       ? 'v3 accounting: runtimeEstimatedCostUsd (client-side CLI estimate from its bundled price table, not a provider invoice; RECONCILED required)'
       : costSourceCounts.accountingV2 === rs.length
-        ? 'v2 accounting: providerReportedCost (result.total_cost_usd reconciled with result.modelUsage; historical field name retained)'
+        ? 'v2 accounting: providerReportedCost (historical CLI runtime estimate from result.total_cost_usd, not a provider invoice; field name retained)'
         : costSourceCounts.legacy === rs.length
-          ? 'legacy: totals.runtimeEstimatedCostUsd / totals.costUsd (runtime-reported provider total_cost_usd)'
-          : 'mixed: v3 runtimeEstimatedCostUsd, v2 providerReportedCost and legacy totals fallback';
+          ? 'legacy: totals.runtimeEstimatedCostUsd / totals.costUsd (historical CLI runtime estimate, not a provider invoice)'
+          : 'mixed: v3 runtimeEstimatedCostUsd, v2 providerReportedCost and legacy totals fallback; none is a provider invoice';
     const attemptCosts = rs.map(recordCost);
     const knownCosts = attemptCosts.filter((v) => v !== null);
     const allCostsKnown = attemptCosts.length > 0 && attemptCosts.every((v) => v !== null);
@@ -1658,6 +2028,73 @@ function summarize(dir) {
       knownCostSumUsd: knownCosts.length ? round4(knownCosts.reduce((a, b) => a + b, 0)) : (rs.length === 0 ? 0 : null),
       byStatus: costCoverageByStatus,
     };
+    // Cost provenance is reported separately from the amount: a runtime estimate is never
+    // upgraded to a provider invoice, and missing provider/cost-basis/canonical-model
+    // metadata stays UNKNOWN instead of being guessed.
+    const costProvenance = (() => {
+      const dist = (values) => {
+        const out = {};
+        for (const raw of values) {
+          const key = typeof raw === 'string' && raw.trim() ? raw.trim() : 'UNKNOWN';
+          out[key] = (out[key] || 0) + 1;
+        }
+        return out;
+      };
+      const modelMeta = (r) => {
+        const per = r.accounting && r.accounting.perModelUsage;
+        if (!per || typeof per !== 'object' || Array.isArray(per)) return [];
+        return Object.entries(per).map(([name, m]) => ({
+          name,
+          provider: typeof m?.provider === 'string' && m.provider.trim() ? m.provider.trim() : null,
+          costBasis: typeof m?.costBasis === 'string' && m.costBasis.trim() ? m.costBasis.trim() : null,
+          canonicalModel: typeof m?.canonicalModel === 'string' && m.canonicalModel.trim() ? m.canonicalModel.trim() : null,
+        }));
+      };
+      const metaByRecord = rs.map(modelMeta);
+      const flat = metaByRecord.flat();
+      const recordComplete = (entries) => entries.length > 0 && entries.every((m) => m.provider && m.costBasis && m.canonicalModel);
+      const runtimeSources = rs.map((r) => {
+        const c = r.accounting && r.accounting.cost;
+        if (c && typeof c.runtimeEstimateSource === 'string') return c.runtimeEstimateSource;
+        if (c && typeof c.costSource === 'string') return c.costSource;
+        return null;
+      });
+      const runtimeBases = rs.map((r) => {
+        const c = r.accounting && r.accounting.cost;
+        if (c && typeof c.runtimeEstimateBasis === 'string') return c.runtimeEstimateBasis;
+        if (c && typeof c.costAccountingMethod === 'string') return c.costAccountingMethod;
+        return null;
+      });
+      const byModel = {};
+      for (const entry of flat) {
+        const row = byModel[entry.name] ||= { models: 0, provider: {}, costBasis: {}, canonicalModel: {} };
+        row.models += 1;
+        for (const field of ['provider', 'costBasis', 'canonicalModel']) {
+          const key = entry[field] || 'UNKNOWN';
+          row[field][key] = (row[field][key] || 0) + 1;
+        }
+      }
+      const currencies = [...new Set(rs.map((r) => r.accounting?.cost?.currency).filter((v) => typeof v === 'string' && v))];
+      return {
+        source: sourceBasis,
+        costSourceCounts,
+        runtimeEstimateSourceCounts: dist(runtimeSources),
+        runtimeEstimateBasisCounts: dist(runtimeBases),
+        providerCounts: dist(flat.map((m) => m.provider)),
+        costBasisCounts: dist(flat.map((m) => m.costBasis)),
+        canonicalModelCounts: dist(flat.map((m) => m.canonicalModel)),
+        modelsWithUnknownProvider: flat.filter((m) => !m.provider).length,
+        modelsWithUnknownCostBasis: flat.filter((m) => !m.costBasis).length,
+        modelsWithUnknownCanonicalModel: flat.filter((m) => !m.canonicalModel).length,
+        recordsWithCompleteModelMetadata: metaByRecord.filter(recordComplete).length,
+        recordsWithUnknownModelMetadata: metaByRecord.filter((entries) => !recordComplete(entries)).length,
+        byModel,
+        providerInvoiceRecords: rs.filter((r) => typeof r.accounting?.cost?.providerInvoiceCostUsd === 'number').length,
+        providerInvoiceAvailable: false,
+        providerInvoiceBasis: 'provider invoices are not available to this harness; providerInvoiceCostUsd is always null and is never inferred from runtime estimates',
+        currencies,
+      };
+    })();
     const runtimeEstimatedCostBasis = `${sourceBasis}; all-attempt metrics include PASS/FAIL/BLOCKED/ERROR/TIMEOUT with known cost and are null if any attempt cost is unknown or the denominator is zero; perPass separately covers finished PASS+FAIL attempts only (BLOCKED/ERROR/TIMEOUT excluded from its numerator) divided by scenario passes`;
     const accounting = (() => {
       const withAcct = rs.filter((r) => r.accounting);
@@ -1746,6 +2183,7 @@ function summarize(dir) {
       runtimeEstimatedCostBasis,
       costCoverage,
       costSourceCounts,
+      costProvenance,
       accounting,
       cache: { controlled: rs.every((r) => r.cache?.controlled === true), experiment: cacheExp(rs[0]), readShareOfProcessed: { median: median(rs.map(share).filter((v) => v != null)) } },
       // Final-result quality from the run's own verification, not from the agent's claims.

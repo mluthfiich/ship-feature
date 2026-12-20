@@ -4,6 +4,7 @@
 const test = require('node:test');
 const assert = require('node:assert/strict');
 const cp = require('node:child_process');
+const crypto = require('node:crypto');
 const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
@@ -399,4 +400,113 @@ test('the final src and test change is saved next to the run record', async () =
     assert.match(patch, /\+\+\+ b\/src\/a\.js/);
     assert.match(patch, /\+four/);
   } finally { for (const x of [out, raw, project]) if (x) fs.rmSync(x, { recursive: true, force: true }); }
+});
+
+test('runOnce injects structured evidence, derives candidate commit and patch identity, and exposes stale/invalid verdicts', async () => {
+  const out = fs.mkdtempSync(path.join(os.tmpdir(), 'sf-meth-out-'));
+  const raw = fs.mkdtempSync(path.join(os.tmpdir(), 'sf-meth-raw-'));
+  const projects = [];
+  const serverSource = [
+    "import http from 'node:http';",
+    'export function createServer() {',
+    "  return http.createServer((req, res) => {",
+    "    const url = new URL(req.url, 'http://localhost');",
+    "    if (url.pathname === '/api/items/1') {",
+    "      res.writeHead(200, { 'Content-Type': 'application/json' });",
+    "      res.end(JSON.stringify({ id: 1 }));",
+    '      return;',
+    '    }',
+    "    res.writeHead(404, { 'Content-Type': 'application/json' });",
+    "    res.end(JSON.stringify({ error: { code: 'NOT_FOUND' } }));",
+    '  });',
+    '}',
+    '',
+  ].join('\n');
+  const syntheticRepo = () => {
+    const d = fs.mkdtempSync(path.join(os.tmpdir(), 'sf-meth-accept-'));
+    fs.mkdirSync(path.join(d, 'src')); fs.mkdirSync(path.join(d, 'test'));
+    fs.writeFileSync(path.join(d, 'package.json'), JSON.stringify({
+      name: 'm', version: '1.0.0', type: 'module', scripts: { test: 'node test-count.js' },
+    }));
+    fs.writeFileSync(path.join(d, 'test-count.js'),
+      "import fs from 'node:fs';\nconsole.log(fs.existsSync('test/extra.js') ? 'ℹ tests 6' : 'ℹ tests 5');\n");
+    fs.writeFileSync(path.join(d, 'src', 'a.js'), 'one\ntwo\n');
+    fs.writeFileSync(path.join(d, 'src', 'server.js'), serverSource);
+    fs.writeFileSync(path.join(d, 'test', 'base.test.js'), '// baseline\n');
+    gitIn(d, 'init', '-q'); gitIn(d, 'add', '-A'); gitIn(d, 'commit', '-qm', 'base');
+    return d;
+  };
+  const sha = (s) => crypto.createHash('sha256').update(s).digest('hex');
+  const head = gitIn(path.resolve(__dirname, '..'), 'rev-parse', 'HEAD').stdout.trim();
+  const context = { taskId: 'T1', contractRevision: 'rev-abc123', contractSha256: 'a'.repeat(64),
+    environment: 'linux-container', implementationIds: ['impl-agent'], reviewRequired: false, qaRequired: false };
+  const evidence = () => ({
+    schemaVersion: 1,
+    task: { taskId: 'T1', contractRevision: 'rev-abc123', contractSha256: 'a'.repeat(64) },
+    candidate: { commitSha: '0000000', patchSha256: 'b'.repeat(64) },
+    reviews: [
+      { reviewerRole: 'spec-compliance-reviewer', reviewerId: 'review-spec', runId: 'run-spec', sessionId: 'sess-spec',
+        verdict: 'PASS', artifactSha256: '1'.repeat(64), createdAt: '2026-12-20T00:00:00Z', findings: [] },
+      { reviewerRole: 'quality-unslop-reviewer', reviewerId: 'review-quality', runId: 'run-quality', sessionId: 'sess-quality',
+        verdict: 'PASS', artifactSha256: '2'.repeat(64), createdAt: '2026-12-20T00:00:00Z', findings: [] },
+    ],
+    qa: {
+      candidateCommitSha: '0000000', environment: 'linux-container', isolated: true, createdAt: '2026-12-20T00:00:00Z',
+      artifactSha256: '3'.repeat(64), commands: [{ name: 'unit', command: 'npm test', exitCode: 0 }],
+      requiredChecks: ['unit'], testSummary: { tests: 6, pass: 6, fail: 0 }, verdict: 'PASS',
+    },
+  });
+  const runWith = async (n, mutate) => {
+    const ev = evidence();
+    if (mutate) mutate(ev);
+    const ctx = { ...context };
+    const record = await runOnce('claude', 'Q', 'test-model', n, out, {
+      rawDir: raw, evidence: ev, evidenceContext: ctx,
+      setup: () => { const p = syntheticRepo(); projects.push(p); return p; },
+      runTurn: async ({ dir }) => {
+        fs.writeFileSync(path.join(dir, 'src', 'a.js'), 'one\ntwo\nthree\nfour\n');
+        fs.writeFileSync(path.join(dir, 'test', 'extra.js'), 'test\n');
+        gitIn(dir, 'add', '-A');
+        const patch = gitIn(dir, 'diff', '--cached', '--no-renames', 'HEAD', '--', 'src', 'test').stdout;
+        ev.candidate.commitSha = head;
+        ev.candidate.patchSha256 = sha(patch);
+        ev.qa.candidateCommitSha = head;
+        return turn([]);
+      },
+    });
+    return { record, ev, ctx };
+  };
+  try {
+    const valid = await runWith(1);
+    assert.equal(valid.record.status, 'PASS');
+    assert.equal(valid.record.acceptance.scenarioAccepted, true);
+    assert.equal(valid.record.acceptance.evidenceStatus, 'PASS');
+    assert.equal(valid.record.acceptance.reviewStatus, 'PASS');
+    assert.equal(valid.record.acceptance.qaStatus, 'PASS');
+    assert.equal(valid.record.acceptance.reviewAccepted, true);
+    assert.equal(valid.record.acceptance.qaAccepted, true);
+    assert.equal(valid.record.acceptance.fullyAcceptedTask, true);
+    assert.equal(valid.record.acceptance.fullyAcceptedTaskStatus, 'ACCEPTED');
+    assert.deepEqual(valid.record.acceptance.evidenceReasons, []);
+    assert.equal(valid.record.repo.head, head, 'harness records the repo HEAD used as candidate identity');
+    const patchText = fs.readFileSync(path.join(out, valid.record.artifacts.patch), 'utf8');
+    assert.equal(valid.ev.candidate.patchSha256, sha(patchText), 'injected evidence binds to the saved patch artifact');
+
+    const stale = await runWith(2, (ev) => { ev.task.contractRevision = 'rev-other'; });
+    assert.equal(stale.record.status, 'PASS', 'scenario result stays independent from evidence acceptance');
+    assert.equal(stale.record.acceptance.scenarioAccepted, true);
+    assert.equal(stale.record.acceptance.evidenceStatus, 'STALE');
+    assert.equal(stale.record.acceptance.fullyAcceptedTask, false);
+    assert.equal(stale.record.acceptance.fullyAcceptedTaskStatus, 'STALE');
+    assert.match(stale.record.acceptance.evidenceReasons.join('\n'), /evidence contract revision rev-other does not match rev-abc123/);
+
+    const invalid = await runWith(3, (ev) => { ev.schemaVersion = 2; });
+    assert.equal(invalid.record.status, 'PASS');
+    assert.equal(invalid.record.acceptance.evidenceStatus, 'INVALID');
+    assert.equal(invalid.record.acceptance.fullyAcceptedTask, false);
+    assert.equal(invalid.record.acceptance.fullyAcceptedTaskStatus, 'INVALID');
+    assert.match(invalid.record.acceptance.evidenceReasons.join('\n'), /unsupported evidence schemaVersion: 2/);
+  } finally {
+    for (const x of [out, raw, ...projects]) if (x) fs.rmSync(x, { recursive: true, force: true });
+  }
 });

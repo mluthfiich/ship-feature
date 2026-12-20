@@ -1,0 +1,196 @@
+{
+  "schemaVersion": 1,
+  "benchmark": "blind-review",
+  "status": "NOT RUN",
+  "scale": "0-5",
+  "evaluatorRuns": 0,
+  "scores": null,
+  "order": "impl-NN IDs are assigned in ascending lexicographic order of patch SHA-256; public metadata omits arm, status, run ID, and timestamps",
+  "source": {
+    "directory": "benchmark/results/native-e2e-efficiency-n10-C-20261219",
+    "baseHead": "70d6bb49c2ce8d14535b0fc4e4696b1bbf3fb2f4",
+    "recordCount": 20,
+    "patchCount": 20,
+    "historicalRawUntouched": true
+  },
+  "task": {
+    "path": "task.md",
+    "source": "benchmark/native-e2e/scenarios.json#C.turns[0]",
+    "strippedPrefix": "/ship-feature ",
+    "bytes": 359,
+    "sha256": "63e5538fbed94f2e22fc494314a9c9d23ec033f0b7669bc41651cc78c8dc7984"
+  },
+  "rubric": {
+    "path": "rubric.md",
+    "source": "benchmark/evaluation/quality-rubric.md",
+    "scale": "0-5",
+    "bytes": 5013,
+    "sha256": "ff51fd420aee89d64f39b1b885c26e09008a7f0fdc65c145c507dd54603db9c3"
+  },
+  "fixture": {
+    "path": "fixture",
+    "source": "benchmark/native-e2e/fixture",
+    "sourceBaseHead": "70d6bb49c2ce8d14535b0fc4e4696b1bbf3fb2f4",
+    "files": [
+      {
+        "path": "AGENTS.md",
+        "bytes": 452,
+        "sha256": "8817e2c0e0b80af1d58cca591ced5dac78187bff746d5a272ce74473ac64df22"
+      },
+      {
+        "path": "package.json",
+        "bytes": 170,
+        "sha256": "8bf130fccea424faee6fc572638df26b3bf64ea57a30f7fdf9db38421fc76f2e"
+      },
+      {
+        "path": "src/api/items.js",
+        "bytes": 556,
+        "sha256": "a2858221bfd768e0cd9410b99a5e1567a189e98c3581da24b6614101d428b347"
+      },
+      {
+        "path": "src/auth.js",
+        "bytes": 799,
+        "sha256": "75735a7f7278aad55d508288ccd7a1c1c0aa99b9bc6dc64d3535b137d8e92b3f"
+      },
+      {
+        "path": "src/server.js",
+        "bytes": 1031,
+        "sha256": "bce2c27ce21998d64a8753ec4a0f211e2675953e0420275654a2dedda4361aaf"
+      },
+      {
+        "path": "src/ui/items-view.js",
+        "bytes": 345,
+        "sha256": "29c34373ff53897b104f59dfbce2f52a86e90bc4cbc0635a77a723b40f6c6104"
+      },
+      {
+        "path": "test/app.test.js.txt",
+        "bytes": 1214,
+        "sha256": "dc4f6380eadc241b9d0b8bc345b5578d41752d06aa3e5e5989a6918af19da9f2"
+      }
+    ]
+  },
+  "privateMapping": "private/mapping.json (not part of the public blind dataset)",
+  "scoreTemplate": "benchmark/blind-review/score-template.json",
+  "implementations": [
+    {
+      "implId": "impl-01",
+      "patch": "impl-01.patch",
+      "bytes": 6578,
+      "sha256": "087742876ea1d4808d456014036f4d82154fd4213c4a9658042c3493a6ddff3a"
+    },
+    {
+      "implId": "impl-02",
+      "patch": "impl-02.patch",
+      "bytes": 9456,
+      "sha256": "0a86efd8b0654fc17d83693b4b79efa13ef14c679027e596acf096bb57e6402b"
+    },
+    {
+      "implId": "impl-03",
+      "patch": "impl-03.patch",
+      "bytes": 7059,
+      "sha256": "1e27a1a4aaa2ad9c9492881758ace559cad5dc362493baa3965abe1c95099d39"
+    },
+    {
+      "implId": "impl-04",
+      "patch": "impl-04.patch",
+      "bytes": 6590,
+      "sha256": "24992db74320bdb05aadae73640b67ee3c28c2924cadeffd97d1d3d9796faf52"
+    },
+    {
+      "implId": "impl-05",
+      "patch": "impl-05.patch",
+      "bytes": 8021,
+      "sha256": "2a9e2cdc7d6205fe39887d6cc683bc44a526f83d59f2c23cc62f8aae420d96d3"
+    },
+    {
+      "implId": "impl-06",
+      "patch": "impl-06.patch",
+      "bytes": 9135,
+      "sha256": "384fc46e9e5f8d9c1c23ea51688036810fcc5a911aea2701564e363c16f487d2"
+    },
+    {
+      "implId": "impl-07",
+      "patch": "impl-07.patch",
+      "bytes": 6788,
+      "sha256": "43ff48870af0c6f70483702efe1a86f2b897496cb95f2b8e39710b0650e6c5bd"
+    },
+    {
+      "implId": "impl-08",
+      "patch": "impl-08.patch",
+      "bytes": 8585,
+      "sha256": "5d564a8f684c355501ca3ecf28092dad5e80f1a2c1e081553707fda7d30b79fa"
+    },
+    {
+      "implId": "impl-09",
+      "patch": "impl-09.patch",
+      "bytes": 8543,
+      "sha256": "84ebe4d5ad09eb4dbcf66db250bf86f9ae27b0d95eb1dc94490bdd5698fc9aeb"
+    },
+    {
+      "implId": "impl-10",
+      "patch": "impl-10.patch",
+      "bytes": 6799,
+      "sha256": "8e32e5af7c17564120766d1400f3dbb20228aa2286b465b3cb16e540493b98a1"
+    },
+    {
+      "implId": "impl-11",
+      "patch": "impl-11.patch",
+      "bytes": 6790,
+      "sha256": "994a9575fc1003674cc6a5099a8cdb8fba3c4fd7bbb4f78a9c86219bb347baa7"
+    },
+    {
+      "implId": "impl-12",
+      "patch": "impl-12.patch",
+      "bytes": 7975,
+      "sha256": "a1e77432ca42f2f5acf9c0a5c38957970caeae5cc8fc7438d728bee098330716"
+    },
+    {
+      "implId": "impl-13",
+      "patch": "impl-13.patch",
+      "bytes": 9527,
+      "sha256": "acb647e7c250b20578120a545982ef3a8c4dcb795e2dc476f64cca6d12517563"
+    },
+    {
+      "implId": "impl-14",
+      "patch": "impl-14.patch",
+      "bytes": 6286,
+      "sha256": "b7413068f5a343bd1521f600bb0228089e78f670e6ce74031a0ec767c720c9e8"
+    },
+    {
+      "implId": "impl-15",
+      "patch": "impl-15.patch",
+      "bytes": 8885,
+      "sha256": "b9042a294074dbaa10f2833d4239cc58dd53b4129b7d18c663f39438fd67b808"
+    },
+    {
+      "implId": "impl-16",
+      "patch": "impl-16.patch",
+      "bytes": 9097,
+      "sha256": "c68998c4a417bc17b1638d73cd3f23c349d743dd89d547f055bb9db6cf5db804"
+    },
+    {
+      "implId": "impl-17",
+      "patch": "impl-17.patch",
+      "bytes": 6336,
+      "sha256": "ca1bfbe76f4c66035654d08c56f9dcb3c9e5710e1926e481ea2d4769add6bb4f"
+    },
+    {
+      "implId": "impl-18",
+      "patch": "impl-18.patch",
+      "bytes": 0,
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    },
+    {
+      "implId": "impl-19",
+      "patch": "impl-19.patch",
+      "bytes": 6892,
+      "sha256": "ebd8cd3687b36f6ebc83a8f94711123827e3990f68ee099fb2529e6d12abb909"
+    },
+    {
+      "implId": "impl-20",
+      "patch": "impl-20.patch",
+      "bytes": 7091,
+      "sha256": "fe35be116487bd309de83c98144fe0c6651664e335db86764b1a30593246cff3"
+    }
+  ]
+}

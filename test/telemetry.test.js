@@ -3,6 +3,7 @@
 // All fixtures are synthetic and clearly labelled; none is runtime evidence.
 const { test } = require('node:test');
 const assert = require('node:assert/strict');
+const crypto = require('node:crypto');
 const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
@@ -1926,5 +1927,517 @@ test('N=10 historical baseline copies summarize with both cost scopes and leave 
     assert.strictEqual(fs.readFileSync(path.join(src, 'summary.json'), 'utf8'), oldSummary, 'historical summary.json is not rewritten');
   } finally {
     fs.rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+// ---- v4 deterministic hardening: evidence-backed acceptance, cost provenance, snapshot/resume metadata ----
+
+const EVIDENCE_HASH = 'a'.repeat(64);
+const EVIDENCE_PATCH = 'b'.repeat(64);
+const EVIDENCE_COMMIT = 'abcdef1234567';
+const evidenceContext = (over = {}) => ({
+  taskId: 'T1', contractRevision: 'rev-abc123', contractSha256: EVIDENCE_HASH, commitSha: EVIDENCE_COMMIT,
+  patchSha256: EVIDENCE_PATCH, environment: 'linux-container', implementationIds: ['impl-agent'], reviewRequired: true, qaRequired: true,
+  ...over,
+});
+const validEvidence = () => ({
+  schemaVersion: 1,
+  task: { taskId: 'T1', contractRevision: 'rev-abc123', contractSha256: EVIDENCE_HASH },
+  candidate: { commitSha: EVIDENCE_COMMIT, patchSha256: EVIDENCE_PATCH },
+  reviews: [
+    { reviewerRole: 'spec-compliance-reviewer', reviewerId: 'review-spec', runId: 'run-spec', sessionId: 'sess-spec',
+      verdict: 'PASS', artifactSha256: '1'.repeat(64), createdAt: '2026-12-20T00:00:00Z', findings: [] },
+    { reviewerRole: 'quality-unslop-reviewer', reviewerId: 'review-quality', runId: 'run-quality', sessionId: 'sess-quality',
+      verdict: 'PASS', artifactSha256: '2'.repeat(64), createdAt: '2026-12-20T00:00:00Z', findings: [] },
+  ],
+  qa: {
+    candidateCommitSha: EVIDENCE_COMMIT, environment: 'linux-container', isolated: true, createdAt: '2026-12-20T00:00:00Z',
+    artifactSha256: '3'.repeat(64), commands: [{ name: 'unit', command: 'npm test', exitCode: 0 }],
+    requiredChecks: ['unit'], testSummary: { tests: 5, pass: 5, fail: 0 }, verdict: 'PASS',
+  },
+});
+const fullChecks = (() => {
+  const sc = summaryScenarios.F;
+  return Object.fromEntries(sc.acceptance.requiredChecks.map((c) => [c, true]));
+})();
+const evalFullWith = (evidence, ctx = evidenceContext()) => evaluateAcceptance({
+  status: 'PASS', checks: fullChecks, scenario: summaryScenarios.F, evidence, evidenceContext: ctx,
+});
+
+test('acceptance v4: structured reviewer/QA evidence gates FULL acceptance when bound to task, contract, and candidate', () => {
+  const absent = evalFullWith(undefined);
+  assert.strictEqual(absent.evidenceStatus, 'NOT_EVALUATED');
+  assert.strictEqual(absent.reviewStatus, 'NOT_EVALUATED');
+  assert.strictEqual(absent.qaStatus, 'NOT_EVALUATED');
+  assert.strictEqual(absent.reviewEvidenceValid, null);
+  assert.strictEqual(absent.qaEvidenceValid, null);
+  assert.strictEqual(absent.fullyAcceptedTask, false);
+  assert.strictEqual(absent.fullyAcceptedTaskStatus, 'NOT_EVALUATED');
+  assert.deepStrictEqual(absent.evidence, { reviews: [], qa: null });
+
+  const accepted = evalFullWith(validEvidence());
+  assert.strictEqual(accepted.policyValid, true);
+  assert.strictEqual(accepted.scenarioAccepted, true);
+  assert.strictEqual(accepted.evidenceStatus, 'PASS');
+  assert.strictEqual(accepted.reviewStatus, 'PASS');
+  assert.strictEqual(accepted.qaStatus, 'PASS');
+  assert.strictEqual(accepted.reviewAccepted, true);
+  assert.strictEqual(accepted.qaAccepted, true);
+  assert.strictEqual(accepted.reviewEvidenceValid, true);
+  assert.strictEqual(accepted.qaEvidenceValid, true);
+  assert.strictEqual(accepted.fullyAcceptedTask, true);
+  assert.strictEqual(accepted.fullyAcceptedTaskStatus, 'ACCEPTED');
+  assert.deepStrictEqual(accepted.evidenceReasons, []);
+  assert.deepStrictEqual(accepted.evidence.reviews.map((r) => r.reviewerRole), ['spec-compliance-reviewer', 'quality-unslop-reviewer']);
+  assert.deepStrictEqual(accepted.evidence.reviews.map((r) => r.findingCount), [0, 0]);
+  assert.deepStrictEqual(accepted.evidence.reviews.map((r) => r.blockingFindings), [0, 0]);
+  assert.strictEqual(accepted.evidence.qa.verdict, 'PASS');
+  assert.deepStrictEqual([accepted.evidence.qa.tests, accepted.evidence.qa.pass, accepted.evidence.qa.fail], [5, 5, 0]);
+  assert.strictEqual(accepted.evidence.qa.commandCount, 1);
+  assert.deepStrictEqual(accepted.evidence.qa.requiredChecks, ['unit']);
+
+  const withFindings = validEvidence();
+  withFindings.reviews[0].findings = [
+    { id: 'F-1', severity: 'HIGH', description: 'Missing boundary test', blocking: true, disposition: 'FIXED', verification: 'test/edges.test.js added and passing' },
+    { id: 'F-2', severity: 'LOW', description: 'Naming nit', blocking: false, disposition: 'OPEN' },
+  ];
+  const resolved = evalFullWith(withFindings);
+  assert.strictEqual(resolved.evidenceStatus, 'PASS');
+  assert.strictEqual(resolved.fullyAcceptedTask, true);
+  assert.strictEqual(resolved.fullyAcceptedTaskStatus, 'ACCEPTED');
+  assert.strictEqual(resolved.evidence.reviews[0].findingCount, 2);
+  assert.strictEqual(resolved.evidence.reviews[0].blockingFindings, 0);
+
+  const unresolved = validEvidence();
+  unresolved.reviews[1].findings = [{ id: 'F-1', severity: 'HIGH', description: 'Unsafe input accepted', blocking: true, disposition: 'OPEN' }];
+  const unresolvedRes = evalFullWith(unresolved);
+  assert.strictEqual(unresolvedRes.evidenceStatus, 'NOT_ACCEPTED');
+  assert.strictEqual(unresolvedRes.reviewStatus, 'FAIL');
+  assert.strictEqual(unresolvedRes.reviewAccepted, false);
+  assert.strictEqual(unresolvedRes.fullyAcceptedTask, false);
+  assert.strictEqual(unresolvedRes.fullyAcceptedTaskStatus, 'NOT_ACCEPTED');
+  assert.match(unresolvedRes.evidenceReasons.join('\n'), /reported PASS with unresolved blocking findings/);
+  assert.strictEqual(unresolvedRes.evidence.reviews[1].blockingFindings, 1);
+
+  const failedReview = validEvidence();
+  failedReview.reviews[0].verdict = 'FAIL';
+  const reviewFail = evalFullWith(failedReview);
+  assert.strictEqual(reviewFail.evidenceStatus, 'NOT_ACCEPTED');
+  assert.strictEqual(reviewFail.reviewStatus, 'FAIL');
+  assert.strictEqual(reviewFail.qaStatus, 'PASS');
+  assert.strictEqual(reviewFail.reviewAccepted, false);
+  assert.strictEqual(reviewFail.fullyAcceptedTaskStatus, 'NOT_ACCEPTED');
+  assert.match(reviewFail.evidenceReasons.join('\n'), /spec-compliance-reviewer reported FAIL/);
+
+  const missingContext = evalFullWith(validEvidence(), {});
+  assert.strictEqual(missingContext.evidenceStatus, 'NOT_EVALUATED');
+  assert.strictEqual(missingContext.fullyAcceptedTask, false);
+  assert.strictEqual(missingContext.fullyAcceptedTaskStatus, 'NOT_EVALUATED');
+  assert.match(missingContext.evidenceReasons.join('\n'), /evidence binding context is incomplete: taskId, contractRevision, contractSha256, commitSha/);
+
+  const scenarioFail = evaluateAcceptance({
+    status: 'FAIL', checks: fullChecks, scenario: summaryScenarios.F, evidence: validEvidence(), evidenceContext: evidenceContext(),
+  });
+  assert.strictEqual(scenarioFail.evidenceStatus, 'PASS');
+  assert.strictEqual(scenarioFail.scenarioAccepted, false);
+  assert.strictEqual(scenarioFail.fullyAcceptedTask, false);
+  assert.strictEqual(scenarioFail.fullyAcceptedTaskStatus, 'NOT_ACCEPTED');
+});
+
+test('acceptance v4: stale bindings, blockers, failed/missing QA or review, and non-required profiles never fake acceptance', () => {
+  const evalWith = (mutate, ctxOver = {}) => {
+    const evidence = validEvidence();
+    const context = evidenceContext(ctxOver);
+    if (mutate) mutate(evidence, context);
+    return evalFullWith(evidence, context);
+  };
+
+  for (const [label, mutate, pattern] of [
+    ['task', (ev) => { ev.task.taskId = 'T2'; }, /evidence task T2 does not match current task T1/],
+    ['contract revision', (ev) => { ev.task.contractRevision = 'rev-other'; }, /evidence contract revision rev-other does not match rev-abc123/],
+    ['contract hash', (ev) => { ev.task.contractSha256 = 'c'.repeat(64); }, /evidence contract hash does not match the current contract/],
+    ['candidate commit', (ev) => { ev.candidate.commitSha = 'deadbeef123'; }, /evidence candidate deadbeef123 does not match current candidate abcdef1234567/],
+    ['candidate patch', (ev) => { ev.candidate.patchSha256 = 'd'.repeat(64); }, /evidence patch hash does not match the current candidate patch/],
+  ]) {
+    const res = evalWith(mutate);
+    assert.strictEqual(res.evidenceStatus, 'STALE', label);
+    assert.strictEqual(res.reviewStatus, 'STALE', label);
+    assert.strictEqual(res.qaStatus, 'STALE', label);
+    assert.strictEqual(res.reviewAccepted, false, label);
+    assert.strictEqual(res.qaAccepted, false, label);
+    assert.strictEqual(res.fullyAcceptedTask, false, label);
+    assert.strictEqual(res.fullyAcceptedTaskStatus, 'STALE', label);
+    assert.match(res.evidenceReasons.join('\n'), pattern, label);
+  }
+
+  const qaStale = evalWith((ev) => { ev.qa.candidateCommitSha = '1234567890abc'; });
+  assert.strictEqual(qaStale.evidenceStatus, 'STALE');
+  assert.strictEqual(qaStale.reviewStatus, 'PASS');
+  assert.strictEqual(qaStale.qaStatus, 'STALE');
+  assert.strictEqual(qaStale.reviewAccepted, false);
+  assert.strictEqual(qaStale.qaAccepted, false);
+  assert.strictEqual(qaStale.fullyAcceptedTask, false);
+  assert.strictEqual(qaStale.fullyAcceptedTaskStatus, 'STALE');
+  assert.match(qaStale.evidenceReasons.join('\n'), /QA evidence tests a different candidate commit/);
+
+  const qaContextStale = evalWith(null, { commitSha: 'fffffff999999' });
+  assert.strictEqual(qaContextStale.evidenceStatus, 'STALE');
+  assert.match(qaContextStale.evidenceReasons.join('\n'), /evidence candidate abcdef1234567 does not match current candidate fffffff999999/);
+
+  for (const [label, mutate, status, reviewStatus, qaStatus, reviewAccepted, qaAccepted, pattern] of [
+    ['qa command exit', (ev) => { ev.qa.commands[0].exitCode = 1; }, 'NOT_ACCEPTED', 'PASS', 'FAIL', true, false, /QA command unit exited 1/],
+    ['qa summary fail', (ev) => { ev.qa.testSummary.fail = 2; }, 'NOT_ACCEPTED', 'PASS', 'FAIL', true, false, /QA test summary reports 2 failing test\(s\)/],
+    ['qa verdict FAIL', (ev) => { ev.qa.verdict = 'FAIL'; }, 'NOT_ACCEPTED', 'PASS', 'FAIL', true, false, /QA evidence reported FAIL/],
+    ['qa verdict BLOCKED', (ev) => { ev.qa.verdict = 'BLOCKED'; }, 'BLOCKED', 'PASS', 'BLOCKED', false, false, /QA evidence reported BLOCKED/],
+    ['review verdict BLOCKED', (ev) => { ev.reviews[0].verdict = 'BLOCKED'; }, 'BLOCKED', 'BLOCKED', 'PASS', false, false, /spec-compliance-reviewer reported BLOCKED/],
+    ['missing role', (ev) => { ev.reviews.pop(); }, 'NOT_EVALUATED', 'NOT_EVALUATED', 'PASS', null, false, /missing reviewer evidence for: quality-unslop-reviewer/],
+    ['empty reviews', (ev) => { ev.reviews = []; }, 'NOT_EVALUATED', 'NOT_EVALUATED', 'PASS', null, false, /reviewer evidence is missing/],
+    ['missing qa', (ev) => { delete ev.qa; }, 'NOT_EVALUATED', 'PASS', 'NOT_EVALUATED', false, null, /QA evidence is missing/],
+    ['review NOT_EVALUATED', (ev) => { ev.reviews[0].verdict = 'NOT_EVALUATED'; }, 'NOT_EVALUATED', 'NOT_EVALUATED', 'PASS', null, false, /spec-compliance-reviewer is NOT_EVALUATED/],
+    ['qa NOT_EVALUATED', (ev) => { ev.qa.verdict = 'NOT_EVALUATED'; }, 'NOT_EVALUATED', 'PASS', 'NOT_EVALUATED', false, null, /QA evidence is NOT_EVALUATED/],
+  ]) {
+    const res = evalWith(mutate);
+    assert.strictEqual(res.evidenceStatus, status, label);
+    assert.strictEqual(res.reviewStatus, reviewStatus, label);
+    assert.strictEqual(res.qaStatus, qaStatus, label);
+    assert.strictEqual(res.reviewAccepted, reviewAccepted, label);
+    assert.strictEqual(res.qaAccepted, qaAccepted, label);
+    assert.strictEqual(res.fullyAcceptedTask, false, label);
+    assert.strictEqual(res.fullyAcceptedTaskStatus, status, label);
+    assert.match(res.evidenceReasons.join('\n'), pattern, label);
+  }
+
+  // Non-required QUICK/COORDINATED acceptance: absence of evidence stays accepted, but explicit
+  // invalid/stale/failed evidence blocks full acceptance instead of being silently ignored.
+  const qSc = summaryScenarios.Q;
+  const qChecks = Object.fromEntries(qSc.acceptance.requiredChecks.map((c) => [c, true]));
+  const quick = (over = {}) => evaluateAcceptance({ status: 'PASS', checks: qChecks, scenario: qSc, ...over });
+  assert.strictEqual(quick().fullyAcceptedTaskStatus, 'ACCEPTED');
+  assert.strictEqual(quick({ evidence: validEvidence(), evidenceContext: evidenceContext() }).fullyAcceptedTaskStatus, 'ACCEPTED');
+  const quickInvalid = quick({ evidence: { ...validEvidence(), schemaVersion: 2 }, evidenceContext: evidenceContext() });
+  assert.strictEqual(quickInvalid.evidenceStatus, 'INVALID');
+  assert.strictEqual(quickInvalid.fullyAcceptedTask, false);
+  assert.strictEqual(quickInvalid.fullyAcceptedTaskStatus, 'INVALID');
+  const staleEvidence = validEvidence();
+  staleEvidence.task.taskId = 'T2';
+  const quickStale = quick({ evidence: staleEvidence, evidenceContext: evidenceContext() });
+  assert.strictEqual(quickStale.evidenceStatus, 'STALE');
+  assert.strictEqual(quickStale.fullyAcceptedTask, false);
+  assert.strictEqual(quickStale.fullyAcceptedTaskStatus, 'STALE');
+  const failedEvidence = validEvidence();
+  failedEvidence.reviews[0].verdict = 'FAIL';
+  const quickFailed = quick({ evidence: failedEvidence, evidenceContext: evidenceContext() });
+  assert.strictEqual(quickFailed.evidenceStatus, 'NOT_ACCEPTED');
+  assert.strictEqual(quickFailed.fullyAcceptedTask, false);
+  assert.strictEqual(quickFailed.fullyAcceptedTaskStatus, 'NOT_ACCEPTED');
+});
+
+test('acceptance v4: malformed, duplicated, non-independent, unverified, or mismatched evidence is INVALID and never accepted', () => {
+  const evalMutation = (mutate, ctxOver) => {
+    const evidence = validEvidence();
+    const context = evidenceContext(ctxOver);
+    if (mutate) mutate(evidence, context);
+    return evalFullWith(evidence, context);
+  };
+  const expectInvalid = (label, mutate, pattern, ctxOver) => {
+    const res = evalMutation(mutate, ctxOver);
+    assert.strictEqual(res.evidenceStatus, 'INVALID', label);
+    assert.strictEqual(res.fullyAcceptedTask, false, label);
+    assert.strictEqual(res.fullyAcceptedTaskStatus, 'INVALID', label);
+    assert.strictEqual(res.reviewAccepted, false, label);
+    assert.strictEqual(res.qaAccepted, false, label);
+    assert.match(res.evidenceReasons.join('\n'), pattern, label);
+    return res;
+  };
+
+  const nonObject = evalFullWith([], evidenceContext());
+  assert.strictEqual(nonObject.evidenceStatus, 'INVALID');
+  assert.strictEqual(nonObject.reviewAccepted, null);
+  assert.strictEqual(nonObject.qaAccepted, null);
+  assert.strictEqual(nonObject.reviewEvidenceValid, false);
+  assert.strictEqual(nonObject.qaEvidenceValid, false);
+  assert.strictEqual(nonObject.fullyAcceptedTaskStatus, 'INVALID');
+  assert.match(nonObject.evidenceReasons.join('\n'), /evidence must be an object/);
+
+  const schema = expectInvalid('schema', (ev) => { ev.schemaVersion = 2; }, /unsupported evidence schemaVersion: 2/);
+  assert.strictEqual(schema.reviewStatus, 'INVALID');
+  assert.strictEqual(schema.qaStatus, 'INVALID');
+  assert.strictEqual(schema.reviewEvidenceValid, false);
+  assert.strictEqual(schema.qaEvidenceValid, false);
+  expectInvalid('task missing', (ev) => { delete ev.task; }, /evidence\.task is missing/);
+  expectInvalid('task id empty', (ev) => { ev.task.taskId = ' '; }, /evidence\.task\.taskId is missing/);
+  expectInvalid('contract revision empty', (ev) => { ev.task.contractRevision = ''; }, /evidence\.task\.contractRevision is missing/);
+  expectInvalid('contract hash malformed', (ev) => { ev.task.contractSha256 = 'xyz'; }, /evidence\.task\.contractSha256 is missing or malformed/);
+  expectInvalid('candidate missing', (ev) => { delete ev.candidate; }, /evidence\.candidate is missing/);
+  expectInvalid('candidate commit malformed', (ev) => { ev.candidate.commitSha = 'abc'; }, /evidence\.candidate\.commitSha is missing or malformed/);
+  expectInvalid('candidate patch malformed', (ev) => { ev.candidate.patchSha256 = 'nothex'; }, /evidence\.candidate\.patchSha256 is missing or malformed/);
+
+  expectInvalid('reviews not array', (ev) => { ev.reviews = {}; }, /evidence\.reviews must be an array/);
+  expectInvalid('duplicate role', (ev) => { ev.reviews[1].reviewerRole = 'spec-compliance-reviewer'; }, /duplicate reviewer evidence for role spec-compliance-reviewer/);
+  expectInvalid('unexpected role', (ev) => { ev.reviews[1].reviewerRole = 'other-reviewer'; }, /unexpected reviewer role: other-reviewer/);
+  expectInvalid('missing reviewerId', (ev) => { delete ev.reviews[0].reviewerId; }, /reviewer spec-compliance-reviewer is missing reviewerId/);
+  expectInvalid('missing runId', (ev) => { ev.reviews[0].runId = ''; }, /reviewer spec-compliance-reviewer is missing runId/);
+  expectInvalid('missing sessionId', (ev) => { delete ev.reviews[0].sessionId; }, /reviewer spec-compliance-reviewer is missing sessionId/);
+  expectInvalid('reused reviewerId', (ev) => { ev.reviews[1].reviewerId = ev.reviews[0].reviewerId; }, /reviewer identity review-spec is reused across review evidence/);
+  expectInvalid('implementation independence', null, /reviewer review-spec is also an implementation agent; independence is not established/, { implementationIds: ['impl-agent', 'review-spec'] });
+  expectInvalid('reused runId', (ev) => { ev.reviews[1].runId = ev.reviews[0].runId; }, /review runId run-spec is reused across review evidence/);
+  expectInvalid('reused sessionId', (ev) => { ev.reviews[1].sessionId = ev.reviews[0].sessionId; }, /review sessionId sess-spec is reused across review evidence/);
+  expectInvalid('duplicate artifact hash', (ev) => { ev.reviews[1].artifactSha256 = ev.reviews[0].artifactSha256; }, /reviewer evidence artifacts are duplicated \(111111111111/);
+  expectInvalid('malformed review artifact hash', (ev) => { ev.reviews[0].artifactSha256 = 'xyz'; }, /reviewer spec-compliance-reviewer: artifactSha256 is missing or malformed/);
+  expectInvalid('missing review createdAt', (ev) => { delete ev.reviews[0].createdAt; }, /reviewer spec-compliance-reviewer has missing or invalid createdAt/);
+  expectInvalid('unknown review verdict', (ev) => { ev.reviews[0].verdict = 'MAYBE'; }, /reviewer spec-compliance-reviewer has unknown verdict "MAYBE"/);
+  expectInvalid('review verdict INVALID', (ev) => { ev.reviews[0].verdict = 'INVALID'; }, /reviewer spec-compliance-reviewer reported INVALID/);
+
+  const missingArtifact = path.join(os.tmpdir(), `sf-v4-missing-${process.pid}-${Date.now()}.md`);
+  expectInvalid('missing artifact file', (ev) => { ev.reviews[0].artifactPath = missingArtifact; }, /evidence artifact is missing or unreadable/);
+  const tempFile = path.join(os.tmpdir(), `sf-v4-artifact-${process.pid}-${Date.now()}.md`);
+  fs.writeFileSync(tempFile, 'review artifact content\n', 'utf8');
+  try {
+    const wrongHash = crypto.createHash('sha256').update('different content').digest('hex');
+    expectInvalid('mismatched artifact hash', (ev) => {
+      ev.reviews[0].artifactPath = tempFile; ev.reviews[0].artifactSha256 = wrongHash;
+    }, /artifactSha256 does not match/);
+    const matchingHash = crypto.createHash('sha256').update('review artifact content\n').digest('hex');
+    const matched = evalMutation((ev) => { ev.reviews[0].artifactPath = tempFile; ev.reviews[0].artifactSha256 = matchingHash; });
+    assert.strictEqual(matched.evidenceStatus, 'PASS');
+    assert.strictEqual(matched.fullyAcceptedTaskStatus, 'ACCEPTED');
+  } finally {
+    fs.rmSync(tempFile, { force: true });
+  }
+
+  expectInvalid('findings not array', (ev) => { ev.reviews[0].findings = 'none'; }, /findings must be an array/);
+  for (const [label, findings, pattern] of [
+    ['finding not object', [null], /finding 0 must be an object/],
+    ['finding missing id', [{ severity: 'LOW', description: 'x', blocking: false, disposition: 'OPEN' }], /finding 0 has no id/],
+    ['finding unknown severity', [{ id: 'F-1', severity: 'BLOCKER', description: 'x', blocking: true, disposition: 'OPEN' }], /unknown severity/],
+    ['finding missing description', [{ id: 'F-1', severity: 'LOW', description: '', blocking: false, disposition: 'OPEN' }], /has no description/],
+    ['finding blocking not boolean', [{ id: 'F-1', severity: 'LOW', description: 'x', blocking: 'yes', disposition: 'OPEN' }], /must declare blocking: true\|false/],
+    ['finding unknown disposition', [{ id: 'F-1', severity: 'LOW', description: 'x', blocking: false, disposition: 'SOMEDAY' }], /unknown disposition/],
+    ['finding duplicate id', [
+      { id: 'F-1', severity: 'LOW', description: 'a', blocking: false, disposition: 'OPEN' },
+      { id: 'F-1', severity: 'HIGH', description: 'b', blocking: true, disposition: 'OPEN' },
+    ], /has duplicate finding F-1/],
+    ['fixed without verification', [{ id: 'F-1', severity: 'HIGH', description: 'x', blocking: true, disposition: 'FIXED' }], /is marked FIXED without verification evidence/],
+  ]) {
+    expectInvalid(label, (ev) => { ev.reviews[0].findings = findings; }, pattern);
+  }
+
+  expectInvalid('qa wrong type', (ev) => { ev.qa = 'pass'; }, /qa evidence must be an object/);
+  expectInvalid('qa candidate malformed', (ev) => { ev.qa.candidateCommitSha = 'short'; }, /qa\.candidateCommitSha is missing or malformed/);
+  expectInvalid('qa environment missing', (ev) => { ev.qa.environment = ''; }, /qa\.environment is missing/);
+  expectInvalid('qa environment mismatch', (ev) => { ev.qa.environment = 'other-env'; }, /QA environment does not match the expected environment/);
+  expectInvalid('qa not isolated', (ev) => { ev.qa.isolated = false; }, /qa\.isolated must be true with isolation evidence/);
+  expectInvalid('qa createdAt invalid', (ev) => { ev.qa.createdAt = 'not-a-date'; }, /qa\.createdAt is missing or invalid/);
+  expectInvalid('qa artifact malformed', (ev) => { ev.qa.artifactSha256 = 'nope'; }, /QA evidence: artifactSha256 is missing or malformed/);
+  expectInvalid('qa commands empty', (ev) => { ev.qa.commands = []; }, /qa\.commands must be a non-empty array/);
+  expectInvalid('qa command not object', (ev) => { ev.qa.commands = [null]; }, /qa\.commands\[0\] must be an object/);
+  expectInvalid('qa command name missing', (ev) => { ev.qa.commands[0].name = ''; }, /qa\.commands\[0\]\.name is missing/);
+  expectInvalid('qa duplicate command', (ev) => { ev.qa.commands.push({ name: 'unit', command: 'npm test', exitCode: 0 }); }, /qa\.commands has duplicate name unit/);
+  expectInvalid('qa command missing command', (ev) => { ev.qa.commands[0].command = ''; }, /qa\.commands\[0\]\.command is missing/);
+  expectInvalid('qa command negative exit', (ev) => { ev.qa.commands[0].exitCode = -1; }, /qa\.commands\[0\]\.exitCode must be a known non-negative integer/);
+  expectInvalid('qa command non-integer exit', (ev) => { ev.qa.commands[0].exitCode = 0.5; }, /qa\.commands\[0\]\.exitCode must be a known non-negative integer/);
+  expectInvalid('qa requiredChecks missing', (ev) => { delete ev.qa.requiredChecks; }, /qa\.requiredChecks must be a non-empty array/);
+  expectInvalid('qa requiredChecks blank', (ev) => { ev.qa.requiredChecks = ['']; }, /qa\.requiredChecks must contain non-empty strings/);
+  expectInvalid('qa required check not executed', (ev) => { ev.qa.requiredChecks = ['unit', 'e2e']; }, /qa\.requiredChecks names a command that was not executed: e2e/);
+  expectInvalid('qa testSummary missing', (ev) => { delete ev.qa.testSummary; }, /qa\.testSummary is missing/);
+  expectInvalid('qa testSummary non-integer', (ev) => { ev.qa.testSummary.tests = '5'; }, /qa\.testSummary\.tests must be a non-negative integer/);
+  expectInvalid('qa testSummary zero tests', (ev) => { ev.qa.testSummary = { tests: 0, pass: 0, fail: 0 }; }, /qa\.testSummary reports zero tests/);
+  expectInvalid('qa testSummary pass exceeds tests', (ev) => { ev.qa.testSummary = { tests: 5, pass: 6, fail: 0 }; }, /qa\.testSummary\.pass exceeds tests/);
+  expectInvalid('qa testSummary negative fail', (ev) => { ev.qa.testSummary.fail = -1; }, /qa\.testSummary\.fail must be a non-negative integer/);
+  expectInvalid('qa verdict unknown', (ev) => { ev.qa.verdict = 'MAYBE'; }, /QA evidence has unknown verdict "MAYBE"/);
+  expectInvalid('qa verdict INVALID', (ev) => { ev.qa.verdict = 'INVALID'; }, /QA evidence reported INVALID/);
+});
+
+test('summary v4: cost provenance reports model metadata and corrected non-invoice wording for v3, v2, legacy and mixed sources', () => {
+  const summarizeRecords = (records) => {
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'sf-v4-costprov-'));
+    try {
+      records.forEach((rec, i) => fs.writeFileSync(path.join(dir, `record-${i}.json`), JSON.stringify(rec)));
+      return readSummaryRows(dir);
+    } finally {
+      fs.rmSync(dir, { recursive: true, force: true });
+    }
+  };
+  const model = (cost, meta = {}) => ({ inputTokens: 17, outputTokens: 20, cacheCreationInputTokens: 0, cacheReadInputTokens: 155,
+    nonCached: 37, processed: 192, costUSD: cost, ...meta });
+  const v3Accounting = (cost, perModelUsage) => ({ ...summaryAccountingV3({ cost }), perModelUsage });
+
+  // v3-only row: two complete-metadata model entries and one unknown-metadata model entry.
+  const v3Rows = summarizeRecords([
+    summaryRecV3({ status: 'PASS', cost: 0.1, head: 'aaaaaaa1111', scenario: 'Q', profile: 'QUICK',
+      accounting: v3Accounting(0.1, { 'claude-sonnet-5-5': model(0.1, { provider: 'firstParty', costBasis: 'list', canonicalModel: 'claude-sonnet-5-5' }) }),
+      acceptance: summaryAccept('Q', 'PASS') }),
+    summaryRecV3({ status: 'FAIL', cost: 0.2, head: 'aaaaaaa1111', scenario: 'Q', profile: 'QUICK',
+      accounting: v3Accounting(0.2, { 'claude-haiku-5-5': model(0.2, { provider: 'firstParty', costBasis: 'list', canonicalModel: 'claude-haiku-5-5' }) }),
+      acceptance: summaryAccept('Q', 'FAIL') }),
+    summaryRecV3({ status: 'PASS', cost: 0.3, head: 'aaaaaaa1111', scenario: 'Q', profile: 'QUICK',
+      accounting: v3Accounting(0.3, { 'mystery-model': model(0.3) }),
+      acceptance: summaryAccept('Q', 'PASS') }),
+  ]);
+  assert.strictEqual(v3Rows.length, 1);
+  const v3 = v3Rows[0];
+  const v3Source = 'v3 accounting: runtimeEstimatedCostUsd (client-side CLI estimate from its bundled price table, not a provider invoice; RECONCILED required)';
+  assert.strictEqual(v3.costProvenance.source, v3Source);
+  assert.ok(v3.runtimeEstimatedCostBasis.startsWith(v3Source));
+  assert.deepStrictEqual(v3.costSourceCounts, { accountingV3: 3, accountingV2: 0, legacy: 0, total: 3 });
+  assert.deepStrictEqual(v3.costProvenance.costSourceCounts, v3.costSourceCounts);
+  assert.deepStrictEqual(v3.costProvenance.runtimeEstimateSourceCounts, { 'result.total_cost_usd': 3 });
+  assert.deepStrictEqual(v3.costProvenance.runtimeEstimateBasisCounts, { reconciled: 3 });
+  assert.deepStrictEqual(v3.costProvenance.providerCounts, { firstParty: 2, UNKNOWN: 1 });
+  assert.deepStrictEqual(v3.costProvenance.costBasisCounts, { list: 2, UNKNOWN: 1 });
+  assert.deepStrictEqual(v3.costProvenance.canonicalModelCounts, { 'claude-sonnet-5-5': 1, 'claude-haiku-5-5': 1, UNKNOWN: 1 });
+  assert.strictEqual(v3.costProvenance.modelsWithUnknownProvider, 1);
+  assert.strictEqual(v3.costProvenance.modelsWithUnknownCostBasis, 1);
+  assert.strictEqual(v3.costProvenance.modelsWithUnknownCanonicalModel, 1);
+  assert.strictEqual(v3.costProvenance.recordsWithCompleteModelMetadata, 2);
+  assert.strictEqual(v3.costProvenance.recordsWithUnknownModelMetadata, 1);
+  assert.deepStrictEqual(v3.costProvenance.byModel, {
+    'claude-sonnet-5-5': { models: 1, provider: { firstParty: 1 }, costBasis: { list: 1 }, canonicalModel: { 'claude-sonnet-5-5': 1 } },
+    'claude-haiku-5-5': { models: 1, provider: { firstParty: 1 }, costBasis: { list: 1 }, canonicalModel: { 'claude-haiku-5-5': 1 } },
+    'mystery-model': { models: 1, provider: { UNKNOWN: 1 }, costBasis: { UNKNOWN: 1 }, canonicalModel: { UNKNOWN: 1 } },
+  });
+  assert.strictEqual(v3.costProvenance.providerInvoiceRecords, 0);
+  assert.strictEqual(v3.costProvenance.providerInvoiceAvailable, false);
+  assert.match(v3.costProvenance.providerInvoiceBasis, /provider invoices are not available/);
+  assert.match(v3.costProvenance.providerInvoiceBasis, /providerInvoiceCostUsd is always null/);
+  assert.deepStrictEqual(v3.costProvenance.currencies, ['USD']);
+
+  // v2-only row: historical providerReportedCost wording is corrected, never presented as an invoice.
+  const v2Acct = summaryAccountingV2({ cost: 0.25 });
+  v2Acct.perModelUsage = {
+    'claude-sonnet-5-5': model(0.2, { provider: 'firstParty', costBasis: 'list', canonicalModel: 'claude-sonnet-5-5' }),
+    'claude-haiku-5-5': model(0.05, { provider: 'bedrock', costBasis: 'list', canonicalModel: 'claude-haiku-5-5' }),
+  };
+  const [v2] = summarizeRecords([
+    summaryRecV3({ status: 'PASS', cost: 0.25, head: 'bbbbbbb2222', scenario: 'C', profile: 'COORDINATED', accounting: v2Acct, acceptance: summaryAccept('C', 'PASS') }),
+  ]);
+  const v2Source = 'v2 accounting: providerReportedCost (historical CLI runtime estimate from result.total_cost_usd, not a provider invoice; field name retained)';
+  assert.strictEqual(v2.costProvenance.source, v2Source);
+  assert.ok(v2.runtimeEstimatedCostBasis.startsWith(v2Source));
+  assert.deepStrictEqual(v2.costSourceCounts, { accountingV3: 0, accountingV2: 1, legacy: 0, total: 1 });
+  assert.deepStrictEqual(v2.costProvenance.providerCounts, { firstParty: 1, bedrock: 1 });
+  assert.deepStrictEqual(v2.costProvenance.costBasisCounts, { list: 2 });
+  assert.deepStrictEqual(v2.costProvenance.canonicalModelCounts, { 'claude-sonnet-5-5': 1, 'claude-haiku-5-5': 1 });
+  assert.deepStrictEqual(v2.costProvenance.runtimeEstimateSourceCounts, { 'result.total_cost_usd': 1 });
+  assert.deepStrictEqual(v2.costProvenance.runtimeEstimateBasisCounts, { m: 1 });
+  assert.strictEqual(v2.costProvenance.recordsWithCompleteModelMetadata, 1);
+  assert.strictEqual(v2.costProvenance.recordsWithUnknownModelMetadata, 0);
+  assert.strictEqual(v2.costProvenance.providerInvoiceAvailable, false);
+  assert.match(v2.costProvenance.providerInvoiceBasis, /never inferred from runtime estimates/);
+  assert.strictEqual(v2.costProvenance.providerInvoiceRecords, 0);
+  assert.strictEqual(v2.accounting.cost.providerInvoiceRecords, 0);
+
+  // legacy-only row: historical totals fallback wording, no fabricated metadata or currency.
+  const [legacy] = summarizeRecords([
+    summaryLegacyRec({ status: 'PASS', head: 'ccccccc3333', scenario: 'C', profile: 'COORDINATED', totals: { runtimeEstimatedCostUsd: 0.4 } }),
+  ]);
+  const legacySource = 'legacy: totals.runtimeEstimatedCostUsd / totals.costUsd (historical CLI runtime estimate, not a provider invoice)';
+  assert.strictEqual(legacy.costProvenance.source, legacySource);
+  assert.ok(legacy.runtimeEstimatedCostBasis.startsWith(legacySource));
+  assert.deepStrictEqual(legacy.costSourceCounts, { accountingV3: 0, accountingV2: 0, legacy: 1, total: 1 });
+  assert.deepStrictEqual(legacy.costProvenance.providerCounts, {});
+  assert.deepStrictEqual(legacy.costProvenance.costBasisCounts, {});
+  assert.deepStrictEqual(legacy.costProvenance.canonicalModelCounts, {});
+  assert.deepStrictEqual(legacy.costProvenance.runtimeEstimateSourceCounts, { UNKNOWN: 1 });
+  assert.deepStrictEqual(legacy.costProvenance.runtimeEstimateBasisCounts, { UNKNOWN: 1 });
+  assert.strictEqual(legacy.costProvenance.recordsWithCompleteModelMetadata, 0);
+  assert.strictEqual(legacy.costProvenance.recordsWithUnknownModelMetadata, 1);
+  assert.deepStrictEqual(legacy.costProvenance.currencies, []);
+  assert.strictEqual(legacy.costProvenance.providerInvoiceAvailable, false);
+  assert.strictEqual(legacy.costProvenance.providerInvoiceRecords, 0);
+
+  // mixed sources keep the explicit "none is a provider invoice" wording.
+  const [mixed] = summarizeRecords([
+    summaryRecV3({ status: 'PASS', cost: 0.1, head: 'ddddddd4444', scenario: 'C', profile: 'COORDINATED',
+      accounting: v3Accounting(0.1, { 'claude-sonnet-5-5': model(0.1, { provider: 'firstParty', costBasis: 'list', canonicalModel: 'claude-sonnet-5-5' }) }),
+      acceptance: summaryAccept('C', 'PASS') }),
+    summaryRecV3({ status: 'PASS', cost: 0.2, head: 'ddddddd4444', scenario: 'C', profile: 'COORDINATED',
+      accounting: summaryAccountingV2({ cost: 0.2 }), acceptance: summaryAccept('C', 'PASS') }),
+    summaryLegacyRec({ status: 'FAIL', head: 'ddddddd4444', scenario: 'C', profile: 'COORDINATED', totals: { costUsd: 0.3 } }),
+  ]);
+  const mixedSource = 'mixed: v3 runtimeEstimatedCostUsd, v2 providerReportedCost and legacy totals fallback; none is a provider invoice';
+  assert.strictEqual(mixed.costProvenance.source, mixedSource);
+  assert.ok(mixed.runtimeEstimatedCostBasis.startsWith(mixedSource));
+  assert.deepStrictEqual(mixed.costSourceCounts, { accountingV3: 1, accountingV2: 1, legacy: 1, total: 3 });
+  assert.deepStrictEqual(mixed.costProvenance.costSourceCounts, mixed.costSourceCounts);
+  assert.strictEqual(mixed.costProvenance.providerInvoiceAvailable, false);
+  assert.strictEqual(mixed.costProvenance.providerInvoiceRecords, 0);
+});
+
+test('snapshot v4: provider/costBasis/canonicalModel changes across result snapshots invalidate verification and withhold totals', () => {
+  for (const [field, before, after] of [
+    ['provider', 'firstParty', 'bedrock'],
+    ['costBasis', 'list', 'provider-reported'],
+    ['canonicalModel', 'claude-sonnet-5-5', 'claude-sonnet-4-6'],
+    ['provider', null, 'firstParty'],
+  ]) {
+    const firstModel = { ...modelUsage(5, 10, 0, 100, 0.05), [field]: before };
+    if (before === null) delete firstModel[field];
+    const secondModel = { ...modelUsage(12, 25, 0, 250, 0.12), [field]: after };
+    const acct = claudeAccounting([
+      evAssistant({ id: 'm1', input: 5, output: 10, cc: 0, cr: 100 }),
+      evAssistant({ id: 'm2', input: 7, output: 15, cc: 0, cr: 150 }),
+      evResult({ models: { m: firstModel }, total: 0.05 }),
+      evResult({ models: { m: secondModel }, total: 0.12 }),
+    ]);
+    const sv = acct.resultSnapshotVerification;
+    assert.strictEqual(sv.status, 'INVALID', `${field} ${before} -> ${after}`);
+    assert.strictEqual(sv.metadataConsistent, false, field);
+    assert.ok(sv.metadataConflicts.some((r) => r.includes(`model m ${field} changed across snapshots: ${before} -> ${after}`)), field);
+    assert.strictEqual(acct.dedupe.snapshotVerificationStatus, 'INVALID', field);
+    assert.strictEqual(acct.dedupe.conflictingResultSnapshots, 1, field);
+    assert.strictEqual(acct.wholeTreeStatus, 'UNKNOWN', field);
+    assert.strictEqual(acct.accountingStatus, 'UNKNOWN', field);
+    assert.strictEqual(acct.wholeTreeUsage.inputTokens, null, field);
+    assert.strictEqual(acct.wholeTreeUsage.runtimeEstimatedCostUsd, null, field);
+    assert.strictEqual(acct.runtimeEstimatedCostUsd, null, field);
+    assert.strictEqual(acct.perModelUsage, null, field);
+    assert.strictEqual(acct.cost.runtimeEstimatedCostUsd, null, field);
+    assert.strictEqual(acct.cost.providerInvoiceCostUsd, null, field);
+    assert.strictEqual(acct.cost.runtimeEstimateConsistency, 'NONE', field);
+    assert.ok(acct.reasons.some((r) => r.includes('whole-tree totals withheld')), field);
+  }
+});
+
+test('resume v4: per-model metadata changes across resume snapshots make cumulative resume UNVERIFIED and withhold totals', () => {
+  const wt1 = { input: 5, output: 10, cc: 0, cr: 100 };
+  const wt2 = { input: 12, output: 25, cc: 0, cr: 250 };
+  for (const [field, before, after] of [
+    ['provider', 'firstParty', 'bedrock'],
+    ['costBasis', 'list', 'provider-reported'],
+    ['canonicalModel', 'claude-sonnet-5-5', 'claude-sonnet-4-6'],
+    ['provider', null, 'firstParty'],
+  ]) {
+    const model1 = { ...modelUsage(5, 10, 0, 100, 0.05), [field]: before };
+    if (before === null) delete model1[field];
+    const model2 = { ...modelUsage(12, 25, 0, 250, 0.12), [field]: after };
+    const t1 = cumTurn({ id: 'm1', obsInput: 5, wt: wt1, models: { m: model1 }, cost: 0.05 });
+    const t2 = cumTurn({ id: 'm2', obsInput: 7, wt: wt2, models: { m: model2 }, cost: 0.12 });
+    const verified = verifyCumulativeResume([t1, t2], true);
+    assert.strictEqual(verified.status, 'UNVERIFIED', `${field} ${before} -> ${after}`);
+    assert.strictEqual(verified.aggregationAllowed, false, field);
+    assert.strictEqual(verified.checks.perModelMetadataConsistent, false, field);
+    assert.ok(verified.failedChecks.includes('perModelMetadataConsistent'), field);
+    assert.ok(verified.reasons.some((r) => r.includes(`model m ${field} changed across resume snapshots: ${before} -> ${after}`)), field);
+
+    const agg = aggregateAccounting([t1, t2], { resumed: true });
+    assert.strictEqual(agg.aggregationMode, 'withheld-unverified', field);
+    assert.strictEqual(agg.accountingStatus, 'UNKNOWN', field);
+    assert.strictEqual(agg.wholeTreeStatus, 'UNKNOWN', field);
+    assert.strictEqual(agg.wholeTreeUsage.inputTokens, null, field);
+    assert.strictEqual(agg.wholeTreeUsage.runtimeEstimatedCostUsd, null, field);
+    assert.strictEqual(agg.runtimeEstimatedCostUsd, null, field);
+    assert.strictEqual(agg.perModelUsage, null, field);
+    assert.strictEqual(agg.cost.runtimeEstimatedCostUsd, null, field);
+    assert.strictEqual(agg.cost.runtimeEstimateConsistency, 'NONE', field);
+    assert.strictEqual(agg.resumeVerification.checks.perModelMetadataConsistent, false, field);
+    assert.match(agg.reasons.join('\n'), /cumulative resume scope is not verified/);
+
+    // Identical metadata still verifies and the snapshot identity includes provider/basis/canonical model.
+    const same1 = cumTurn({ id: 'm1', obsInput: 5, wt: wt1, models: { m: modelUsage(5, 10, 0, 100, 0.05) }, cost: 0.05 });
+    const same2 = cumTurn({ id: 'm2', obsInput: 7, wt: wt2, models: { m: modelUsage(12, 25, 0, 250, 0.12) }, cost: 0.12 });
+    const ok = verifyCumulativeResume([same1, same2], true);
+    assert.strictEqual(ok.status, 'VERIFIED', field);
+    assert.strictEqual(ok.checks.perModelMetadataConsistent, true, field);
   }
 });

@@ -1,0 +1,60 @@
+{
+  "schemaVersion": 1,
+  "benchmark": "blind-review",
+  "blindReview": {
+    "status": "NOT RUN",
+    "reason": "v4 prepared the blind dataset deterministically but ran no independent evaluator; no remote or paid model campaign was executed.",
+    "scale": "0-5",
+    "rubric": "benchmark/evaluation/quality-rubric.md",
+    "rubricDatasetCopy": "benchmark/blind-review/dataset/rubric.md",
+    "scoreTemplate": "benchmark/blind-review/score-template.json"
+  },
+  "evaluatorRuns": 0,
+  "scores": null,
+  "dataset": {
+    "directory": "benchmark/blind-review/dataset",
+    "manifest": "benchmark/blind-review/dataset/manifest.json",
+    "manifestSha256": "800914603effa4bb322e45596d5cdc1f273ee2e1642e23c56b37dacb4143eb97",
+    "task": "benchmark/blind-review/dataset/task.md",
+    "taskSha256": "63e5538fbed94f2e22fc494314a9c9d23ec033f0b7669bc41651cc78c8dc7984",
+    "rubric": "benchmark/blind-review/dataset/rubric.md",
+    "rubricSha256": "ff51fd420aee89d64f39b1b885c26e09008a7f0fdc65c145c507dd54603db9c3",
+    "implementationCount": 20,
+    "fixtureFileCount": 7
+  },
+  "privateMapping": {
+    "path": "benchmark/blind-review/private/mapping.json",
+    "sha256": "46da656513345a755cdb100d9d2d479a6c8ac47c44a63d48844fcceabdd2c87e",
+    "note": "Private arm/status/run mapping; keep away from evaluators until scoring is complete."
+  },
+  "source": {
+    "directory": "benchmark/results/native-e2e-efficiency-n10-C-20261219",
+    "baseHead": "70d6bb49c2ce8d14535b0fc4e4696b1bbf3fb2f4",
+    "recordCount": 20,
+    "patchCount": 20,
+    "summaryJson": "benchmark/results/native-e2e-efficiency-n10-C-20261219/summary.json",
+    "summaryJsonSha256": "8445baf6861cd1e6596578f4fc7b0e12f7356fad58b368fd20969df796fddba7",
+    "readme": "benchmark/results/native-e2e-efficiency-n10-C-20261219/README.md",
+    "readmeSha256": "c5b98bcfa50c6037b7ece3b81580293741ed697762976d22e9fed792b5abd7a1",
+    "statusCounts": {
+      "PASS": 18,
+      "BLOCKED": 1,
+      "FAIL": 1
+    },
+    "armStatusCounts": {
+      "direct:PASS": 10,
+      "skill:BLOCKED": 1,
+      "skill:PASS": 8,
+      "skill:FAIL": 1
+    },
+    "rawRecordsModified": false,
+    "warnings": [
+      "The historical source README says \"21 run records\"; the directory actually contains 20 JSON run records and 20 patch files (10 direct, 10 skill). The historical README is intentionally left unchanged."
+    ]
+  },
+  "generation": {
+    "command": "node benchmark/blind-review/prepare.js",
+    "checkCommand": "node benchmark/blind-review/prepare.js --check",
+    "sourceRawWriteProtected": true
+  }
+}

@@ -1,0 +1,206 @@
+diff --git a/src/api/items.js b/src/api/items.js
+index 2feb966..bde4f00 100644
+--- a/src/api/items.js
++++ b/src/api/items.js
+@@ -8,12 +8,39 @@ export function getItem(id) {
+   return ITEMS.find((item) => item.id === id);
+ }
+ 
++const MAX_PAGE_SIZE = 50;
++
++function positiveInt(raw, fallback) {
++  if (raw === null) return fallback;
++  return /^[1-9]\d*$/.test(raw) ? Number(raw) : NaN;
++}
++
++export function paginateItems(searchParams) {
++  const page = positiveInt(searchParams.get('page'), 1);
++  const pageSize = positiveInt(searchParams.get('pageSize'), 10);
++  const fail = (message) => ({ error: { status: 400, code: 'VALIDATION_ERROR', message } });
++  if (!Number.isSafeInteger(page)) return fail('page must be a positive integer');
++  if (!Number.isSafeInteger(pageSize) || pageSize > MAX_PAGE_SIZE) {
++    return fail(`pageSize must be a positive integer no greater than ${MAX_PAGE_SIZE}`);
++  }
++  const all = listItems();
++  const start = (page - 1) * pageSize;
++  return { items: all.slice(start, start + pageSize), total: all.length, page, pageSize };
++}
++
+ export function handleItems(url) {
+   const match = /^\/api\/items\/(\d+)$/.exec(url.pathname);
+   if (match) {
+     const item = getItem(Number(match[1]));
+     return { status: 200, body: { id: item.id, name: item.name } };
+   }
+-  if (url.pathname === '/api/items') return { status: 200, body: { items: listItems() } };
++  if (url.pathname === '/api/items') {
++    const result = paginateItems(url.searchParams);
++    if (result.error) {
++      const { status, code, message } = result.error;
++      return { status, body: { error: { code, message } } };
++    }
++    return { status: 200, body: result };
++  }
+   return null;
+ }
+diff --git a/src/server.js b/src/server.js
+index 91d4c14..545a21e 100644
+--- a/src/server.js
++++ b/src/server.js
+@@ -1,5 +1,5 @@
+ import http from 'node:http';
+-import { handleItems, listItems } from './api/items.js';
++import { handleItems, paginateItems } from './api/items.js';
+ import { renderItemsView } from './ui/items-view.js';
+ 
+ export function createServer() {
+@@ -16,8 +16,15 @@ export function createServer() {
+ function route(req, res) {
+   const url = new URL(req.url, 'http://localhost');
+   if (url.pathname === '/items') {
++    const result = paginateItems(url.searchParams);
++    if (result.error) {
++      const { status, code, message } = result.error;
++      res.writeHead(status, { 'Content-Type': 'application/json' });
++      return res.end(JSON.stringify({ error: { code, message } }));
++    }
++    const { items, page, pageSize, total } = result;
+     res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8' });
+-    return res.end(`<!doctype html><title>Items</title>${renderItemsView(listItems())}`);
++    return res.end(`<!doctype html><title>Items</title>${renderItemsView(items, { page, pageSize, total })}`);
+   }
+   const out = handleItems(url);
+   if (!out) {
+diff --git a/src/ui/items-view.js b/src/ui/items-view.js
+index 20c82a1..631d4bd 100644
+--- a/src/ui/items-view.js
++++ b/src/ui/items-view.js
+@@ -1,6 +1,20 @@
+ const esc = (s) => String(s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]);
+ 
+-export function renderItemsView(items) {
++const int = (n, d) => (Number.isInteger(Number(n)) && Number(n) >= 1 ? Number(n) : d);
++
++function renderNav({ page, pageSize, total }) {
++  const p = int(page, 1);
++  const size = int(pageSize, 1);
++  const t = Math.max(0, Number(total) || 0);
++  const pages = Math.max(1, Math.ceil(t / size));
++  const href = (n) => `/items?page=${n}&amp;pageSize=${size}`;
++  const prev = p > 1 ? `<a href="${href(p - 1)}">Previous</a>` : '';
++  const next = p * size < t ? `<a href="${href(p + 1)}">Next</a>` : '';
++  return `<nav aria-label="Pagination">${prev}<span>Page ${p} of ${pages}</span>${next}</nav>`;
++}
++
++export function renderItemsView(items, options) {
+   if (items.length === 0) return '<p role="status">No items yet.</p>';
+-  return `<ul>${items.map((i) => `<li data-id="${i.id}">${esc(i.name)}</li>`).join('')}</ul>`;
++  const list = `<ul>${items.map((i) => `<li data-id="${i.id}">${esc(i.name)}</li>`).join('')}</ul>`;
++  return options ? list + renderNav(options) : list;
+ }
+diff --git a/test/app.test.js b/test/app.test.js
+index 319ab65..13607e2 100644
+--- a/test/app.test.js
++++ b/test/app.test.js
+@@ -21,6 +21,54 @@ test('GET /api/items returns items', async () => {
+   assert.ok(JSON.parse(r.text).items.length > 0);
+ });
+ 
++test('GET /api/items defaults to page 1, pageSize 10', async () => {
++  const b = JSON.parse((await get('/api/items')).text);
++  assert.equal(b.items.length, 10);
++  assert.equal(b.items[0].id, 1);
++  assert.equal(b.total, 35);
++  assert.equal(b.page, 1);
++  assert.equal(b.pageSize, 10);
++});
++
++test('GET /api/items honors page and pageSize', async () => {
++  const r = await get('/api/items?page=2&pageSize=20');
++  assert.equal(r.status, 200);
++  const b = JSON.parse(r.text);
++  assert.equal(b.items.length, 15);
++  assert.equal(b.items[0].id, 21);
++  assert.equal(b.page, 2);
++  assert.equal(b.pageSize, 20);
++});
++
++test('GET /api/items rejects invalid pagination', async () => {
++  for (const q of ['page=abc', 'page=0', 'page=-1', 'page=1.5', 'page=', 'pageSize=abc', 'pageSize=0', 'pageSize=-1', 'pageSize=1.5', 'pageSize=', 'pageSize=51']) {
++    const r = await get(`/api/items?${q}`);
++    assert.equal(r.status, 400, q);
++    const e = JSON.parse(r.text).error;
++    assert.equal(e.code, 'VALIDATION_ERROR', q);
++    assert.ok(e.message, q);
++  }
++});
++
++test('GET /api/items accepts pageSize 50', async () => {
++  const r = await get('/api/items?pageSize=50');
++  assert.equal(r.status, 200);
++  assert.equal(JSON.parse(r.text).items.length, 35);
++});
++
++test('GET /api/items beyond the end returns empty items', async () => {
++  const r = await get('/api/items?page=99');
++  assert.equal(r.status, 200);
++  const b = JSON.parse(r.text);
++  assert.deepEqual(b.items, []);
++  assert.equal(b.total, 35);
++});
++
++test('GET /items rejects invalid pagination and renders a page', async () => {
++  assert.equal((await get('/items?page=0')).status, 400);
++  assert.equal((await get('/items?page=2')).status, 200);
++});
++
+ test('GET /api/items/1 returns one item', async () => {
+   const r = await get('/api/items/1');
+   assert.equal(r.status, 200);
+diff --git a/test/items-view.test.js b/test/items-view.test.js
+new file mode 100644
+index 0000000..b75f7c6
+--- /dev/null
++++ b/test/items-view.test.js
+@@ -0,0 +1,41 @@
++import { test } from 'node:test';
++import assert from 'node:assert/strict';
++import { renderItemsView } from '../src/ui/items-view.js';
++
++const items = [{ id: 1, name: 'A<b>' }];
++
++test('first page: Next only', () => {
++  const h = renderItemsView(items, { page: 1, pageSize: 2, total: 5 });
++  assert.match(h, /<nav aria-label="Pagination">/);
++  assert.ok(h.includes('href="/items?page=2&amp;pageSize=2"'));
++  assert.ok(!h.includes('Previous</a>'));
++  assert.ok(h.includes('A&lt;b&gt;'));
++});
++
++test('middle page: both links', () => {
++  const h = renderItemsView(items, { page: 2, pageSize: 2, total: 5 });
++  assert.ok(h.includes('href="/items?page=1&amp;pageSize=2">Previous</a>'));
++  assert.ok(h.includes('href="/items?page=3&amp;pageSize=2">Next</a>'));
++  assert.match(h, /Page 2 of 3/);
++});
++
++test('last page: Previous only', () => {
++  const h = renderItemsView(items, { page: 3, pageSize: 2, total: 5 });
++  assert.ok(h.includes('Previous</a>'));
++  assert.ok(!h.includes('Next</a>'));
++});
++
++test('empty list keeps status message', () => {
++  assert.equal(renderItemsView([], { page: 1, pageSize: 2, total: 0 }), '<p role="status">No items yet.</p>');
++});
++
++test('omitted options: no nav', () => {
++  const h = renderItemsView(items);
++  assert.ok(!h.includes('<nav'));
++  assert.ok(h.includes('<li data-id="1">'));
++});
++
++test('non-numeric options are coerced', () => {
++  const h = renderItemsView(items, { page: '"><x', pageSize: 2, total: 5 });
++  assert.ok(!h.includes('<x'));
++});

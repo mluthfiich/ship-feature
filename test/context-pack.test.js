@@ -445,3 +445,460 @@ test('context-pack: adaptive task/AC/dependency packing and SHA-256 verified spe
     fs.rmSync(dir, { recursive: true, force: true });
   }
 });
+
+// ---- v4 deterministic hardening: cache integrity, artifact security, task graph validation ----
+
+function v4Contract({
+  sec12 = 'Task graph:\n- T1 | backend-engineer | deps: none | paths: src/api/a.js | ac: AC-1 | check: npm test',
+  wsLines = ['### Workflow State', 'Phase: PHASE_2', 'Mode: lean'],
+  includeSection12 = true,
+} = {}) {
+  const sections = [
+    '## 1. Feature summary and goals\nBuild API.',
+    '## 2. In-scope / out-of-scope\nIn-scope: API. Out-of-scope: UI.',
+    '## 3. Existing architecture findings and conventions\nExpress API.',
+    '## 4. Assumptions and decisions\nNo database.',
+    '## 5. Edge cases and failure scenarios\nReject invalid payloads.',
+    '## 6. DB schema, constraints, indexes, migration and rollback\nNone.',
+    '## 7. API contract\nAPI status: AGREED\nInterface: HTTP\nMethod: GET\nRoute: /api/a\nResponse DTO: { ok: true }\nValidation: none\nErrors: 400 BAD_REQUEST\nAuthentication: none',
+    '## 8. Backend ownership + allowed paths\nAllowed write paths:\n- src/api/',
+    '## 9. Frontend ownership + allowed paths\nAllowed write paths:\n- src/ui/',
+    '## 10. UI/UX and SEO requirements\n- UI/UX: NOT_APPLICABLE\n- SEO: NOT_APPLICABLE',
+    '## 11. Shared files + one owner per file\nNone.',
+  ];
+  if (includeSection12) sections.push(`## 12. Atomic tasks, dependencies, completion checks\n${sec12}`);
+  sections.push(
+    '## 13. Acceptance criteria\nAC-1: Endpoint works.',
+    '## 14. Test strategy and commands\nnpm test',
+  );
+  if (!includeSection12) sections.push('## 16. Placeholder\nNot a task graph section.');
+  sections.push(`## 15. Risks, open questions, and Workflow State\n${wsLines.join('\n')}`);
+  return sections.join('\n\n') + '\n';
+}
+
+function artifactLine(kind, hashOrStatus, extra = '') {
+  const h = hashOrStatus;
+  return `${kind} | COMPLETED | sha256:${h}${extra ? ` | ${extra}` : ''}`;
+}
+
+test('context-pack v4 cache: schema/generator/input/markdown validation, atomic writes, and best-effort failures', () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'sf-cp-v4-cache-'));
+  roots.push(dir);
+  const contractText = sampleContract();
+  const build = (over = {}) => cp.buildContextPack({
+    role: 'backend', contractText, compact: true, cacheDir: dir, ...over,
+  });
+  const cacheFiles = () => fs.readdirSync(dir).filter((f) => f.startsWith('cp-backend-') && f.endsWith('.json'));
+  const cacheFile = () => path.join(dir, cacheFiles()[0]);
+  const tamper = (mutate) => {
+    const file = cacheFile();
+    const entry = JSON.parse(fs.readFileSync(file, 'utf8'));
+    const next = mutate(entry) || entry;
+    fs.writeFileSync(file, typeof next === 'string' ? next : JSON.stringify(next), 'utf8');
+  };
+  const expectMiss = (reason, over = {}) => {
+    const result = build(over);
+    assert.strictEqual(result.ok, true);
+    assert.strictEqual(result.cacheEnabled, true);
+    assert.strictEqual(result.cacheHit, false);
+    assert.strictEqual(result.cacheMissReason, reason);
+    return result;
+  };
+
+  const first = build();
+  assert.strictEqual(first.ok, true);
+  assert.strictEqual(first.cacheEnabled, true);
+  assert.strictEqual(first.cacheHit, false);
+  assert.strictEqual(first.cacheMissReason, 'CACHE_NOT_FOUND');
+  assert.strictEqual(first.cacheWriteStatus, 'WRITTEN');
+  assert.strictEqual(first.cacheSchemaVersion, 4);
+  assert.strictEqual(first.cacheSchemaVersion, cp.CACHE_SCHEMA_VERSION);
+  assert.strictEqual(first.generatorVersion, 'context-pack-v4');
+  assert.strictEqual(first.generatorVersion, cp.GENERATOR_VERSION);
+  assert.strictEqual(first.generatorDigest, `sha256:${cp.GENERATOR_DIGEST}`);
+  assert.match(first.generatorDigest, /^sha256:[a-f0-9]{64}$/);
+  assert.match(first.inputDigest, /^sha256:[a-f0-9]{64}$/);
+  assert.strictEqual(first.markdownDigest, `sha256:${cp.sha256Hex(first.markdown)}`);
+  assert.strictEqual(cacheFiles().length, 1);
+  assert.deepStrictEqual(fs.readdirSync(dir).filter((f) => f.includes('.tmp')), [], 'atomic write leaves no temp file');
+
+  const second = build();
+  assert.strictEqual(second.cacheHit, true);
+  assert.strictEqual(second.cacheMissReason, null);
+  assert.strictEqual(second.cacheWriteStatus, 'HIT');
+  assert.strictEqual(second.markdown, first.markdown);
+  assert.strictEqual(second.sha256, first.sha256);
+  assert.strictEqual(second.inputDigest, first.inputDigest);
+
+  // Invalid JSON / wrong shape
+  tamper(() => '{not json');
+  expectMiss('INVALID_JSON');
+  tamper(() => '[]');
+  expectMiss('INVALID_JSON');
+  tamper((entry) => ({ ...entry, ok: false }));
+  expectMiss('INVALID_JSON');
+
+  // Schema, generator implementation, and input binding mismatches
+  tamper((entry) => ({ ...entry, cacheSchemaVersion: 3 }));
+  expectMiss('SCHEMA_MISMATCH');
+  tamper((entry) => ({ ...entry, generatorVersion: 'context-pack-v3' }));
+  expectMiss('GENERATOR_MISMATCH');
+  tamper((entry) => ({ ...entry, generatorDigest: `sha256:${'0'.repeat(64)}` }));
+  expectMiss('GENERATOR_MISMATCH');
+  tamper((entry) => ({ ...entry, inputDigest: `sha256:${'1'.repeat(64)}` }));
+  expectMiss('INPUT_MISMATCH');
+  tamper((entry) => ({ ...entry, role: 'reviewer' }));
+  expectMiss('INPUT_MISMATCH');
+
+  // Markdown content/hash/length tampering
+  tamper((entry) => ({ ...entry, markdown: `${entry.markdown}\nTAMPERED` }));
+  expectMiss('MARKDOWN_HASH_MISMATCH');
+  tamper((entry) => ({ ...entry, markdownDigest: `sha256:${'2'.repeat(64)}` }));
+  expectMiss('MARKDOWN_HASH_MISMATCH');
+  tamper((entry) => ({ ...entry, bytes: entry.bytes + 1 }));
+  expectMiss('MARKDOWN_HASH_MISMATCH');
+
+  // A changed input (objective/budget/compact/mode) addresses a different cache entry
+  const changedObjective = expectMiss('CACHE_NOT_FOUND', { objective: 'Changed objective' });
+  assert.strictEqual(changedObjective.cacheWriteStatus, 'WRITTEN');
+  assert.strictEqual(cacheFiles().length, 2);
+  assert.strictEqual(build({ objective: 'Changed objective' }).cacheHit, true);
+  const changedBudget = expectMiss('CACHE_NOT_FOUND', { maxBytes: 12345 });
+  assert.notStrictEqual(changedBudget.inputDigest, first.inputDigest);
+  assert.strictEqual(build({ maxBytes: 12345 }).cacheHit, true);
+
+  // Cache read error (path is a directory): pack still succeeds, write is FAILED, no throw
+  const readDir = fs.mkdtempSync(path.join(os.tmpdir(), 'sf-cp-v4-readerr-'));
+  roots.push(readDir);
+  const roFirst = cp.buildContextPack({ role: 'backend', contractText, compact: true, cacheDir: readDir });
+  assert.strictEqual(roFirst.ok, true);
+  const roFiles = fs.readdirSync(readDir).filter((f) => f.startsWith('cp-backend-'));
+  const roPath = path.join(readDir, roFiles[0]);
+  fs.rmSync(roPath);
+  fs.mkdirSync(roPath);
+  const readErr = cp.buildContextPack({ role: 'backend', contractText, compact: true, cacheDir: readDir });
+  assert.strictEqual(readErr.ok, true);
+  assert.strictEqual(readErr.cacheHit, false);
+  assert.strictEqual(readErr.cacheMissReason, 'CACHE_READ_ERROR');
+  assert.strictEqual(readErr.cacheWriteStatus, 'FAILED');
+
+  // cacheDir itself is a file: persistence is best-effort and never throws
+  const blocker = path.join(dir, 'not-a-directory');
+  fs.writeFileSync(blocker, 'x', 'utf8');
+  const failedWrite = cp.buildContextPack({ role: 'backend', contractText, compact: true, cacheDir: blocker });
+  assert.strictEqual(failedWrite.ok, true);
+  assert.strictEqual(failedWrite.cacheHit, false);
+  assert.strictEqual(failedWrite.cacheMissReason, 'CACHE_NOT_FOUND');
+  assert.strictEqual(failedWrite.cacheWriteStatus, 'FAILED');
+
+  // Cache disabled: explicit DISABLED/null instead of pretending a miss
+  const disabled = cp.buildContextPack({ role: 'backend', contractText, compact: true });
+  assert.strictEqual(disabled.cacheEnabled, false);
+  assert.strictEqual(disabled.cacheMissReason, null);
+  assert.strictEqual(disabled.cacheWriteStatus, 'DISABLED');
+});
+
+test('context-pack v4 artifacts: verified/stale/missing/unverified states, security rejection, and symlink containment', (t) => {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'sf-cp-v4-art-'));
+  roots.push(root);
+  const ws = path.join(root, 'workspace');
+  const docs = path.join(ws, 'docs');
+  fs.mkdirSync(docs, { recursive: true });
+  const content = '# UI/UX Spec\nKeep search input accessible.\n';
+  const file = path.join(docs, 'ui-ux-spec.md');
+  fs.writeFileSync(file, content, 'utf8');
+  const hash = cp.sha256Hex(content.trim());
+  const contractWith = (declarations, extraWs = []) => v4Contract({
+    wsLines: [
+      '### Workflow State', 'Phase: PHASE_2', 'Mode: lean',
+      ...extraWs,
+      ...(declarations.length ? ['Artifacts:', ...declarations.map((d) => `- ${d}`)] : []),
+    ],
+  });
+
+  // Verified reuse with full 64-char hash and explicit inline/bullet declarations
+  const contract = contractWith([`ui-ux-spec | COMPLETED | sha256:${hash}`]);
+  const verified = cp.buildContextPack({ role: 'backend', contractText: contract, workspaceDir: ws, compact: true });
+  assert.strictEqual(verified.ok, true);
+  assert.strictEqual(verified.artifactStatus, 'VERIFIED');
+  assert.strictEqual(verified.artifacts.length, 1);
+  assert.strictEqual(verified.artifacts[0].state, 'VERIFIED');
+  assert.strictEqual(verified.artifacts[0].path, 'docs/ui-ux-spec.md');
+  assert.strictEqual(verified.adaptive.reusedArtifacts.length, 1);
+  assert.match(verified.markdown, /## Reused artifacts \(valid — do not re-run discovery\)/);
+  assert.match(verified.markdown, /docs\/ui-ux-spec\.md \(valid, sha256:/);
+  assert.deepStrictEqual(verified.invalidArtifacts, []);
+  assert.deepStrictEqual(verified.unverifiedArtifacts, []);
+
+  // Multiple inline Artifacts: lines and multiple artifact kinds
+  const research = '# Research report\nFindings.\n';
+  const seo = '# SEO spec\nNoindex.\n';
+  fs.writeFileSync(path.join(docs, 'research-report.md'), research, 'utf8');
+  fs.writeFileSync(path.join(docs, 'seo-spec.md'), seo, 'utf8');
+  const multiInline = contractWith([], [
+    `Artifacts: research-report | COMPLETED | sha256:${cp.sha256Hex(research.trim())}`,
+    `Artifacts: ui-ux-spec | COMPLETED | sha256:${hash.slice(0, 12)}`,
+    `Artifacts: seo-spec | COMPLETED | sha256:${cp.sha256Hex(seo.trim())}`,
+  ]);
+  const multi = cp.buildContextPack({ role: 'reviewer', contractText: multiInline, workspaceDir: ws, compact: false });
+  assert.strictEqual(multi.ok, true);
+  assert.strictEqual(multi.artifactStatus, 'VERIFIED');
+  assert.strictEqual(multi.adaptive.reusedArtifacts.length, 3);
+  assert.ok(multi.markdown.includes('docs/research-report.md'));
+  assert.ok(multi.markdown.includes('docs/ui-ux-spec.md'));
+  assert.ok(multi.markdown.includes('docs/seo-spec.md'));
+
+  // Workspace omitted -> UNVERIFIED, never reused or marked valid
+  const unverified = cp.buildContextPack({ role: 'backend', contractText: contract, compact: true });
+  assert.strictEqual(unverified.ok, true);
+  assert.strictEqual(unverified.artifactStatus, 'UNVERIFIED');
+  assert.strictEqual(unverified.adaptive.reusedArtifacts.length, 0);
+  assert.strictEqual(unverified.unverifiedArtifacts.length, 1);
+  assert.strictEqual(unverified.unverifiedArtifacts[0].state, 'UNVERIFIED');
+  assert.doesNotMatch(unverified.markdown, /Reused artifacts/);
+
+  // Missing artifact file -> non-fatal STALE/MISSING
+  fs.rmSync(file);
+  const missing = cp.buildContextPack({ role: 'backend', contractText: contract, workspaceDir: ws, compact: true });
+  assert.strictEqual(missing.ok, true);
+  assert.strictEqual(missing.artifactStatus, 'STALE');
+  assert.strictEqual(missing.adaptive.staleArtifacts.length, 1);
+  assert.strictEqual(missing.adaptive.staleArtifacts[0].state, 'MISSING');
+  assert.strictEqual(missing.adaptive.reusedArtifacts.length, 0);
+  assert.doesNotMatch(missing.markdown, /Reused artifacts/);
+
+  // Mismatched content -> STALE with actual hash, not reused
+  fs.writeFileSync(file, `${content}Tampered.\n`, 'utf8');
+  const stale = cp.buildContextPack({ role: 'backend', contractText: contract, workspaceDir: ws, compact: true });
+  assert.strictEqual(stale.ok, true);
+  assert.strictEqual(stale.artifactStatus, 'STALE');
+  assert.strictEqual(stale.adaptive.staleArtifacts[0].state, 'STALE');
+  assert.match(stale.adaptive.staleArtifacts[0].actualHash, /^[a-f0-9]{64}$/);
+  assert.notStrictEqual(stale.adaptive.staleArtifacts[0].actualHash, hash);
+
+  // Cache bypass on stale artifact: miss reason ARTIFACT_STALE and no persistence
+  const cacheDir = path.join(root, 'cache');
+  fs.writeFileSync(file, content, 'utf8');
+  const cachedValid = cp.buildContextPack({ role: 'backend', contractText: contract, workspaceDir: ws, compact: true, cacheDir });
+  assert.strictEqual(cachedValid.ok, true);
+  assert.strictEqual(cachedValid.cacheWriteStatus, 'WRITTEN');
+  const cacheName = fs.readdirSync(cacheDir).find((f) => f.startsWith('cp-backend-'));
+  const cachedEntryBefore = fs.readFileSync(path.join(cacheDir, cacheName), 'utf8');
+
+  // ARTIFACT_STALE cache read mismatch (tampered cached artifact list, digest still valid)
+  const tamperedEntry = JSON.parse(cachedEntryBefore);
+  tamperedEntry.adaptive.reusedArtifacts = [];
+  fs.writeFileSync(path.join(cacheDir, cacheName), JSON.stringify(tamperedEntry), 'utf8');
+  const cacheArtifactMismatch = cp.buildContextPack({ role: 'backend', contractText: contract, workspaceDir: ws, compact: true, cacheDir });
+  assert.strictEqual(cacheArtifactMismatch.ok, true);
+  assert.strictEqual(cacheArtifactMismatch.cacheHit, false);
+  assert.strictEqual(cacheArtifactMismatch.cacheMissReason, 'ARTIFACT_STALE');
+  assert.strictEqual(cacheArtifactMismatch.cacheWriteStatus, 'WRITTEN');
+  const repairedEntry = fs.readFileSync(path.join(cacheDir, cacheName), 'utf8');
+
+  fs.writeFileSync(file, `${content}Changed on disk.\n`, 'utf8');
+  const staleCache = cp.buildContextPack({ role: 'backend', contractText: contract, workspaceDir: ws, compact: true, cacheDir });
+  assert.strictEqual(staleCache.ok, true);
+  assert.strictEqual(staleCache.cacheHit, false);
+  assert.strictEqual(staleCache.cacheMissReason, 'ARTIFACT_STALE');
+  assert.strictEqual(staleCache.cacheWriteStatus, 'SKIPPED_ARTIFACT_STALE');
+  assert.strictEqual(fs.readFileSync(path.join(cacheDir, cacheName), 'utf8'), repairedEntry, 'stale artifact pack does not overwrite cache');
+  fs.writeFileSync(file, content, 'utf8');
+
+  // Non-terminal statuses are NOT_REUSABLE and never reused
+  const inProgressContract = contractWith(['ui-ux-spec | IN_PROGRESS']);
+  const inProgress = cp.buildContextPack({ role: 'backend', contractText: inProgressContract, workspaceDir: ws, compact: true });
+  assert.strictEqual(inProgress.ok, true);
+  assert.strictEqual(inProgress.artifactStatus, 'NOT_REUSABLE');
+  assert.strictEqual(inProgress.artifacts[0].state, 'NOT_REUSABLE');
+  assert.strictEqual(inProgress.adaptive.reusedArtifacts.length, 0);
+
+  // Fail-closed declarations: path traversal/separators/absolute/drive/UNC/control,
+  // unsupported kind, duplicate kind, unknown status, malformed/missing hash, malformed row
+  const badDeclarations = [
+    ['traversal', 'ui-ux-spec/../../secret | COMPLETED | sha256:' + hash, /path separator or traversal/],
+    ['absolute posix', '/etc/passwd | COMPLETED | sha256:' + hash, /path separator|absolute/],
+    ['windows drive', 'C:\\spec | COMPLETED | sha256:' + hash, /separator|absolute|drive/],
+    ['unc path', '\\\\server\\share | COMPLETED | sha256:' + hash, /separator|UNC/],
+    ['backslash kind', 'docs\\ui-ux-spec | COMPLETED | sha256:' + hash, /separator/],
+    ['control char', 'ui-ux\x01spec | COMPLETED | sha256:' + hash, /control characters/],
+    ['unsupported kind', 'marketing-copy | COMPLETED | sha256:' + hash, /unsupported artifact kind/],
+    ['unknown status', 'ui-ux-spec | DONE | sha256:' + hash, /unknown status/],
+    ['completed no hash', 'ui-ux-spec | COMPLETED', /without a valid sha256/],
+    ['malformed hash', 'ui-ux-spec | COMPLETED | sha256:xyz', /malformed sha256/],
+    ['malformed row', 'ui-ux-spec COMPLETED no pipes', /malformed artifact declaration/],
+  ];
+  for (const [label, declaration, pattern] of badDeclarations) {
+    const badContract = contractWith([declaration]);
+    const res = cp.extractReusableArtifacts(badContract, ws);
+    assert.strictEqual(res.ok, false, `${label}: parser must fail closed`);
+    assert.match(res.error, /ARTIFACT_INVALID/, label);
+    assert.match(res.error, pattern, label);
+    assert.strictEqual(res.invalidArtifacts.length, 1, `${label}: invalid artifact recorded`);
+    assert.strictEqual(res.adaptive, undefined);
+    const buildRes = cp.buildContextPack({ role: 'backend', contractText: badContract, workspaceDir: ws, compact: true });
+    assert.strictEqual(buildRes.ok, false, `${label}: build must fail closed`);
+    assert.match(buildRes.error, /ARTIFACT_INVALID/, label);
+  }
+  const dup = cp.extractReusableArtifacts(contractWith([
+    `ui-ux-spec | COMPLETED | sha256:${hash}`,
+    `ui-ux-spec | COMPLETED | sha256:${hash}`,
+  ]), ws);
+  assert.strictEqual(dup.ok, false);
+  assert.match(dup.error, /duplicate artifact declaration for ui-ux-spec/);
+  const bad = cp.buildContextPack({ role: 'backend', contractText: contractWith(['ui-ux-spec | IN_PROGRESS']), workspaceDir: path.join(root, 'missing-workspace'), compact: true });
+  assert.strictEqual(bad.ok, false);
+  assert.match(bad.error, /workspace not found/);
+
+  // Directory where an artifact file is expected -> INVALID_PATH
+  fs.rmSync(file);
+  fs.mkdirSync(file);
+  const dirArtifact = cp.extractReusableArtifacts(contract, ws);
+  assert.strictEqual(dirArtifact.ok, false);
+  assert.strictEqual(dirArtifact.invalidArtifacts[0].state, 'INVALID_PATH');
+  assert.match(dirArtifact.error, /not a regular file/);
+  fs.rmSync(file, { recursive: true, force: true });
+
+  // Internal symlink inside the workspace is an allowed regular artifact file
+  const resources = path.join(ws, 'resources');
+  fs.mkdirSync(resources, { recursive: true });
+  fs.writeFileSync(path.join(resources, 'spec.md'), content, 'utf8');
+  try {
+    fs.symlinkSync('../resources/spec.md', file);
+  } catch (error) {
+    if (error && (error.code === 'EPERM' || error.code === 'EACCES' || error.code === 'ENOSYS')) { t.skip('symlink permissions unavailable'); return; }
+    throw error;
+  }
+  const internalLink = cp.buildContextPack({ role: 'backend', contractText: contract, workspaceDir: ws, compact: true });
+  assert.strictEqual(internalLink.ok, true);
+  assert.strictEqual(internalLink.artifactStatus, 'VERIFIED');
+  assert.strictEqual(internalLink.adaptive.reusedArtifacts.length, 1);
+  fs.rmSync(file);
+
+  // Symlink escaping the workspace fails closed even when the target content hash matches
+  const outside = path.join(root, 'outside-spec.md');
+  fs.writeFileSync(outside, content, 'utf8');
+  try {
+    fs.symlinkSync(outside, file);
+  } catch (error) {
+    if (error && (error.code === 'EPERM' || error.code === 'EACCES' || error.code === 'ENOSYS')) { t.skip('symlink permissions unavailable'); return; }
+    throw error;
+  }
+  const escaped = cp.extractReusableArtifacts(contract, ws);
+  assert.strictEqual(escaped.ok, false);
+  assert.strictEqual(escaped.invalidArtifacts[0].state, 'SYMLINK_ESCAPE');
+  assert.match(escaped.error, /resolves outside the workspace through a symlink/);
+  const escapedBuild = cp.buildContextPack({ role: 'backend', contractText: contract, workspaceDir: ws, compact: true });
+  assert.strictEqual(escapedBuild.ok, false);
+  assert.match(escapedBuild.error, /ARTIFACT_INVALID/);
+});
+
+test('context-pack v4 task graph: fail-closed rows, owners, fields, paths, ACs, dependencies, cycles, and legacy retention', () => {
+  const graph = (rows, header = 'Task graph:') => v4Contract({ sec12: `${header}\n${rows.join('\n')}` });
+  const buildGraph = (rows, over = {}, header) => cp.buildContextPack({
+    role: 'backend', contractText: graph(rows, header), compact: true, ...over,
+  });
+  const expectInvalid = (rows, pattern, over = {}, header) => {
+    const res = buildGraph(rows, over, header);
+    assert.strictEqual(res.ok, false, `expected fail for ${rows.join(' / ')}`);
+    assert.match(res.error, /TASK_GRAPH_INVALID/);
+    assert.match(res.error, pattern);
+    return res;
+  };
+  const row = (id, owner, fields) => `- ${id} | ${owner} | ${fields}`;
+  const okFields = 'deps: none | paths: src/api/a.js | ac: AC-1 | check: npm test';
+
+  // Duplicate IDs, with and without conflicting owners
+  expectInvalid([row('T1', 'backend-engineer', okFields), row('T1', 'backend-engineer', okFields)], /duplicate task ID "T1"/);
+  expectInvalid([row('T1', 'backend-engineer', okFields), row('T1', 'frontend-engineer', okFields)], /duplicate task ID "T1".*conflicting owners backend-engineer and frontend-engineer/);
+
+  // Empty graph / malformed rows
+  expectInvalid([], /Task graph is empty/);
+  expectInvalid(['- T1 backend-engineer no pipes'], /malformed task graph row/);
+  expectInvalid([row('T1', '', okFields)], /malformed task graph row.*empty segment/);
+  expectInvalid([row('bad-id', 'backend-engineer', okFields)], /invalid task ID "bad-id"/);
+
+  // Owner validation
+  expectInvalid([row('T1', 'unknown-bot', okFields)], /unknown owner agent "unknown-bot"/);
+  // A non-canonical "Tasks:" label is not a Task graph header; pipe rows still parse and validate fail-closed
+  assert.strictEqual(cp.parseTaskGraphSection('Tasks:\n- T1 | backend-engineer | deps: none | paths: src/api/a.js | ac: AC-1 | check: npm test').ok, true);
+  // An empty canonical Task graph header fails closed
+  assert.strictEqual(cp.parseTaskGraphSection('Task graph:\n- a plain note without pipes').ok, false);
+  assert.strictEqual(cp.parseTaskGraphSection('Task graph:\n- T1 | backend-engineer | deps: none | paths: src/api/a.js | ac: AC-1 | check: npm test').ok, true);
+
+  // Required fields and malformed segments
+  expectInvalid([row('T1', 'backend-engineer', 'deps: none | ac: AC-1 | check: npm test')], /missing required paths/);
+  expectInvalid([row('T1', 'backend-engineer', 'deps: none | paths: src/api/a.js | check: npm test')], /missing required ac/);
+  expectInvalid([row('T1', 'backend-engineer', 'deps: none | paths: src/api/a.js | ac: AC-1')], /missing required check/);
+  expectInvalid([row('T1', 'backend-engineer', 'oops | paths: src/api/a.js | ac: AC-1 | check: npm test')], /malformed segment "oops"/);
+  expectInvalid([row('T1', 'backend-engineer', 'unknown: x | paths: src/api/a.js | ac: AC-1 | check: npm test')], /unknown field "unknown"/);
+  expectInvalid([row('T1', 'backend-engineer', 'paths: src/api/a.js | path: src/api/b.js | ac: AC-1 | check: npm test')], /duplicate "paths" field/);
+  expectInvalid([row('T1', 'backend-engineer', 'deps: none | paths: src/api/a.js | ac: AC-1 | check: TBD')], /empty or placeholder completion check/);
+  expectInvalid([row('T1', 'backend-engineer', 'deps: none | paths: src/api/a.js | ac: AC-1 | check: <fill>')], /empty or placeholder completion check/);
+
+  // Path validation
+  expectInvalid([row('T1', 'backend-engineer', 'deps: none | paths: ../secret.js | ac: AC-1 | check: npm test')], /traversal path/);
+  expectInvalid([row('T1', 'backend-engineer', 'deps: none | paths: /etc/passwd | ac: AC-1 | check: npm test')], /unsafe absolute or non-portable path/);
+  expectInvalid([row('T1', 'backend-engineer', 'deps: none | paths: C:\\temp\\a.js | ac: AC-1 | check: npm test')], /unsafe absolute or non-portable path/);
+  expectInvalid([row('T1', 'backend-engineer', 'deps: none | paths: src\\api\\a.js | ac: AC-1 | check: npm test')], /unsafe absolute or non-portable path/);
+  expectInvalid([row('T1', 'backend-engineer', 'deps: none | paths: ... | ac: AC-1 | check: npm test')], /placeholder path/);
+  expectInvalid([row('T1', 'backend-engineer', 'deps: none | paths: src/api/a.js, src/api/a.js | ac: AC-1 | check: npm test')], /duplicate path/);
+  expectInvalid([row('T1', 'backend-engineer', 'deps: none | paths: none | ac: AC-1 | check: npm test')], /without an explicit non-writing reason/);
+  const nonWriting = buildGraph([row('T1', 'backend-engineer', 'deps: none | paths: none | reason: documentation only | ac: AC-1 | check: npm test')]);
+  assert.strictEqual(nonWriting.ok, true);
+
+  // AC validation
+  expectInvalid([row('T1', 'backend-engineer', 'deps: none | paths: src/api/a.js | ac: nothing | check: npm test')], /no valid AC identifier/);
+  expectInvalid([row('T1', 'backend-engineer', 'deps: none | paths: src/api/a.js | ac: AC-1 garbage | check: npm test')], /malformed AC list/);
+  expectInvalid([row('T1', 'backend-engineer', 'deps: none | paths: src/api/a.js | ac: AC-1, AC-1 | check: npm test')], /duplicate acceptance criterion "AC-1"/);
+
+  // Dependency validation and cycles
+  expectInvalid([row('T1', 'backend-engineer', 'deps: T2, T2 | paths: src/api/a.js | ac: AC-1 | check: npm test')], /duplicate dependency "T2"/);
+  expectInvalid([row('T1', 'backend-engineer', 'deps: T2x | paths: src/api/a.js | ac: AC-1 | check: npm test')], /invalid dependency ID "T2x"/);
+  expectInvalid([row('T1', 'backend-engineer', 'deps: T99 | paths: src/api/a.js | ac: AC-1 | check: npm test')], /unknown dependency: T1->T99/);
+  const cycleRes = expectInvalid([
+    row('T1', 'backend-engineer', 'deps: T2 | paths: src/api/a.js | ac: AC-1 | check: npm test'),
+    row('T2', 'backend-engineer', 'deps: T1 | paths: src/api/b.js | ac: AC-1 | check: npm test'),
+  ], /circular dependency: T1 -> T2 -> T1/);
+  assert.deepStrictEqual(cycleRes.ok, false);
+  expectInvalid([row('T1', 'backend-engineer', 'deps: T1 | paths: src/api/a.js | ac: AC-1 | check: npm test')], /circular dependency: T1 -> T1/);
+  const cyclePath = cp.parseTaskGraphSection([
+    'Task graph:',
+    '- T1 | backend-engineer | deps: T2 | paths: src/api/a.js | ac: AC-1 | check: npm test',
+    '- T2 | backend-engineer | deps: T3 | paths: src/api/b.js | ac: AC-1 | check: npm test',
+    '- T3 | backend-engineer | deps: T2 | paths: src/api/c.js | ac: AC-1 | check: npm test',
+  ].join('\n'));
+  assert.strictEqual(cyclePath.ok, false);
+  assert.deepStrictEqual(cyclePath.cycle, ['T2', 'T3', 'T2']);
+
+  // Validation happens even without --task and even for non-compact reviewer packs
+  const invalidContract = v4Contract({ sec12: `Task graph:\n${row('T1', 'backend-engineer', okFields)}\n${row('T1', 'backend-engineer', okFields)}` });
+  const noTaskCompact = cp.buildContextPack({ role: 'backend', contractText: invalidContract, compact: true });
+  assert.strictEqual(noTaskCompact.ok, false);
+  assert.match(noTaskCompact.error, /duplicate task ID/);
+  const reviewerFull = cp.buildContextPack({ role: 'reviewer', contractText: invalidContract, compact: false });
+  assert.strictEqual(reviewerFull.ok, false);
+  assert.match(reviewerFull.error, /duplicate task ID/);
+
+  // Unknown requested task / missing section 12 for a role that does not require it
+  const unknownTask = cp.buildContextPack({ role: 'backend', contractText: v4Contract(), tasks: ['T99'] });
+  assert.strictEqual(unknownTask.ok, false);
+  assert.match(unknownTask.error, /Requested task\(s\) not found in section 12 Task graph: T99/);
+  const missingSection = cp.buildContextPack({ role: 'specialist', contractText: v4Contract({ includeSection12: false }), tasks: ['T1'] });
+  assert.strictEqual(missingSection.ok, false);
+  assert.match(missingSection.error, /TASK_GRAPH_INVALID: --task requested but contract section 12 is missing/);
+
+  // Legacy section 12 without Task graph header/rows remains valid
+  const legacy = cp.buildContextPack({ role: 'backend', contractText: sampleContract(), compact: true });
+  assert.strictEqual(legacy.ok, true);
+  assert.match(legacy.markdown, /T1: Implement GET \/health\./);
+
+  // Specialist dependencies are not mistaken for task graph rows
+  const specialistOnly = cp.parseTaskGraphSection([
+    'Specialist dependencies:',
+    '- researcher | ui-ux-spec | no task rows here',
+  ].join('\n'));
+  assert.strictEqual(specialistOnly.ok, true);
+  assert.strictEqual(specialistOnly.legacy, true);
+  assert.deepStrictEqual(specialistOnly.tasks, []);
+});

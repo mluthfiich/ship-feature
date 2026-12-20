@@ -48,10 +48,43 @@ node scripts/context-pack.js build --role <role> --contract docs/task-contract.m
 - `--objective`: optional one-line objective; defaults to contract section 1.
 - `--compact`: elides verbose `NOT_APPLICABLE` sections (never eliding sections 1, 13, or any AC definition), preserves fenced code blocks during whitespace normalization, and filters Section 12 `Task graph:` to the target worker's tasks plus full transitive dependencies (failing closed on unknown dependencies). Auto-enabled when `--mode lean` is passed or `Mode: lean` is inherited from Workflow State (override with `--no-compact`).
 - `--task <T1,T2>`: optional adaptive filter that keeps only the named tasks plus their full transitive dependencies, owned paths, and acceptance criteria; fails closed on task IDs absent from Section 12.
-- `--workspace <dir>`: verifies recorded `sha256:<short>` hashes of reusable artifacts against files on disk; missing files or hash mismatches are reported as stale and never reused.
-- `--cache-dir <dir>`: revision-keyed cache of identical pack inputs (role, contract text/path, objective, paths, refs, ACs, tasks, artifact hashes, mode, compact/budget); reuse only covers matching inputs, while stale artifacts force a fresh pack. Cache writes are best-effort and never block generation.
+- `--workspace <dir>`: verifies declared reusable artifacts against files on disk (`docs/<kind>.md`) with lexical and `realpath` containment. Missing files or hash mismatches are reported as stale and never reused. Without `--workspace`, artifacts stay `UNVERIFIED` and are never reused.
+- `--cache-dir <dir>`: revision-keyed cache of identical pack inputs (role, contract text/path, objective, paths, refs, ACs, tasks, artifact hashes, mode, compact/budget, effective budget); reuse only covers matching inputs, while stale artifacts force a fresh pack and skip persistence. Cache writes are atomic and best-effort and never block generation.
 - `--max-bytes <N>`: optional soft byte budget; reports `budgetExceeded` in `--json` output without truncating safety rules.
-- `--json`: optional structured JSON output (`ok`, `role`, `sections`, `focus`, UTF-8 `bytes`, `uncompactedBytes`, `bytesSaved`, `elidedSections`, `budgetExceeded`, `cacheHit`, deterministic `sha256`, `markdown`). Default remains Markdown-only stdout for backward compatibility. Never convert `bytes` into fabricated token counts.
+- `--json`: optional structured JSON output (`ok`, `role`, `sections`, `focus`, UTF-8 `bytes`, `uncompactedBytes`, `bytesSaved`, `elidedSections`, `budgetExceeded`, `budgetStatus`, cache and artifact fields, deterministic `sha256`, `markdown`). Default remains Markdown-only stdout for backward compatibility. Never convert `bytes` into fabricated token counts.
+
+### Cache integrity and atomic persistence (v4)
+
+Cache entries use schema `4` (`cacheSchemaVersion`) and generator `context-pack-v4` (`generatorVersion`). Each entry records the generator digest (`sha256` of `context-pack.js` source), a normalized `inputDigest` over pack inputs and artifact state, and the full Markdown `markdownDigest`; the cache filename is `cp-<role>-<first 16 hex of inputDigest>.json`.
+
+A cache entry is reused (`cacheHit: true`, `cacheWriteStatus: "HIT"`) only when schema, generator version/digest, role/input digest, Markdown digest/byte length, and artifact state all match. Otherwise the pack is rebuilt and `cacheMissReason` is one of `CACHE_NOT_FOUND`, `INVALID_JSON`, `SCHEMA_MISMATCH`, `GENERATOR_MISMATCH`, `INPUT_MISMATCH`, `MARKDOWN_HASH_MISMATCH`, `ARTIFACT_STALE`, or `CACHE_READ_ERROR`. Stale artifacts always force a fresh pack and skip cache persistence (`cacheWriteStatus: "SKIPPED_ARTIFACT_STALE"`).
+
+Cache writes go to a unique same-directory temp file (exclusive create) and are then atomically renamed into place. Write failures return `cacheWriteStatus: "FAILED"` and never block pack generation. Cache lookup runs only after fail-closed contract, artifact, and task-graph validation, so an invalid input can never reuse an older pack.
+
+### Reusable artifact policy (v4)
+
+Only `research-report`, `ui-ux-spec`, and `seo-spec` are reusable artifact kinds. They are declared in the Workflow State `Artifacts:` lines (inline pipe-separated declarations, multiple `Artifacts:` lines, or bulleted lines) and resolve to `docs/<kind>.md`.
+
+- Declarations are rejected (fail closed, `ok: false`, `ARTIFACT_INVALID`) when malformed, duplicated, unsupported, or when the kind is empty, contains traversal (`..`), path separators (`/` or `\`), absolute/drive/UNC prefixes, or control characters.
+- Containment is checked lexically and via `realpath`; an artifact path that resolves outside the workspace (including through a symlink) fails closed. Internal symlinks are allowed only when the canonical path stays inside the workspace.
+- With `--workspace`, a `COMPLETED` artifact is `VERIFIED` only when its recorded `sha256:<6-64 hex>` is a prefix of the actual file hash; otherwise it is `STALE` or `MISSING` and never reused. Without `--workspace`, artifacts are reported `UNVERIFIED` (never reused or treated as valid).
+- Non-terminal statuses are reported as `NOT_REUSABLE`; missing files and hash mismatches are non-fatal stale/not-reusable states. Malformed declarations, duplicate kinds, unsupported kinds, and security violations fail closed.
+- `COMPLETED` requires a valid `sha256:<6-64 hex>` hash; a missing or malformed hash is not reusable.
+
+### Task-graph validation (v4)
+
+Whenever Section 12 contains a `Task graph:` header or task rows, it is validated regardless of `--task` or `--compact`. Validation fails closed with `TASK_GRAPH_INVALID` for:
+
+- malformed rows/segments/fields or empty/placeholder checks, unknown fields, or unknown owners;
+- duplicate task IDs, duplicate fields, duplicate dependencies, duplicate paths, duplicate ACs, or invalid dependency IDs;
+- missing required `paths`, `ac`, or `check` declarations, `paths: none` without an explicit non-writing reason, or unsafe absolute/Windows/traversal paths;
+- unknown dependencies, cycles (reported with the cycle path), an empty `Task graph:` header, an unknown `--task` ID, or a missing Section 12 when `--task` is requested.
+
+Legacy Section 12 content without `Task graph:` rows is retained unchanged (unless `--task` requests an unknown task). `Specialist dependencies:` blocks are ignored by task-graph parsing.
+
+### Structured JSON fields (v4)
+
+`build --json` exposes `cacheEnabled`, `cacheHit`, `cacheMissReason`, `cacheSchemaVersion`, `generatorVersion`, `generatorDigest`, `inputDigest`, `markdownDigest`, `cacheWriteStatus`, `artifactStatus` (`VERIFIED`, `STALE`, `UNVERIFIED`, `NOT_REUSABLE`, or `NONE`), `artifacts`, `invalidArtifacts`, `unverifiedArtifacts`, `artifactDiagnostics`, and `adaptive.{reusedArtifacts,staleArtifacts}` in addition to the existing fields. `--cache-dir` and `--workspace` remain optional; claiming a `VERIFIED` artifact still requires `--workspace`.
 
 ### Single-profile fallback extraction
 
@@ -93,5 +126,7 @@ Section 15 is never copied; the pack carries only the mode, contract revision, a
 ## Fallback and reuse
 
 - If the script is unavailable, pass the mapped contract sections and named references directly. Do not silently widen the brief to the whole repository.
-- Reuse a validated artifact only when its recorded `sha256:<short>` matches the current file and the contract revision is unchanged. A mismatch is stale: rerun the owning specialist before continuing.
+- Reuse a validated artifact only when its recorded `sha256:<short>` matches the current file hash, the workspace was supplied (`VERIFIED`), and the contract revision is unchanged. Otherwise it is stale or unverified: rerun the owning specialist before continuing; without `--workspace` artifacts remain `UNVERIFIED` and are never reused.
+- If a task-graph or artifact declaration is invalid, do not fall back to filtering or reuse by hand; fix the contract declaration and rerun `context-pack.js`, which fails closed.
+- Cache hits never override failed validation; corrupt, mismatched, or stale entries force a fresh pack, and cache writes are best-effort only.
 - A worker that needs a path outside its pack stops and reports the need instead of editing it. The orchestrator decides whether to widen ownership, re-approve, or split the task.

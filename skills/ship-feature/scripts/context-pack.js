@@ -34,6 +34,17 @@ const DEFAULT_ROLE_MAX_BYTES = {
   qa: 16000,
   specialist: 12000,
 };
+const CACHE_SCHEMA_VERSION = 4;
+const GENERATOR_VERSION = 'context-pack-v4';
+const VALID_ARTIFACT_KINDS = new Set(['research-report', 'ui-ux-spec', 'seo-spec']);
+const VALID_ARTIFACT_STATUSES = new Set(['NOT_STARTED', 'IN_PROGRESS', 'COMPLETED', 'BLOCKED', 'NOT_APPLICABLE', 'FAILED', 'INTERRUPTED']);
+const TASK_FIELD_ALIASES = {
+  dep: 'deps', deps: 'deps', dependency: 'deps', dependencies: 'deps',
+  path: 'paths', paths: 'paths',
+  ac: 'ac', acs: 'ac', acceptance: 'ac',
+  check: 'check', checks: 'check', completion: 'check',
+  reason: 'reason',
+};
 const AGENT_HEADINGS = {
   'pm-architect': 'PM & Architect',
   researcher: 'Researcher',
@@ -71,6 +82,27 @@ const USAGE = [
 
 function lf(value) {
   return String(value || '').replace(/^\uFEFF/, '').replace(/\r\n/g, '\n');
+}
+
+function sha256Hex(value) {
+  return crypto.createHash('sha256').update(String(value), 'utf8').digest('hex');
+}
+
+// Bind cache entries to the exact generator implementation, so an output-semantics
+// change invalidates old entries even when nobody remembers to bump a version.
+const GENERATOR_DIGEST = sha256Hex(fs.readFileSync(__filename, 'utf8'));
+
+function isWithinRoot(root, target) {
+  const rel = path.relative(root, target);
+  return rel === '' || (!rel.startsWith(`..${path.sep}`) && rel !== '..' && !path.isAbsolute(rel));
+}
+
+function artifactFileHash(text) {
+  return sha256Hex(lf(text).trim());
+}
+
+function normalizeTaskId(value) {
+  return String(value || '').replace(/^`|`$/g, '').trim().toUpperCase();
 }
 
 function splitContract(markdown) {
@@ -160,89 +192,277 @@ function isPurelyNotApplicable(body) {
 
 const VALID_MODES = new Set(['lean', 'standard', 'full']);
 
-function filterTaskGraphForRole(sectionBody, role, requestedTasks = []) {
-  const owner = role === 'backend' ? 'backend-engineer' : (role === 'frontend' ? 'frontend-engineer' : null);
-  const reqIds = [...new Set(listOption(requestedTasks).map((id) => id.toUpperCase()))];
-  if (!owner && reqIds.length === 0) {
-    return { ok: true, text: sectionBody, selectedTasks: [], dependencyTasks: [], taskPaths: [], taskAcs: [], unknownDependencies: [] };
-  }
+function parseTaskGraphSection(sectionBody) {
   const lines = lf(sectionBody || '').split('\n');
-  const taskRows = [];
-  for (const line of lines) {
-    const trimmed = line.trim();
-    if (/^[-*]\s+/.test(trimmed) && trimmed.includes('|')) {
-      const clean = trimmed.replace(/^[-*]\s+/, '').replace(/^`+|`+$/g, '').trim();
-      const parts = clean.split('|').map((s) => s.trim());
-      if (parts.length >= 3) {
-        const id = parts[0].replace(/^`|`$/g, '').trim().toUpperCase();
-        const rowOwner = parts[1].replace(/^`|`$/g, '').replace(/^ship-feature:/i, '').trim();
-        const depSeg = parts.slice(2).find((p) => /^deps?\s*:/i.test(p)) || '';
-        const deps = depSeg
-          .replace(/^deps?\s*:/i, '')
-          .split(/[;,]/)
-          .map((s) => s.replace(/^`|`$/g, '').trim().toUpperCase())
-          .filter((s) => s && s !== 'NONE' && s !== 'N/A' && s !== '-');
-        const pathSeg = parts.slice(2).find((p) => /^paths?\s*:/i.test(p)) || '';
-        const paths = pathSeg
-          .replace(/^paths?\s*:/i, '')
-          .split(/[;,]/)
-          .map((s) => s.replace(/^`|`$/g, '').trim())
-          .filter((s) => s && !/^(?:none|n\/a|-)$/i.test(s));
-        const acSeg = parts.slice(2).find((p) => /^acs?\s*:/i.test(p)) || '';
-        const acs = [...acSeg.matchAll(/\bAC-(?:(?:UX|SEO)-)?\d+\b/gi)].map((m) => m[0].toUpperCase());
-        taskRows.push({ line, id, owner: rowOwner, deps, paths, acs });
+  const tasks = [];
+  const errors = [];
+  let sawHeader = false;
+  let sawRows = false;
+  let mode = 'none';
+
+  for (let lineIndex = 0; lineIndex < lines.length; lineIndex += 1) {
+    const line = lines[lineIndex].trim();
+    if (!line) continue;
+    if (/^Specialist dependencies:\s*$/i.test(line)) { mode = 'specialist'; continue; }
+    if (/^Task graph:\s*$/i.test(line)) { mode = 'task'; sawHeader = true; continue; }
+    if (/^#{1,6}\s/.test(line)) { mode = 'other'; continue; }
+    if (!/^[-*]\s+/.test(line)) {
+      if (/^[A-Za-z][A-Za-z0-9 /_-]*:\s*/.test(line)) mode = 'other';
+      continue;
+    }
+    const content = line.replace(/^[-*]\s+/, '').trim();
+    if (mode === 'specialist') continue;
+    if (mode === 'task' || content.includes('|')) {
+      mode = 'task';
+      sawRows = true;
+      const parsed = parseTaskRow(content, lineIndex);
+      if (!parsed.ok) errors.push(parsed.error);
+      else tasks.push(parsed.task);
+    }
+  }
+
+  if (errors.length > 0) {
+    return { ok: false, present: sawHeader || sawRows, error: `TASK_GRAPH_INVALID: ${errors[0]}`, errors };
+  }
+  if (sawHeader && !sawRows) {
+    return { ok: false, present: true, error: 'TASK_GRAPH_INVALID: Task graph is empty; no context filtering was applied.' };
+  }
+  if (!sawRows) return { ok: true, present: false, legacy: true, tasks: [] };
+
+  const byId = new Map();
+  for (const task of tasks) {
+    if (byId.has(task.id)) {
+      const prev = byId.get(task.id);
+      return {
+        ok: false,
+        present: true,
+        error: `TASK_GRAPH_INVALID: duplicate task ID "${task.id}"${prev.owner !== task.owner ? ` (conflicting owners ${prev.owner} and ${task.owner})` : ''}.`,
+      };
+    }
+    byId.set(task.id, task);
+  }
+
+  const unknownDependencies = [];
+  for (const task of tasks) {
+    for (const depId of task.deps) {
+      if (!byId.has(depId)) unknownDependencies.push({ taskId: task.id, dependencyId: depId });
+    }
+  }
+  if (unknownDependencies.length > 0) {
+    const desc = unknownDependencies.map((u) => `${u.taskId}->${u.dependencyId}`).join(', ');
+    return {
+      ok: false,
+      present: true,
+      error: `TASK_GRAPH_INVALID: Section 12 Task graph references unknown dependency: ${desc}`,
+      unknownDependencies,
+    };
+  }
+
+  const state = new Map();
+  const stack = [];
+  function visit(id) {
+    state.set(id, 1);
+    stack.push(id);
+    for (const depId of byId.get(id).deps) {
+      const depState = state.get(depId) || 0;
+      if (depState === 1) {
+        const start = stack.indexOf(depId);
+        return [...stack.slice(start), depId];
+      }
+      if (depState === 0) {
+        const cycle = visit(depId);
+        if (cycle) return cycle;
+      }
+    }
+    stack.pop();
+    state.set(id, 2);
+    return null;
+  }
+  for (const task of tasks) {
+    if ((state.get(task.id) || 0) === 0) {
+      const cycle = visit(task.id);
+      if (cycle) {
+        return {
+          ok: false,
+          present: true,
+          error: `TASK_GRAPH_INVALID: Section 12 Task graph contains a circular dependency: ${cycle.join(' -> ')}. No context filtering was applied.`,
+          cycle,
+        };
       }
     }
   }
-  if (taskRows.length === 0) {
+
+  return { ok: true, present: true, legacy: false, tasks, byId };
+}
+
+function parseTaskRow(content, lineIndex) {
+  const parts = content.split('|').map((s) => s.trim());
+  if (parts.length < 2) return { ok: false, error: `malformed task graph row "${content}" (expected id | owner | fields)` };
+  if (parts.some((p) => p === '')) return { ok: false, error: `malformed task graph row "${content}" (empty segment)` };
+  const rawId = parts[0].replace(/^`|`$/g, '').trim();
+  if (!/^T\d+$/i.test(rawId)) return { ok: false, error: `task graph row has invalid task ID "${parts[0]}" (expected T1, T2, ...)` };
+  const id = normalizeTaskId(rawId);
+  const owner = parts[1].replace(/^`|`$/g, '').replace(/^ship-feature:/i, '').trim();
+  if (!owner) return { ok: false, error: `task ${id} has an empty owner` };
+  if (!Object.prototype.hasOwnProperty.call(AGENT_HEADINGS, owner)) {
+    return { ok: false, error: `task ${id} names unknown owner agent "${owner}"` };
+  }
+  const fields = {};
+  const fieldSources = {};
+  for (const seg of parts.slice(2)) {
+    const kv = /^([A-Za-z][A-Za-z_-]*)\s*:\s*(.*)$/.exec(seg);
+    if (!kv) return { ok: false, error: `task ${id} has malformed segment "${seg}" (expected key: value)` };
+    const rawKey = kv[1].toLowerCase();
+    const key = TASK_FIELD_ALIASES[rawKey];
+    if (!key) return { ok: false, error: `task ${id} has unknown field "${kv[1]}"` };
+    if (Object.prototype.hasOwnProperty.call(fields, key)) {
+      return { ok: false, error: `task ${id} declares duplicate "${key}" field via "${fieldSources[key]}" and "${rawKey}"` };
+    }
+    fields[key] = kv[2].trim();
+    fieldSources[key] = rawKey;
+  }
+
+  let deps = [];
+  if (Object.prototype.hasOwnProperty.call(fields, 'deps')) {
+    const parsed = parseTaskDependencies(fields.deps, id);
+    if (!parsed.ok) return parsed;
+    deps = parsed.deps;
+  }
+
+  if (!Object.prototype.hasOwnProperty.call(fields, 'paths')) return { ok: false, error: `task ${id} is missing required paths: declaration` };
+  const reason = fields.reason || '';
+  const parsedPaths = parseTaskPaths(fields.paths, id, reason);
+  if (!parsedPaths.ok) return parsedPaths;
+
+  if (!Object.prototype.hasOwnProperty.call(fields, 'ac')) return { ok: false, error: `task ${id} is missing required ac: declaration` };
+  const parsedAcs = parseTaskAcceptanceCriteria(fields.ac, id);
+  if (!parsedAcs.ok) return parsedAcs;
+
+  if (!Object.prototype.hasOwnProperty.call(fields, 'check')) return { ok: false, error: `task ${id} is missing required check: declaration` };
+  const check = String(fields.check || '').trim();
+  if (!check || /^<.*>$/.test(check) || /^(?:none|n\/a|tbd|not[_\s-]?applicable)$/i.test(check)) {
+    return { ok: false, error: `task ${id} has an empty or placeholder completion check` };
+  }
+
+  return {
+    ok: true,
+    task: { id, owner, deps, paths: parsedPaths.paths, nonWriting: parsedPaths.nonWriting, acs: parsedAcs.acs, check, reason, lineIndex },
+  };
+}
+
+function parseTaskDependencies(value, taskId) {
+  const raw = String(value || '').trim();
+  if (!raw) return { ok: false, error: `task ${taskId} has an empty deps: declaration` };
+  if (/^(?:none|n\/a|-)$/i.test(raw)) return { ok: true, deps: [] };
+  const seen = new Set();
+  const deps = [];
+  for (const part of raw.split(/[;,]/)) {
+    const token = part.replace(/^`|`$/g, '').trim();
+    if (!token) return { ok: false, error: `task ${taskId} has a malformed dependency list` };
+    if (!/^T\d+$/i.test(token)) return { ok: false, error: `task ${taskId} has invalid dependency ID "${token}"` };
+    const depId = normalizeTaskId(token);
+    if (seen.has(depId)) return { ok: false, error: `task ${taskId} lists duplicate dependency "${depId}"` };
+    seen.add(depId);
+    deps.push(depId);
+  }
+  return { ok: true, deps };
+}
+
+function parseTaskPaths(value, taskId, reason) {
+  const raw = String(value || '').trim();
+  if (!raw) return { ok: false, error: `task ${taskId} has an empty paths: declaration` };
+  if (/^(?:none|n\/a|not[_\s-]?applicable)$/i.test(raw)) {
+    if (!reason.trim() || /^(?:none|n\/a|not[_\s-]?applicable)$/i.test(reason.trim())) {
+      return { ok: false, error: `task ${taskId} declares paths: none without an explicit non-writing reason` };
+    }
+    return { ok: true, paths: [], nonWriting: true };
+  }
+  const seen = new Set();
+  const paths = [];
+  for (const part of raw.split(/[;,]/)) {
+    const token = part.replace(/^`|`$/g, '').trim();
+    if (!token) return { ok: false, error: `task ${taskId} has a malformed path list` };
+    if (/^(?:tbd|\.{3}|<.*>)$/i.test(token)) return { ok: false, error: `task ${taskId} has placeholder path "${token}"` };
+    if (/[\u0000-\u001f\u007f]/.test(token)) return { ok: false, error: `task ${taskId} has a path with control characters` };
+    if (path.isAbsolute(token) || /^[A-Za-z]:[\\/]/.test(token) || /^\\\\/.test(token) || token.includes('\\')) {
+      return { ok: false, error: `task ${taskId} has an unsafe absolute or non-portable path "${token}"` };
+    }
+    const segments = token.split('/');
+    if (segments.includes('..')) return { ok: false, error: `task ${taskId} has a traversal path "${token}"` };
+    const normalized = segments.filter((s) => s && s !== '.').join('/');
+    if (!normalized) return { ok: false, error: `task ${taskId} has an invalid path "${token}"` };
+    if (seen.has(normalized)) return { ok: false, error: `task ${taskId} declares duplicate path "${token}"` };
+    seen.add(normalized);
+    paths.push(token);
+  }
+  if (paths.length === 0) return { ok: false, error: `task ${taskId} has no concrete paths declared` };
+  return { ok: true, paths, nonWriting: false };
+}
+
+function parseTaskAcceptanceCriteria(value, taskId) {
+  const raw = String(value || '').trim();
+  if (!raw) return { ok: false, error: `task ${taskId} has an empty ac: declaration` };
+  const matches = [...raw.matchAll(/\bAC-(?:(?:UX|SEO)-)?\d+\b/gi)].map((m) => m[0].toUpperCase());
+  if (matches.length === 0) return { ok: false, error: `task ${taskId} has no valid AC identifier` };
+  const leftover = raw.replace(/\bAC-(?:(?:UX|SEO)-)?\d+\b/gi, '').replace(/[;,\s`]+/g, '');
+  if (leftover) return { ok: false, error: `task ${taskId} has a malformed AC list` };
+  const seen = new Set();
+  const acs = [];
+  for (const ac of matches) {
+    if (seen.has(ac)) return { ok: false, error: `task ${taskId} lists duplicate acceptance criterion "${ac}"` };
+    seen.add(ac);
+    acs.push(ac);
+  }
+  return { ok: true, acs };
+}
+
+function filterTaskGraphForRole(sectionBody, role, requestedTasks = [], parsedGraph = null) {
+  const graph = parsedGraph || parseTaskGraphSection(sectionBody);
+  if (!graph.ok) return { ok: false, error: graph.error, unknownDependencies: graph.unknownDependencies || [] };
+  const reqIds = [...new Set(listOption(requestedTasks).map((id) => id.toUpperCase()))];
+  if (graph.legacy) {
     if (reqIds.length > 0) {
-      return { ok: false, error: `Requested task(s) not found in section 12 Task graph: ${reqIds.join(', ')}` };
+      return { ok: false, error: `TASK_GRAPH_INVALID: Requested task(s) not found in section 12 Task graph: ${reqIds.join(', ')}` };
     }
     return { ok: true, text: sectionBody, selectedTasks: [], dependencyTasks: [], taskPaths: [], taskAcs: [], unknownDependencies: [] };
   }
-
-  const byId = new Map(taskRows.map((row) => [row.id, row]));
-  const keepIds = new Set();
-  const seedIds = new Set();
-  const queue = [];
-
+  const owner = role === 'backend' ? 'backend-engineer' : (role === 'frontend' ? 'frontend-engineer' : null);
+  const byId = graph.byId || new Map(graph.tasks.map((task) => [task.id, task]));
+  if (reqIds.length === 0 && !owner) {
+    return { ok: true, text: sectionBody, selectedTasks: [], dependencyTasks: [], taskPaths: [], taskAcs: [], unknownDependencies: [] };
+  }
   if (reqIds.length > 0) {
     const missingReq = reqIds.filter((id) => !byId.has(id));
     if (missingReq.length > 0) {
-      return { ok: false, error: `Requested task(s) not found in section 12 Task graph: ${missingReq.join(', ')}` };
+      return { ok: false, error: `TASK_GRAPH_INVALID: Requested task(s) not found in section 12 Task graph: ${missingReq.join(', ')}` };
     }
+  }
+
+  const keepIds = new Set();
+  const seedIds = new Set();
+  const queue = [];
+  if (reqIds.length > 0) {
     for (const id of reqIds) {
       seedIds.add(id);
       keepIds.add(id);
       queue.push(id);
     }
   } else {
-    for (const row of taskRows) {
-      if (row.owner === owner) {
-        seedIds.add(row.id);
-        keepIds.add(row.id);
-        queue.push(row.id);
+    for (const task of graph.tasks) {
+      if (task.owner === owner) {
+        seedIds.add(task.id);
+        keepIds.add(task.id);
+        queue.push(task.id);
       }
     }
   }
 
-  // Compute full transitive dependency closure with cycle guard and detect unknown dependencies.
-  const unknownDependencies = [];
-  const seenUnknown = new Set();
   const visited = new Set(queue);
   while (queue.length > 0) {
     const curId = queue.shift();
     const cur = byId.get(curId);
     if (!cur) continue;
     for (const depId of cur.deps) {
-      if (!byId.has(depId)) {
-        const key = `${curId}->${depId}`;
-        if (!seenUnknown.has(key)) {
-          seenUnknown.add(key);
-          unknownDependencies.push({ taskId: curId, dependencyId: depId });
-        }
-        continue;
-      }
       keepIds.add(depId);
       if (!visited.has(depId)) {
         visited.add(depId);
@@ -251,29 +471,22 @@ function filterTaskGraphForRole(sectionBody, role, requestedTasks = []) {
     }
   }
 
-  if (unknownDependencies.length > 0) {
-    const desc = unknownDependencies.map((u) => `${u.taskId}->${u.dependencyId}`).join(', ');
-    return {
-      ok: false,
-      error: `Section 12 Task graph references unknown dependency: ${desc}`,
-      unknownDependencies,
-    };
-  }
-
   const selectedTasks = [...seedIds];
   const dependencyTasks = [...keepIds].filter((id) => !seedIds.has(id));
   const taskPaths = listOption(selectedTasks.flatMap((id) => (byId.get(id)?.paths || [])));
   const taskAcs = [...new Set(selectedTasks.flatMap((id) => (byId.get(id)?.acs || [])))];
 
-  if (keepIds.size === taskRows.length) {
+  if (keepIds.size === graph.tasks.length) {
     return { ok: true, text: sectionBody, selectedTasks, dependencyTasks, taskPaths, taskAcs, unknownDependencies: [] };
   }
+  const lines = lf(sectionBody || '').split('\n');
+  const taskLines = new Map(graph.tasks.map((task) => [task.lineIndex, task]));
   const keptLines = [];
   let omitted = 0;
-  for (const line of lines) {
-    const row = taskRows.find((r) => r.line === line);
-    if (!row) keptLines.push(line);
-    else if (keepIds.has(row.id)) keptLines.push(line);
+  for (let index = 0; index < lines.length; index += 1) {
+    const task = taskLines.get(index);
+    if (!task) keptLines.push(lines[index]);
+    else if (keepIds.has(task.id)) keptLines.push(lines[index]);
     else omitted += 1;
   }
   if (omitted > 0) keptLines.push(`- (${omitted} unrelated task(s) omitted; see contract section 12)`);
@@ -301,46 +514,182 @@ function filterAcceptanceCriteria(section13Body, targetAcIds, contractPath) {
   return { text: kept.join('\n').trim(), omittedCount };
 }
 
+function artifactKindIssue(kind) {
+  if (!kind) return 'empty artifact kind';
+  if (/[\u0000-\u001f\u007f]/.test(kind)) return 'artifact kind contains control characters';
+  if (kind.includes('/') || kind.includes('\\') || kind.includes('..')) return 'artifact kind contains a path separator or traversal segment';
+  if (path.isAbsolute(kind) || /^[A-Za-z]:/.test(kind) || /^\\\\/.test(kind)) return 'artifact kind is an absolute, drive, or UNC path';
+  if (!VALID_ARTIFACT_KINDS.has(kind)) return `unsupported artifact kind "${kind}"`;
+  return null;
+}
+
+function parseArtifactDeclaration(text) {
+  let rest = String(text || '').trim().replace(/^[-*]\s+/, '').trim();
+  if (/^(?:none|n\/a|not[_ -]?applicable)$/i.test(rest)) return { ok: true, skip: true };
+  let parts = rest.split('|').map((s) => s.trim());
+  if (parts.length < 2) {
+    const kv = /^([A-Za-z][A-Za-z0-9 _-]*)\s*:\s*(.+)$/.exec(rest);
+    if (!kv) return { ok: false, state: 'NOT_REUSABLE', error: `malformed artifact declaration "${rest.slice(0, 80)}"` };
+    parts = [kv[1], kv[2]];
+  }
+  if (parts.some((part) => part === '')) {
+    return { ok: false, state: 'NOT_REUSABLE', error: `malformed artifact declaration "${rest.slice(0, 80)}" (empty field)` };
+  }
+  const kind = parts[0].replace(/^`|`$/g, '').trim().toLowerCase();
+  const status = parts[1].split(/\s+/)[0].replace(/[;,:.()]+$/, '').toUpperCase();
+  const detail = parts.slice(2).join(' | ').trim();
+  const kindIssue = artifactKindIssue(kind);
+  if (kindIssue) {
+    const state = /path|separator|traversal|absolute|drive|UNC|control/i.test(kindIssue) ? 'INVALID_PATH' : 'NOT_REUSABLE';
+    return { ok: false, state, error: `${kindIssue} (declaration "${rest.slice(0, 80)}")` };
+  }
+  if (!VALID_ARTIFACT_STATUSES.has(status)) {
+    return { ok: false, state: 'NOT_REUSABLE', error: `artifact ${kind} has unknown status "${parts[1]}"` };
+  }
+  const hashToken = /\bsha256:([^\s|,;)]*)/i.exec(detail);
+  let recordedHash = null;
+  if (hashToken) {
+    if (!/^[a-f0-9]{6,64}$/i.test(hashToken[1])) {
+      return { ok: false, state: 'NOT_REUSABLE', error: `artifact ${kind} has malformed sha256 hash "${hashToken[0]}"` };
+    }
+    recordedHash = hashToken[1].toLowerCase();
+  }
+  if (status === 'COMPLETED' && !recordedHash) {
+    return { ok: false, state: 'NOT_REUSABLE', error: `artifact ${kind} is COMPLETED without a valid sha256:<6-64 hex> hash` };
+  }
+  return { ok: true, skip: false, declaration: { kind, status, detail, recordedHash } };
+}
+
+// Parse the Workflow State Artifacts block without trusting contract text as a path source.
+// Malformed, duplicate, unsupported, and escaping declarations fail closed; missing/mismatched
+// files are non-fatal stale evidence; an omitted workspace can never produce a VERIFIED claim.
 function extractReusableArtifacts(contractText, workspaceDir = '') {
   const src = lf(contractText || '');
   const wsCut = src.search(/^(?:###\s+Workflow State|##\s+15\.\s+Workflow State)\b/im);
-  if (wsCut === -1) return { reused: [], stale: [] };
+  const result = { ok: true, present: false, artifacts: [], reused: [], stale: [], invalidArtifacts: [], unverifiedArtifacts: [], diagnostics: [] };
+  if (wsCut === -1) return result;
   const wsLines = src.slice(wsCut).split('\n');
+  const declarations = [];
   let inArtifacts = false;
-  const reused = [];
-  const stale = [];
   for (const raw of wsLines) {
     const line = raw.trim();
-    if (!inArtifacts) {
-      if (/^Artifacts:\s*$/i.test(line)) inArtifacts = true;
+    if (!line) continue;
+    if (/^#{1,6}\s/.test(line)) {
+      if (inArtifacts) break;
       continue;
     }
-    if (!line) continue;
-    if (/^[A-Za-z][A-Za-z0-9 _-]*:\s*/.test(line) && !/^[-*]/.test(line)) break;
-    if (!/^[-*]/.test(line)) continue;
-    const parts = line.replace(/^[-*]\s+/, '').split('|').map((s) => s.trim());
-    if (parts.length < 3) continue;
-    const kind = parts[0].replace(/^`|`$/g, '').trim();
-    const status = parts[1].toUpperCase();
-    const hashMatch = /^sha256:([a-f0-9]{12})$/i.exec(parts[2]);
-    if (status !== 'COMPLETED' || !hashMatch) continue;
-    const recordedHash = hashMatch[1].toLowerCase();
-    const relPath = `docs/${kind}.md`;
-    if (workspaceDir) {
-      const fullPath = path.join(path.resolve(workspaceDir), relPath);
-      if (!fs.existsSync(fullPath)) {
-        stale.push({ kind, path: relPath, reason: 'missing on disk' });
-        continue;
-      }
-      const actualHash = crypto.createHash('sha256').update(lf(fs.readFileSync(fullPath, 'utf8')).trim(), 'utf8').digest('hex').slice(0, 12);
-      if (actualHash !== recordedHash) {
-        stale.push({ kind, path: relPath, recordedHash, actualHash, reason: 'sha256 mismatch' });
-        continue;
-      }
+    const artifactHeader = /^Artifacts?:\s*(.*)$/i.exec(line);
+    if (artifactHeader) {
+      inArtifacts = true;
+      result.present = true;
+      if (artifactHeader[1].trim()) declarations.push(artifactHeader[1].trim());
+      continue;
     }
-    reused.push({ kind, path: relPath, sha256: recordedHash });
+    if (!inArtifacts) continue;
+    if (/^[A-Za-z][A-Za-z0-9 _/-]*:\s*/.test(line) && !/^[-*]/.test(line)) break;
+    if (/^[-*]\s+/.test(line) || line.includes('|')) {
+      declarations.push(line.replace(/^[-*]\s+/, '').trim());
+      continue;
+    }
+    return { ...result, ok: false, error: `ARTIFACT_INVALID: malformed artifact declaration "${line.slice(0, 80)}"` };
   }
-  return { reused, stale };
+
+  const parsed = [];
+  for (const text of declarations) {
+    const item = parseArtifactDeclaration(text);
+    if (!item.ok) {
+      const invalid = { kind: null, state: item.state || 'NOT_REUSABLE', reason: item.error, declaration: text.slice(0, 120) };
+      return { ...result, ok: false, invalidArtifacts: [invalid], error: `ARTIFACT_INVALID: ${item.error}` };
+    }
+    if (item.skip) continue;
+    parsed.push(item.declaration);
+  }
+
+  const seen = new Set();
+  for (const declaration of parsed) {
+    if (seen.has(declaration.kind)) {
+      const invalid = { kind: declaration.kind, state: 'NOT_REUSABLE', reason: 'duplicate artifact declaration' };
+      return { ...result, ok: false, invalidArtifacts: [invalid], error: `ARTIFACT_INVALID: duplicate artifact declaration for ${declaration.kind}` };
+    }
+    seen.add(declaration.kind);
+  }
+
+  let lexicalRoot = null;
+  let realRoot = null;
+  if (workspaceDir) {
+    lexicalRoot = path.resolve(workspaceDir);
+    try {
+      if (!fs.statSync(lexicalRoot).isDirectory()) {
+        return { ...result, ok: false, error: `ARTIFACT_INVALID: workspace is not a directory: ${workspaceDir}` };
+      }
+      realRoot = fs.realpathSync(lexicalRoot);
+    } catch {
+      return { ...result, ok: false, error: `ARTIFACT_INVALID: workspace not found: ${workspaceDir}` };
+    }
+  }
+
+  for (const declaration of parsed) {
+    const { kind, status, recordedHash } = declaration;
+    const relPath = `docs/${kind}.md`;
+    if (status !== 'COMPLETED') {
+      result.artifacts.push({ kind, status, path: relPath, state: 'NOT_REUSABLE', reason: `status ${status}` });
+      result.diagnostics.push(`${kind}: ${status} is not reusable context`);
+      continue;
+    }
+    if (!workspaceDir) {
+      const unverified = { kind, status, path: relPath, recordedHash, state: 'UNVERIFIED', reason: 'workspace not supplied; hash cannot be independently verified' };
+      result.artifacts.push(unverified);
+      result.unverifiedArtifacts.push(unverified);
+      result.diagnostics.push(`${kind}: UNVERIFIED because --workspace was not supplied`);
+      continue;
+    }
+    const fullPath = path.resolve(lexicalRoot, relPath);
+    if (!isWithinRoot(lexicalRoot, fullPath)) {
+      const invalid = { kind, status, path: relPath, recordedHash, state: 'OUTSIDE_WORKSPACE', reason: 'lexical path escapes the workspace' };
+      return { ...result, ok: false, invalidArtifacts: [invalid], error: `ARTIFACT_INVALID: ${kind} resolves outside the workspace` };
+    }
+    let realFile = null;
+    try {
+      const stat = fs.statSync(fullPath);
+      if (!stat.isFile()) {
+        const invalid = { kind, status, path: relPath, recordedHash, state: 'INVALID_PATH', reason: 'artifact path is not a regular file' };
+        return { ...result, ok: false, invalidArtifacts: [invalid], error: `ARTIFACT_INVALID: ${relPath} is not a regular file` };
+      }
+      realFile = fs.realpathSync(fullPath);
+    } catch (error) {
+      if (error && (error.code === 'ENOENT' || error.code === 'ENOTDIR')) {
+        const stale = { kind, status, path: relPath, recordedHash, state: 'MISSING', reason: 'missing on disk' };
+        result.artifacts.push(stale);
+        result.stale.push(stale);
+        continue;
+      }
+      const invalid = { kind, status, path: relPath, recordedHash, state: 'INVALID_PATH', reason: `cannot resolve artifact path: ${error && error.code ? error.code : 'UNKNOWN'}` };
+      return { ...result, ok: false, invalidArtifacts: [invalid], error: `ARTIFACT_INVALID: cannot resolve ${relPath}` };
+    }
+    if (!isWithinRoot(realRoot, realFile)) {
+      const invalid = { kind, status, path: relPath, recordedHash, state: 'SYMLINK_ESCAPE', reason: 'canonical path escapes the workspace' };
+      return { ...result, ok: false, invalidArtifacts: [invalid], error: `ARTIFACT_INVALID: ${relPath} resolves outside the workspace through a symlink` };
+    }
+    let actualHash;
+    try {
+      actualHash = artifactFileHash(fs.readFileSync(realFile, 'utf8'));
+    } catch {
+      const stale = { kind, status, path: relPath, recordedHash, state: 'MISSING', reason: 'unreadable on disk' };
+      result.artifacts.push(stale);
+      result.stale.push(stale);
+      continue;
+    }
+    if (!actualHash.startsWith(recordedHash)) {
+      const stale = { kind, status, path: relPath, recordedHash, actualHash, state: 'STALE', reason: 'sha256 mismatch' };
+      result.artifacts.push(stale);
+      result.stale.push(stale);
+      continue;
+    }
+    const verified = { kind, status, path: relPath, recordedHash, actualHash, sha256: recordedHash, state: 'VERIFIED' };
+    result.artifacts.push(verified);
+    result.reused.push({ kind, path: relPath, sha256: recordedHash, state: 'VERIFIED' });
+  }
+  return result;
 }
 
 function extractAgentProfile({ agent, rolesFile = path.join(__dirname, '..', 'references', 'agent-roles.md') }) {
@@ -421,6 +770,83 @@ function compactWhitespace(text) {
   return out.join('\n');
 }
 
+function cacheInputState({ role, contractText, contractPath, objective, paths, refs, focus, tasks, mode, compact, effectiveBudget, reuseInfo }) {
+  const artifactState = {
+    reused: [...(reuseInfo.reused || [])].map(({ kind, path: artifactPath, sha256 }) => ({ kind, path: artifactPath, sha256 })).sort((a, b) => JSON.stringify(a).localeCompare(JSON.stringify(b))),
+    stale: [...(reuseInfo.stale || [])].map(({ kind, path: artifactPath, recordedHash, actualHash, reason }) => ({ kind, path: artifactPath, recordedHash: recordedHash || null, actualHash: actualHash || null, reason })).sort((a, b) => JSON.stringify(a).localeCompare(JSON.stringify(b))),
+    unverified: [...(reuseInfo.unverifiedArtifacts || [])].map(({ kind, path: artifactPath, recordedHash }) => ({ kind, path: artifactPath, recordedHash: recordedHash || null })).sort((a, b) => JSON.stringify(a).localeCompare(JSON.stringify(b))),
+    artifacts: [...(reuseInfo.artifacts || [])].map(({ kind, status, state, recordedHash, actualHash }) => ({ kind, status, state, recordedHash: recordedHash || null, actualHash: actualHash || null })).sort((a, b) => JSON.stringify(a).localeCompare(JSON.stringify(b))),
+  };
+  return {
+    role,
+    contractText: lf(contractText || ''),
+    contractPath: String(contractPath || ''),
+    objective: String(objective || ''),
+    paths: [...paths],
+    refs: [...refs],
+    focus: [...focus],
+    tasks: [...tasks],
+    mode: String(mode || ''),
+    compact,
+    effectiveBudget,
+    artifacts: artifactState,
+  };
+}
+
+function cacheInputDigest(inputs) {
+  return `sha256:${sha256Hex(JSON.stringify(inputs))}`;
+}
+
+function readCacheEntry(cacheFile, expected) {
+  if (!fs.existsSync(cacheFile)) return { hit: false, reason: 'CACHE_NOT_FOUND' };
+  let raw;
+  try {
+    raw = fs.readFileSync(cacheFile, 'utf8');
+  } catch {
+    return { hit: false, reason: 'CACHE_READ_ERROR' };
+  }
+  let cached;
+  try {
+    cached = JSON.parse(raw);
+  } catch {
+    return { hit: false, reason: 'INVALID_JSON' };
+  }
+  if (!cached || typeof cached !== 'object' || Array.isArray(cached)) return { hit: false, reason: 'INVALID_JSON' };
+  if (cached.cacheSchemaVersion !== CACHE_SCHEMA_VERSION) return { hit: false, reason: 'SCHEMA_MISMATCH' };
+  if (cached.generatorVersion !== GENERATOR_VERSION || cached.generatorDigest !== `sha256:${GENERATOR_DIGEST}`) {
+    return { hit: false, reason: 'GENERATOR_MISMATCH' };
+  }
+  if (cached.inputDigest !== expected.inputDigest || cached.role !== expected.role) return { hit: false, reason: 'INPUT_MISMATCH' };
+  if (cached.ok !== true || typeof cached.markdown !== 'string' || !Number.isInteger(cached.bytes) || !Array.isArray(cached.sections)
+    || !Array.isArray(cached.focus) || !cached.adaptive || typeof cached.adaptive !== 'object') {
+    return { hit: false, reason: 'INVALID_JSON' };
+  }
+  const digest = sha256Hex(cached.markdown);
+  if (cached.markdownDigest !== `sha256:${digest}` || cached.sha256 !== digest.slice(0, 12) || cached.bytes !== Buffer.byteLength(cached.markdown, 'utf8')) {
+    return { hit: false, reason: 'MARKDOWN_HASH_MISMATCH' };
+  }
+  const same = (a, b) => JSON.stringify(a) === JSON.stringify(b);
+  if (!same(cached.adaptive.reusedArtifacts || [], expected.reuseInfo.reused || [])
+    || !same(cached.adaptive.staleArtifacts || [], expected.reuseInfo.stale || [])
+    || !same(cached.adaptive.unverifiedArtifacts || [], expected.reuseInfo.unverifiedArtifacts || [])) {
+    return { hit: false, reason: 'ARTIFACT_STALE' };
+  }
+  return { hit: true, entry: cached };
+}
+
+function writeCacheEntryAtomic(cacheFile, entry) {
+  const tempFile = path.join(path.dirname(cacheFile), `.${path.basename(cacheFile)}.${process.pid}.${crypto.randomBytes(6).toString('hex')}.tmp`);
+  try {
+    fs.mkdirSync(path.dirname(cacheFile), { recursive: true });
+    fs.writeFileSync(tempFile, JSON.stringify(entry), { encoding: 'utf8', flag: 'wx' });
+    fs.renameSync(tempFile, cacheFile);
+    return 'WRITTEN';
+  } catch {
+    try { fs.unlinkSync(tempFile); } catch { /* temp cleanup is best-effort */ }
+    return 'FAILED';
+  }
+}
+
 function buildContextPack({
   role,
   contractText,
@@ -441,46 +867,17 @@ function buildContextPack({
     return { ok: false, error: `Unknown role "${role || ''}". Use ${ROLES.join(', ')}.` };
   }
   role = resolvedRole;
-  const dedupedPaths = listOption(paths);
-  const dedupedRefs = listOption(refs);
-  const requestedTasks = [...new Set(listOption(tasks).map((id) => id.toUpperCase()))];
-  const effectiveBudget = maxBytes > 0 ? maxBytes : (DEFAULT_ROLE_MAX_BYTES[role] || 24000);
-  const reuseInfo = extractReusableArtifacts(contractText, workspaceDir);
-  let cacheFile = '';
-  if (cacheDir) {
-    const cacheKey = crypto.createHash('sha256').update(JSON.stringify({
-      role,
-      contractText: lf(contractText || ''),
-      contractPath,
-      objective,
-      paths: dedupedPaths,
-      refs: dedupedRefs,
-      focus: [...new Set(listOption(focus).map((id) => id.toUpperCase()))],
-      tasks: requestedTasks,
-      reused: reuseInfo.reused,
-      stale: reuseInfo.stale,
-      mode: String(mode || '').trim().toLowerCase(),
-      compact: compact === undefined ? 'auto' : Boolean(compact),
-      effectiveBudget,
-    }), 'utf8').digest('hex').slice(0, 16);
-    cacheFile = path.join(path.resolve(cacheDir), `cp-${role}-${cacheKey}.json`);
-    if (fs.existsSync(cacheFile)) {
-      try {
-        const cached = JSON.parse(fs.readFileSync(cacheFile, 'utf8'));
-        if (cached && cached.ok === true && typeof cached.markdown === 'string') {
-          return { ...cached, cacheHit: true };
-        }
-      } catch {
-        // Corrupt cache entry: rebuild deterministically.
-      }
-    }
-  }
   if (mode !== '' && mode !== undefined && mode !== null) {
     const normArgMode = String(mode).trim().toLowerCase();
     if (!VALID_MODES.has(normArgMode)) {
       return { ok: false, error: `Invalid mode "${mode}". Use lean, standard, or full.` };
     }
   }
+  const dedupedPaths = listOption(paths);
+  const dedupedRefs = listOption(refs);
+  const requestedTasks = [...new Set(listOption(tasks).map((id) => id.toUpperCase()))];
+  const effectiveBudget = maxBytes > 0 ? maxBytes : (DEFAULT_ROLE_MAX_BYTES[role] || 24000);
+
   const sections = splitContract(contractText);
   if (sections.size < 15) {
     return { ok: false, error: `Contract must have 15 numbered sections; found ${sections.size}.` };
@@ -492,6 +889,13 @@ function buildContextPack({
   }
 
   const state = stateSummary(contractText);
+  const rawContractMode = state.Mode ? state.Mode.split(/[\s|]+/)[0].trim().toLowerCase() : '';
+  if (!mode && rawContractMode && !VALID_MODES.has(rawContractMode)) {
+    return { ok: false, error: `Invalid contract Mode "${state.Mode}". Use lean, standard, or full.` };
+  }
+  const effectiveMode = String(mode || rawContractMode || 'standard').trim().toLowerCase();
+  const useCompact = compact === true ? true : (compact === false ? false : effectiveMode === 'lean');
+
   const criteriaText = [
     sections.has(13) ? sections.get(13).body : '',
     sections.has(10) ? sections.get(10).body : '',
@@ -503,10 +907,26 @@ function buildContextPack({
     return { ok: false, error: `Focus acceptance criteria not found in contract sections 10 and 13: ${missingFocus.join(', ')}` };
   }
 
-  // Adaptive task/dependency/AC pre-filtering when --task is given (or role-filtered in compact mode).
+  // Fail-closed artifact verification happens before any cache lookup, so an invalid
+  // artifact declaration can never reuse a previous pack.
+  const reuseInfo = extractReusableArtifacts(contractText, workspaceDir);
+  if (!reuseInfo.ok) return { ok: false, error: reuseInfo.error };
+
+  // Validate the task graph whenever section 12 contains task rows/header, even
+  // without --task (compact backend/frontend filtering also depends on it).
+  const section12 = sections.get(12);
+  let parsedGraph = null;
+  if (section12) {
+    parsedGraph = parseTaskGraphSection(section12.body);
+    if (!parsedGraph.ok) return { ok: false, error: parsedGraph.error };
+  } else if (requestedTasks.length > 0) {
+    return { ok: false, error: 'TASK_GRAPH_INVALID: --task requested but contract section 12 is missing. No context filtering was applied.' };
+  }
+
   let taskFilterResult = null;
-  if (requestedTasks.length > 0 && sections.has(12)) {
-    taskFilterResult = filterTaskGraphForRole(sections.get(12).body, role, requestedTasks);
+  const wantsTaskGraphFilter = Boolean(section12) && (requestedTasks.length > 0 || (useCompact && (role === 'backend' || role === 'frontend')));
+  if (wantsTaskGraphFilter) {
+    taskFilterResult = filterTaskGraphForRole(section12.body, role, requestedTasks, parsedGraph);
     if (!taskFilterResult.ok) return { ok: false, error: taskFilterResult.error };
   }
   const effectivePaths = dedupedPaths.length > 0
@@ -516,6 +936,48 @@ function buildContextPack({
     ...focusIds,
     ...(taskFilterResult ? taskFilterResult.taskAcs : []),
   ])];
+
+  const cacheEnabled = Boolean(cacheDir);
+  const cacheInputs = cacheInputState({
+    role,
+    contractText,
+    contractPath,
+    objective,
+    paths: dedupedPaths,
+    refs: dedupedRefs,
+    focus: focusIds,
+    tasks: requestedTasks,
+    mode: effectiveMode,
+    compact: useCompact,
+    effectiveBudget,
+    reuseInfo,
+  });
+  const inputDigest = cacheInputDigest(cacheInputs);
+  let cacheFile = '';
+  let cacheMissReason = null;
+  if (cacheEnabled) {
+    cacheFile = path.join(path.resolve(cacheDir), `cp-${role}-${inputDigest.replace(/^sha256:/, '').slice(0, 16)}.json`);
+    if (reuseInfo.stale.length > 0) {
+      cacheMissReason = 'ARTIFACT_STALE';
+    } else {
+      const cacheRead = readCacheEntry(cacheFile, { inputDigest, role, reuseInfo });
+      if (cacheRead.hit) {
+        return {
+          ...cacheRead.entry,
+          cacheEnabled: true,
+          cacheHit: true,
+          cacheMissReason: null,
+          cacheSchemaVersion: CACHE_SCHEMA_VERSION,
+          generatorVersion: GENERATOR_VERSION,
+          generatorDigest: `sha256:${GENERATOR_DIGEST}`,
+          inputDigest,
+          markdownDigest: `sha256:${sha256Hex(cacheRead.entry.markdown)}`,
+          cacheWriteStatus: 'HIT',
+        };
+      }
+      cacheMissReason = cacheRead.reason;
+    }
+  }
 
   const output = [];
   output.push(`# Context pack: ${role}`);
@@ -544,12 +1006,6 @@ function buildContextPack({
     }
   }
   output.push('');
-  const rawContractMode = state.Mode ? state.Mode.split(/[\s|]+/)[0].trim().toLowerCase() : '';
-  if (!mode && rawContractMode && !VALID_MODES.has(rawContractMode)) {
-    return { ok: false, error: `Invalid contract Mode "${state.Mode}". Use lean, standard, or full.` };
-  }
-  const effectiveMode = String(mode || rawContractMode || 'standard').trim().toLowerCase();
-  const useCompact = compact === true ? true : (compact === false ? false : effectiveMode === 'lean');
   const elidedSections = [];
   let omittedAcCount = 0;
   const rawOutput = [];
@@ -567,11 +1023,9 @@ function buildContextPack({
       } else {
         output.push(compactWhitespace(fullBody));
       }
-    } else if (number === 12 && (requestedTasks.length > 0 || (useCompact && (role === 'backend' || role === 'frontend')))) {
-      const filtered = taskFilterResult || filterTaskGraphForRole(fullBody, role, requestedTasks);
-      if (!filtered.ok) return { ok: false, error: filtered.error };
-      taskFilterResult = filtered;
-      output.push(useCompact ? compactWhitespace(filtered.text) : filtered.text);
+    } else if (number === 12 && wantsTaskGraphFilter) {
+      if (!taskFilterResult) return { ok: false, error: 'TASK_GRAPH_INVALID: task graph filtering unavailable.' };
+      output.push(useCompact ? compactWhitespace(taskFilterResult.text) : taskFilterResult.text);
     } else if (number === 13 && adaptiveAcIds.length > 0 && (requestedTasks.length > 0 || useCompact)) {
       const filteredAc = filterAcceptanceCriteria(fullBody, adaptiveAcIds, contractPath);
       omittedAcCount = filteredAc.omittedCount;
@@ -597,8 +1051,20 @@ function buildContextPack({
   const compactBodyEnd = output.indexOf('## Acceptance criteria traceability');
   const compactBodyBytes = Buffer.byteLength(output.slice(compactBodyStart, compactBodyEnd).join('\n'), 'utf8');
   const bytesSaved = Math.max(0, rawBodyBytes - compactBodyBytes);
-  const sha256 = crypto.createHash('sha256').update(markdown, 'utf8').digest('hex').slice(0, 12);
+  const sha256 = sha256Hex(markdown).slice(0, 12);
+  const markdownDigest = `sha256:${sha256Hex(markdown)}`;
   const budgetExceeded = effectiveBudget > 0 ? bytes > effectiveBudget : false;
+  const artifactStatus = reuseInfo.stale.length > 0 ? 'STALE'
+    : reuseInfo.unverifiedArtifacts.length > 0 ? 'UNVERIFIED'
+      : reuseInfo.artifacts.some((artifact) => artifact.state === 'NOT_REUSABLE') ? 'NOT_REUSABLE'
+        : reuseInfo.reused.length > 0 ? 'VERIFIED' : 'NONE';
+  const artifactFields = {
+    artifacts: reuseInfo.artifacts,
+    invalidArtifacts: reuseInfo.invalidArtifacts,
+    unverifiedArtifacts: reuseInfo.unverifiedArtifacts,
+    artifactDiagnostics: reuseInfo.diagnostics,
+    artifactStatus,
+  };
   const result = {
     ok: true,
     markdown,
@@ -610,11 +1076,20 @@ function buildContextPack({
     budgetBytes: effectiveBudget,
     budgetExceeded,
     budgetStatus: budgetExceeded ? 'EXCEEDED' : 'OK',
+    cacheEnabled,
     cacheHit: false,
+    cacheMissReason: cacheEnabled ? (cacheMissReason || 'CACHE_NOT_FOUND') : null,
+    cacheSchemaVersion: CACHE_SCHEMA_VERSION,
+    generatorVersion: GENERATOR_VERSION,
+    generatorDigest: `sha256:${GENERATOR_DIGEST}`,
+    inputDigest,
+    markdownDigest,
+    cacheWriteStatus: cacheEnabled ? 'PENDING' : 'DISABLED',
     sha256,
     role,
     sections: wanted,
     focus: focusIds,
+    ...artifactFields,
     adaptive: {
       tasks: taskFilterResult ? taskFilterResult.selectedTasks : [],
       dependencyTasks: taskFilterResult ? taskFilterResult.dependencyTasks : [],
@@ -622,14 +1097,26 @@ function buildContextPack({
       omittedAcCount,
       reusedArtifacts: reuseInfo.reused,
       staleArtifacts: reuseInfo.stale,
+      ...artifactFields,
     },
   };
   if (cacheFile) {
-    try {
-      fs.mkdirSync(path.dirname(cacheFile), { recursive: true });
-      fs.writeFileSync(cacheFile, JSON.stringify(result), 'utf8');
-    } catch {
-      // Cache persistence is best-effort and never blocks context-pack generation.
+    if (reuseInfo.stale.length > 0) {
+      result.cacheWriteStatus = 'SKIPPED_ARTIFACT_STALE';
+    } else {
+      const entry = {
+        ...result,
+        cacheHit: false,
+        cacheSchemaVersion: CACHE_SCHEMA_VERSION,
+        generatorVersion: GENERATOR_VERSION,
+        generatorDigest: `sha256:${GENERATOR_DIGEST}`,
+        inputDigest,
+        markdownDigest,
+        createdAt: new Date().toISOString(),
+        cacheWriteStatus: 'WRITTEN',
+      };
+      const writeStatus = writeCacheEntryAtomic(cacheFile, entry);
+      result.cacheWriteStatus = writeStatus;
     }
   }
   return result;
@@ -849,11 +1336,19 @@ module.exports = {
   ROLE_ALIASES,
   DEFAULT_ROLE_MAX_BYTES,
   AGENT_HEADINGS,
+  CACHE_SCHEMA_VERSION,
+  GENERATOR_VERSION,
+  GENERATOR_DIGEST,
+  VALID_ARTIFACT_KINDS,
   normalizeRole,
   splitContract,
   buildContextPack,
   buildDailyBrief,
   extractAgentProfile,
+  extractReusableArtifacts,
+  parseTaskGraphSection,
+  sha256Hex,
+  cacheInputDigest,
 };
 
 if (require.main === module) process.exit(main(process.argv.slice(2)));

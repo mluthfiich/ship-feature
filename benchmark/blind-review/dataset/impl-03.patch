@@ -1,0 +1,163 @@
+diff --git a/src/api/items.js b/src/api/items.js
+index 2feb966..9e01111 100644
+--- a/src/api/items.js
++++ b/src/api/items.js
+@@ -1,5 +1,9 @@
+ const ITEMS = Array.from({ length: 35 }, (_, i) => ({ id: i + 1, name: `Item ${i + 1}` }));
+ 
++export const DEFAULT_PAGE = 1;
++export const DEFAULT_PAGE_SIZE = 10;
++export const MAX_PAGE_SIZE = 50;
++
+ export function listItems() {
+   return ITEMS;
+ }
+@@ -8,12 +12,43 @@ export function getItem(id) {
+   return ITEMS.find((item) => item.id === id);
+ }
+ 
++function parsePositiveInt(raw, fallback, name) {
++  if (raw === null) return { value: fallback };
++  if (!/^\d+$/.test(raw) || !Number.isSafeInteger(Number(raw)) || Number(raw) < 1) {
++    return { error: `${name} must be a positive integer` };
++  }
++  return { value: Number(raw) };
++}
++
++// Returns { page, pageSize } or { error: <message> }.
++export function parsePagination(searchParams) {
++  const page = parsePositiveInt(searchParams.get('page'), DEFAULT_PAGE, 'page');
++  if (page.error) return { error: page.error };
++  const size = parsePositiveInt(searchParams.get('pageSize'), DEFAULT_PAGE_SIZE, 'pageSize');
++  if (size.error) return { error: size.error };
++  if (size.value > MAX_PAGE_SIZE) return { error: `pageSize must not exceed ${MAX_PAGE_SIZE}` };
++  return { page: page.value, pageSize: size.value };
++}
++
++export function listItemsPage(page, pageSize) {
++  const start = (page - 1) * pageSize;
++  return { items: ITEMS.slice(start, start + pageSize), total: ITEMS.length, page, pageSize };
++}
++
++export function validationError(message) {
++  return { status: 400, body: { error: { code: 'VALIDATION_ERROR', message } } };
++}
++
+ export function handleItems(url) {
+   const match = /^\/api\/items\/(\d+)$/.exec(url.pathname);
+   if (match) {
+     const item = getItem(Number(match[1]));
+     return { status: 200, body: { id: item.id, name: item.name } };
+   }
+-  if (url.pathname === '/api/items') return { status: 200, body: { items: listItems() } };
++  if (url.pathname === '/api/items') {
++    const p = parsePagination(url.searchParams);
++    if (p.error) return validationError(p.error);
++    return { status: 200, body: listItemsPage(p.page, p.pageSize) };
++  }
+   return null;
+ }
+diff --git a/src/server.js b/src/server.js
+index 91d4c14..5ed4c69 100644
+--- a/src/server.js
++++ b/src/server.js
+@@ -1,5 +1,5 @@
+ import http from 'node:http';
+-import { handleItems, listItems } from './api/items.js';
++import { handleItems, listItemsPage, parsePagination, validationError } from './api/items.js';
+ import { renderItemsView } from './ui/items-view.js';
+ 
+ export function createServer() {
+@@ -16,8 +16,15 @@ export function createServer() {
+ function route(req, res) {
+   const url = new URL(req.url, 'http://localhost');
+   if (url.pathname === '/items') {
++    const p = parsePagination(url.searchParams);
++    if (p.error) {
++      const out = validationError(p.error);
++      res.writeHead(out.status, { 'Content-Type': 'application/json' });
++      return res.end(JSON.stringify(out.body));
++    }
++    const data = listItemsPage(p.page, p.pageSize);
+     res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8' });
+-    return res.end(`<!doctype html><title>Items</title>${renderItemsView(listItems())}`);
++    return res.end(`<!doctype html><title>Items</title>${renderItemsView(data.items, data)}`);
+   }
+   const out = handleItems(url);
+   if (!out) {
+diff --git a/src/ui/items-view.js b/src/ui/items-view.js
+index 20c82a1..9561036 100644
+--- a/src/ui/items-view.js
++++ b/src/ui/items-view.js
+@@ -1,6 +1,17 @@
+ const esc = (s) => String(s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]);
+ 
+-export function renderItemsView(items) {
+-  if (items.length === 0) return '<p role="status">No items yet.</p>';
+-  return `<ul>${items.map((i) => `<li data-id="${i.id}">${esc(i.name)}</li>`).join('')}</ul>`;
++function renderPager({ page, pageSize, total }) {
++  const lastPage = Math.max(1, Math.ceil(total / pageSize));
++  const link = (p, label, rel) => `<a rel="${rel}" href="/items?page=${p}&amp;pageSize=${pageSize}">${label}</a>`;
++  const prev = page > 1 ? link(page - 1, 'Previous', 'prev') : '';
++  const next = page < lastPage ? link(page + 1, 'Next', 'next') : '';
++  return `<nav aria-label="Pagination">${prev} <span>Page ${page} of ${lastPage}</span> ${next}</nav>`;
++}
++
++export function renderItemsView(items, pagination) {
++  if (items.length === 0 && !(pagination && pagination.total > 0)) return '<p role="status">No items yet.</p>';
++  const list = items.length
++    ? `<ul>${items.map((i) => `<li data-id="${i.id}">${esc(i.name)}</li>`).join('')}</ul>`
++    : '<p role="status">No items on this page.</p>';
++  return pagination ? list + renderPager(pagination) : list;
+ }
+diff --git a/test/app.test.js b/test/app.test.js
+index 319ab65..a31bff7 100644
+--- a/test/app.test.js
++++ b/test/app.test.js
+@@ -27,6 +27,46 @@ test('GET /api/items/1 returns one item', async () => {
+   assert.equal(JSON.parse(r.text).id, 1);
+ });
+ 
++test('GET /api/items defaults to page 1, pageSize 10 with total', async () => {
++  const body = JSON.parse((await get('/api/items')).text);
++  assert.equal(body.page, 1);
++  assert.equal(body.pageSize, 10);
++  assert.equal(body.total, 35);
++  assert.deepEqual(body.items.map((i) => i.id), [1, 2, 3, 4, 5, 6, 7, 8, 9, 10]);
++});
++
++test('GET /api/items honors page and pageSize', async () => {
++  const body = JSON.parse((await get('/api/items?page=4&pageSize=10')).text);
++  assert.equal(body.items.length, 5);
++  assert.equal(body.items[0].id, 31);
++  const big = JSON.parse((await get('/api/items?pageSize=50')).text);
++  assert.equal(big.items.length, 35);
++  const past = JSON.parse((await get('/api/items?page=99')).text);
++  assert.deepEqual(past.items, []);
++});
++
++test('GET /api/items rejects invalid pagination with VALIDATION_ERROR', async () => {
++  for (const q of ['page=0', 'page=-1', 'page=abc', 'page=1.5', 'page=', 'pageSize=0', 'pageSize=x', 'pageSize=51']) {
++    const r = await get(`/api/items?${q}`);
++    assert.equal(r.status, 400, q);
++    const err = JSON.parse(r.text).error;
++    assert.equal(err.code, 'VALIDATION_ERROR', q);
++    assert.equal(typeof err.message, 'string');
++  }
++});
++
++test('/items page shows only current page with prev/next links', async () => {
++  const first = (await get('/items')).text;
++  assert.ok(first.includes('Item 10<') && !first.includes('Item 11<'));
++  assert.ok(first.includes('rel="next"') && !first.includes('rel="prev"'));
++  const mid = (await get('/items?page=2')).text;
++  assert.ok(mid.includes('Item 11<') && !mid.includes('Item 10<'));
++  assert.ok(mid.includes('rel="next"') && mid.includes('rel="prev"'));
++  const last = (await get('/items?page=4')).text;
++  assert.ok(last.includes('Item 35<') && !last.includes('rel="next"') && last.includes('rel="prev"'));
++  assert.equal((await get('/items?page=0')).status, 400);
++});
++
+ test('items view escapes HTML', () => {
+   assert.ok(!renderItemsView([{ id: 1, name: '<b>x</b>' }]).includes('<b>'));
+ });

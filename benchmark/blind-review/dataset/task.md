@@ -1,0 +1,1 @@
+Add pagination to GET /api/items with page and pageSize query params that default to 1 and 10 and return 400 VALIDATION_ERROR for invalid values and for a pageSize above 50. Add total and page and pageSize fields to the response. Update the /items page to show only the current page with previous and next links. Add tests and run npm test and npm run build.

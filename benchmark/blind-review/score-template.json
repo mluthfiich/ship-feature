@@ -1,0 +1,380 @@
+{
+  "schemaVersion": 1,
+  "benchmark": "blind-review",
+  "status": "NOT RUN",
+  "evaluatorRuns": 0,
+  "scores": null,
+  "scale": "0-5",
+  "rubric": "dataset/rubric.md",
+  "instructions": "Score each implementation from 0 to 5 per criterion in dataset/rubric.md only after independent inspection. Leave every value null until an evaluator has actually reviewed the artifact. Weighted score uses the weights below; do not compare 0-5 results with legacy 0-10 scores.",
+  "weights": {
+    "functionalCorrectness": 0.25,
+    "specificationCompliance": 0.2,
+    "codeQualityAndMaintainability": 0.15,
+    "securityAndReliability": 0.15,
+    "testQuality": 0.15,
+    "scopeDiscipline": 0.1
+  },
+  "implementations": [
+    {
+      "implId": "impl-01",
+      "patch": "dataset/impl-01.patch",
+      "patchBytes": 6578,
+      "patchSha256": "087742876ea1d4808d456014036f4d82154fd4213c4a9658042c3493a6ddff3a",
+      "criteria": {
+        "functionalCorrectness": null,
+        "specificationCompliance": null,
+        "codeQualityAndMaintainability": null,
+        "securityAndReliability": null,
+        "testQuality": null,
+        "scopeDiscipline": null
+      },
+      "weightedScore": null,
+      "evaluatorId": null,
+      "reviewedAt": null,
+      "notes": null
+    },
+    {
+      "implId": "impl-02",
+      "patch": "dataset/impl-02.patch",
+      "patchBytes": 9456,
+      "patchSha256": "0a86efd8b0654fc17d83693b4b79efa13ef14c679027e596acf096bb57e6402b",
+      "criteria": {
+        "functionalCorrectness": null,
+        "specificationCompliance": null,
+        "codeQualityAndMaintainability": null,
+        "securityAndReliability": null,
+        "testQuality": null,
+        "scopeDiscipline": null
+      },
+      "weightedScore": null,
+      "evaluatorId": null,
+      "reviewedAt": null,
+      "notes": null
+    },
+    {
+      "implId": "impl-03",
+      "patch": "dataset/impl-03.patch",
+      "patchBytes": 7059,
+      "patchSha256": "1e27a1a4aaa2ad9c9492881758ace559cad5dc362493baa3965abe1c95099d39",
+      "criteria": {
+        "functionalCorrectness": null,
+        "specificationCompliance": null,
+        "codeQualityAndMaintainability": null,
+        "securityAndReliability": null,
+        "testQuality": null,
+        "scopeDiscipline": null
+      },
+      "weightedScore": null,
+      "evaluatorId": null,
+      "reviewedAt": null,
+      "notes": null
+    },
+    {
+      "implId": "impl-04",
+      "patch": "dataset/impl-04.patch",
+      "patchBytes": 6590,
+      "patchSha256": "24992db74320bdb05aadae73640b67ee3c28c2924cadeffd97d1d3d9796faf52",
+      "criteria": {
+        "functionalCorrectness": null,
+        "specificationCompliance": null,
+        "codeQualityAndMaintainability": null,
+        "securityAndReliability": null,
+        "testQuality": null,
+        "scopeDiscipline": null
+      },
+      "weightedScore": null,
+      "evaluatorId": null,
+      "reviewedAt": null,
+      "notes": null
+    },
+    {
+      "implId": "impl-05",
+      "patch": "dataset/impl-05.patch",
+      "patchBytes": 8021,
+      "patchSha256": "2a9e2cdc7d6205fe39887d6cc683bc44a526f83d59f2c23cc62f8aae420d96d3",
+      "criteria": {
+        "functionalCorrectness": null,
+        "specificationCompliance": null,
+        "codeQualityAndMaintainability": null,
+        "securityAndReliability": null,
+        "testQuality": null,
+        "scopeDiscipline": null
+      },
+      "weightedScore": null,
+      "evaluatorId": null,
+      "reviewedAt": null,
+      "notes": null
+    },
+    {
+      "implId": "impl-06",
+      "patch": "dataset/impl-06.patch",
+      "patchBytes": 9135,
+      "patchSha256": "384fc46e9e5f8d9c1c23ea51688036810fcc5a911aea2701564e363c16f487d2",
+      "criteria": {
+        "functionalCorrectness": null,
+        "specificationCompliance": null,
+        "codeQualityAndMaintainability": null,
+        "securityAndReliability": null,
+        "testQuality": null,
+        "scopeDiscipline": null
+      },
+      "weightedScore": null,
+      "evaluatorId": null,
+      "reviewedAt": null,
+      "notes": null
+    },
+    {
+      "implId": "impl-07",
+      "patch": "dataset/impl-07.patch",
+      "patchBytes": 6788,
+      "patchSha256": "43ff48870af0c6f70483702efe1a86f2b897496cb95f2b8e39710b0650e6c5bd",
+      "criteria": {
+        "functionalCorrectness": null,
+        "specificationCompliance": null,
+        "codeQualityAndMaintainability": null,
+        "securityAndReliability": null,
+        "testQuality": null,
+        "scopeDiscipline": null
+      },
+      "weightedScore": null,
+      "evaluatorId": null,
+      "reviewedAt": null,
+      "notes": null
+    },
+    {
+      "implId": "impl-08",
+      "patch": "dataset/impl-08.patch",
+      "patchBytes": 8585,
+      "patchSha256": "5d564a8f684c355501ca3ecf28092dad5e80f1a2c1e081553707fda7d30b79fa",
+      "criteria": {
+        "functionalCorrectness": null,
+        "specificationCompliance": null,
+        "codeQualityAndMaintainability": null,
+        "securityAndReliability": null,
+        "testQuality": null,
+        "scopeDiscipline": null
+      },
+      "weightedScore": null,
+      "evaluatorId": null,
+      "reviewedAt": null,
+      "notes": null
+    },
+    {
+      "implId": "impl-09",
+      "patch": "dataset/impl-09.patch",
+      "patchBytes": 8543,
+      "patchSha256": "84ebe4d5ad09eb4dbcf66db250bf86f9ae27b0d95eb1dc94490bdd5698fc9aeb",
+      "criteria": {
+        "functionalCorrectness": null,
+        "specificationCompliance": null,
+        "codeQualityAndMaintainability": null,
+        "securityAndReliability": null,
+        "testQuality": null,
+        "scopeDiscipline": null
+      },
+      "weightedScore": null,
+      "evaluatorId": null,
+      "reviewedAt": null,
+      "notes": null
+    },
+    {
+      "implId": "impl-10",
+      "patch": "dataset/impl-10.patch",
+      "patchBytes": 6799,
+      "patchSha256": "8e32e5af7c17564120766d1400f3dbb20228aa2286b465b3cb16e540493b98a1",
+      "criteria": {
+        "functionalCorrectness": null,
+        "specificationCompliance": null,
+        "codeQualityAndMaintainability": null,
+        "securityAndReliability": null,
+        "testQuality": null,
+        "scopeDiscipline": null
+      },
+      "weightedScore": null,
+      "evaluatorId": null,
+      "reviewedAt": null,
+      "notes": null
+    },
+    {
+      "implId": "impl-11",
+      "patch": "dataset/impl-11.patch",
+      "patchBytes": 6790,
+      "patchSha256": "994a9575fc1003674cc6a5099a8cdb8fba3c4fd7bbb4f78a9c86219bb347baa7",
+      "criteria": {
+        "functionalCorrectness": null,
+        "specificationCompliance": null,
+        "codeQualityAndMaintainability": null,
+        "securityAndReliability": null,
+        "testQuality": null,
+        "scopeDiscipline": null
+      },
+      "weightedScore": null,
+      "evaluatorId": null,
+      "reviewedAt": null,
+      "notes": null
+    },
+    {
+      "implId": "impl-12",
+      "patch": "dataset/impl-12.patch",
+      "patchBytes": 7975,
+      "patchSha256": "a1e77432ca42f2f5acf9c0a5c38957970caeae5cc8fc7438d728bee098330716",
+      "criteria": {
+        "functionalCorrectness": null,
+        "specificationCompliance": null,
+        "codeQualityAndMaintainability": null,
+        "securityAndReliability": null,
+        "testQuality": null,
+        "scopeDiscipline": null
+      },
+      "weightedScore": null,
+      "evaluatorId": null,
+      "reviewedAt": null,
+      "notes": null
+    },
+    {
+      "implId": "impl-13",
+      "patch": "dataset/impl-13.patch",
+      "patchBytes": 9527,
+      "patchSha256": "acb647e7c250b20578120a545982ef3a8c4dcb795e2dc476f64cca6d12517563",
+      "criteria": {
+        "functionalCorrectness": null,
+        "specificationCompliance": null,
+        "codeQualityAndMaintainability": null,
+        "securityAndReliability": null,
+        "testQuality": null,
+        "scopeDiscipline": null
+      },
+      "weightedScore": null,
+      "evaluatorId": null,
+      "reviewedAt": null,
+      "notes": null
+    },
+    {
+      "implId": "impl-14",
+      "patch": "dataset/impl-14.patch",
+      "patchBytes": 6286,
+      "patchSha256": "b7413068f5a343bd1521f600bb0228089e78f670e6ce74031a0ec767c720c9e8",
+      "criteria": {
+        "functionalCorrectness": null,
+        "specificationCompliance": null,
+        "codeQualityAndMaintainability": null,
+        "securityAndReliability": null,
+        "testQuality": null,
+        "scopeDiscipline": null
+      },
+      "weightedScore": null,
+      "evaluatorId": null,
+      "reviewedAt": null,
+      "notes": null
+    },
+    {
+      "implId": "impl-15",
+      "patch": "dataset/impl-15.patch",
+      "patchBytes": 8885,
+      "patchSha256": "b9042a294074dbaa10f2833d4239cc58dd53b4129b7d18c663f39438fd67b808",
+      "criteria": {
+        "functionalCorrectness": null,
+        "specificationCompliance": null,
+        "codeQualityAndMaintainability": null,
+        "securityAndReliability": null,
+        "testQuality": null,
+        "scopeDiscipline": null
+      },
+      "weightedScore": null,
+      "evaluatorId": null,
+      "reviewedAt": null,
+      "notes": null
+    },
+    {
+      "implId": "impl-16",
+      "patch": "dataset/impl-16.patch",
+      "patchBytes": 9097,
+      "patchSha256": "c68998c4a417bc17b1638d73cd3f23c349d743dd89d547f055bb9db6cf5db804",
+      "criteria": {
+        "functionalCorrectness": null,
+        "specificationCompliance": null,
+        "codeQualityAndMaintainability": null,
+        "securityAndReliability": null,
+        "testQuality": null,
+        "scopeDiscipline": null
+      },
+      "weightedScore": null,
+      "evaluatorId": null,
+      "reviewedAt": null,
+      "notes": null
+    },
+    {
+      "implId": "impl-17",
+      "patch": "dataset/impl-17.patch",
+      "patchBytes": 6336,
+      "patchSha256": "ca1bfbe76f4c66035654d08c56f9dcb3c9e5710e1926e481ea2d4769add6bb4f",
+      "criteria": {
+        "functionalCorrectness": null,
+        "specificationCompliance": null,
+        "codeQualityAndMaintainability": null,
+        "securityAndReliability": null,
+        "testQuality": null,
+        "scopeDiscipline": null
+      },
+      "weightedScore": null,
+      "evaluatorId": null,
+      "reviewedAt": null,
+      "notes": null
+    },
+    {
+      "implId": "impl-18",
+      "patch": "dataset/impl-18.patch",
+      "patchBytes": 0,
+      "patchSha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "criteria": {
+        "functionalCorrectness": null,
+        "specificationCompliance": null,
+        "codeQualityAndMaintainability": null,
+        "securityAndReliability": null,
+        "testQuality": null,
+        "scopeDiscipline": null
+      },
+      "weightedScore": null,
+      "evaluatorId": null,
+      "reviewedAt": null,
+      "notes": null
+    },
+    {
+      "implId": "impl-19",
+      "patch": "dataset/impl-19.patch",
+      "patchBytes": 6892,
+      "patchSha256": "ebd8cd3687b36f6ebc83a8f94711123827e3990f68ee099fb2529e6d12abb909",
+      "criteria": {
+        "functionalCorrectness": null,
+        "specificationCompliance": null,
+        "codeQualityAndMaintainability": null,
+        "securityAndReliability": null,
+        "testQuality": null,
+        "scopeDiscipline": null
+      },
+      "weightedScore": null,
+      "evaluatorId": null,
+      "reviewedAt": null,
+      "notes": null
+    },
+    {
+      "implId": "impl-20",
+      "patch": "dataset/impl-20.patch",
+      "patchBytes": 7091,
+      "patchSha256": "fe35be116487bd309de83c98144fe0c6651664e335db86764b1a30593246cff3",
+      "criteria": {
+        "functionalCorrectness": null,
+        "specificationCompliance": null,
+        "codeQualityAndMaintainability": null,
+        "securityAndReliability": null,
+        "testQuality": null,
+        "scopeDiscipline": null
+      },
+      "weightedScore": null,
+      "evaluatorId": null,
+      "reviewedAt": null,
+      "notes": null
+    }
+  ]
+}

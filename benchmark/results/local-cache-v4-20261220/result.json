@@ -1,0 +1,355 @@
+{
+  "schemaVersion": 1,
+  "benchmark": "context-pack-local-cache",
+  "status": "PASS",
+  "generatedAt": "2026-12-20T05:33:30.361Z",
+  "environment": {
+    "node": "v24.22.1",
+    "platform": "darwin",
+    "arch": "arm64"
+  },
+  "measurement": {
+    "unit": "milliseconds",
+    "clock": "performance.now() in-process",
+    "scope": "buildContextPack including local cache file read/write; not CLI process startup",
+    "iterationsPerScenario": 25,
+    "modelCalls": 0,
+    "modelTokensMeasured": false,
+    "remoteRuns": "NOT RUN",
+    "tokenSavingsClaimed": false,
+    "caveat": "Wall-clock timings depend on machine and filesystem load and are not model latency. Only cache behavior and output digests are deterministic."
+  },
+  "fixture": {
+    "contract": "benchmark/local-cache/fixture/contract.md",
+    "contractSha256": "2545d9372223448e022a8dab20e2d405b77f7f3a9929a9a77b53805c91e3cd91",
+    "artifactWorkspaceFiles": {
+      "docs/research-report.md": "0a81f7cbeb755459734e4ad3fce36fc68974cff8a22450fcfb774965effe7600",
+      "docs/seo-spec.md": "083278e619382309d80f10af0d9c881006a14d3d4e499aded63120206e059250",
+      "docs/ui-ux-spec.md": "131617ce01d4f14eaa1d7e4e55cb7e17e648095dd5094643dffc90f517366ad5"
+    },
+    "generatorVersion": "context-pack-v4",
+    "generatorDigest": "sha256:973d6673cb4e784125905ad4868f932624ccc9a5d1126d5d2424df0cfbf02169",
+    "cacheSchemaVersion": 4
+  },
+  "scenarios": [
+    {
+      "name": "backend",
+      "role": "backend",
+      "requestedTasks": [
+        "T2"
+      ],
+      "focus": [],
+      "cold": {
+        "ms": 3.749,
+        "cacheHit": false,
+        "cacheMissReason": "CACHE_NOT_FOUND",
+        "cacheWriteStatus": "WRITTEN",
+        "markdownBytes": 4375,
+        "markdownSha256": "806680a7e9e1",
+        "markdownDigest": "sha256:806680a7e9e14b6e0ec31e4d991264974ed3fcde3f46f802f237ed201c04b562",
+        "inputDigest": "sha256:2c38c4d556cfded794aee562d048f1032a569b484afa36318dac66cf4a6b22d2",
+        "artifactStatus": "VERIFIED",
+        "reusedArtifacts": [
+          {
+            "kind": "research-report",
+            "path": "docs/research-report.md",
+            "sha256": "0a81f7cbeb75"
+          },
+          {
+            "kind": "ui-ux-spec",
+            "path": "docs/ui-ux-spec.md",
+            "sha256": "131617ce01d4"
+          },
+          {
+            "kind": "seo-spec",
+            "path": "docs/seo-spec.md",
+            "sha256": "083278e61938"
+          }
+        ],
+        "cacheFile": "cache/cp-backend-2c38c4d556cfded7.json",
+        "cacheFileBytes": 7218
+      },
+      "warm": {
+        "iterations": 25,
+        "minMs": 0.2,
+        "medianMs": 0.254,
+        "meanMs": 0.313,
+        "maxMs": 0.64,
+        "totalMs": 7.82
+      },
+      "uncached": {
+        "iterations": 25,
+        "minMs": 0.199,
+        "medianMs": 0.25,
+        "meanMs": 0.277,
+        "maxMs": 0.549,
+        "totalMs": 6.916
+      },
+      "warmVsUncached": {
+        "medianSpeedup": 0.984,
+        "basis": "ratio of median local wall-clock ms in-process; not a token, model latency, or quality claim"
+      },
+      "deterministicOutput": true
+    },
+    {
+      "name": "frontend",
+      "role": "frontend",
+      "requestedTasks": [
+        "T3"
+      ],
+      "focus": [],
+      "cold": {
+        "ms": 0.613,
+        "cacheHit": false,
+        "cacheMissReason": "CACHE_NOT_FOUND",
+        "cacheWriteStatus": "WRITTEN",
+        "markdownBytes": 4275,
+        "markdownSha256": "002919af75d3",
+        "markdownDigest": "sha256:002919af75d32c2926842ff6574b601568f9141cb0ca85a344b07f2ceb075b85",
+        "inputDigest": "sha256:22a3506a0115a279b3076105f9e55635ddb368dcc5e98fde6ec44d4142670115",
+        "artifactStatus": "VERIFIED",
+        "reusedArtifacts": [
+          {
+            "kind": "research-report",
+            "path": "docs/research-report.md",
+            "sha256": "0a81f7cbeb75"
+          },
+          {
+            "kind": "ui-ux-spec",
+            "path": "docs/ui-ux-spec.md",
+            "sha256": "131617ce01d4"
+          },
+          {
+            "kind": "seo-spec",
+            "path": "docs/seo-spec.md",
+            "sha256": "083278e61938"
+          }
+        ],
+        "cacheFile": "cache/cp-frontend-22a3506a0115a279.json",
+        "cacheFileBytes": 7121
+      },
+      "warm": {
+        "iterations": 25,
+        "minMs": 0.19,
+        "medianMs": 0.228,
+        "meanMs": 0.245,
+        "maxMs": 0.488,
+        "totalMs": 6.115
+      },
+      "uncached": {
+        "iterations": 25,
+        "minMs": 0.183,
+        "medianMs": 0.211,
+        "meanMs": 0.227,
+        "maxMs": 0.407,
+        "totalMs": 5.671
+      },
+      "warmVsUncached": {
+        "medianSpeedup": 0.925,
+        "basis": "ratio of median local wall-clock ms in-process; not a token, model latency, or quality claim"
+      },
+      "deterministicOutput": true
+    },
+    {
+      "name": "reviewer",
+      "role": "reviewer",
+      "requestedTasks": [],
+      "focus": [
+        "AC-1",
+        "AC-2",
+        "AC-3",
+        "AC-4",
+        "AC-UX-1"
+      ],
+      "cold": {
+        "ms": 0.561,
+        "cacheHit": false,
+        "cacheMissReason": "CACHE_NOT_FOUND",
+        "cacheWriteStatus": "WRITTEN",
+        "markdownBytes": 4835,
+        "markdownSha256": "21d1b1b6c9ec",
+        "markdownDigest": "sha256:21d1b1b6c9ece6efd98a5043148b281f056b6999fe77a2517deb899c3c16e282",
+        "inputDigest": "sha256:b283b0d88d33a0e3074df7b19941587a24052fae3a0ed65d6367b0e4b8516bde",
+        "artifactStatus": "VERIFIED",
+        "reusedArtifacts": [
+          {
+            "kind": "research-report",
+            "path": "docs/research-report.md",
+            "sha256": "0a81f7cbeb75"
+          },
+          {
+            "kind": "ui-ux-spec",
+            "path": "docs/ui-ux-spec.md",
+            "sha256": "131617ce01d4"
+          },
+          {
+            "kind": "seo-spec",
+            "path": "docs/seo-spec.md",
+            "sha256": "083278e61938"
+          }
+        ],
+        "cacheFile": "cache/cp-reviewer-b283b0d88d33a0e3.json",
+        "cacheFileBytes": 7737
+      },
+      "warm": {
+        "iterations": 25,
+        "minMs": 0.192,
+        "medianMs": 0.21,
+        "meanMs": 0.218,
+        "maxMs": 0.304,
+        "totalMs": 5.441
+      },
+      "uncached": {
+        "iterations": 25,
+        "minMs": 0.179,
+        "medianMs": 0.204,
+        "meanMs": 0.214,
+        "maxMs": 0.366,
+        "totalMs": 5.348
+      },
+      "warmVsUncached": {
+        "medianSpeedup": 0.971,
+        "basis": "ratio of median local wall-clock ms in-process; not a token, model latency, or quality claim"
+      },
+      "deterministicOutput": true
+    },
+    {
+      "name": "qa",
+      "role": "qa",
+      "requestedTasks": [
+        "T4"
+      ],
+      "focus": [],
+      "cold": {
+        "ms": 0.482,
+        "cacheHit": false,
+        "cacheMissReason": "CACHE_NOT_FOUND",
+        "cacheWriteStatus": "WRITTEN",
+        "markdownBytes": 3705,
+        "markdownSha256": "eb3e275bed8d",
+        "markdownDigest": "sha256:eb3e275bed8d3c75111fbe5df55edfedbcb48150179b6774fb5ae6f1343acc61",
+        "inputDigest": "sha256:cd42364412e0dbeedbce637ff0902dd8de4c4bdc37565c12408967ebfb7cd0b1",
+        "artifactStatus": "VERIFIED",
+        "reusedArtifacts": [
+          {
+            "kind": "research-report",
+            "path": "docs/research-report.md",
+            "sha256": "0a81f7cbeb75"
+          },
+          {
+            "kind": "ui-ux-spec",
+            "path": "docs/ui-ux-spec.md",
+            "sha256": "131617ce01d4"
+          },
+          {
+            "kind": "seo-spec",
+            "path": "docs/seo-spec.md",
+            "sha256": "083278e61938"
+          }
+        ],
+        "cacheFile": "cache/cp-qa-cd42364412e0dbee.json",
+        "cacheFileBytes": 6538
+      },
+      "warm": {
+        "iterations": 25,
+        "minMs": 0.173,
+        "medianMs": 0.187,
+        "meanMs": 0.214,
+        "maxMs": 0.338,
+        "totalMs": 5.338
+      },
+      "uncached": {
+        "iterations": 25,
+        "minMs": 0.163,
+        "medianMs": 0.176,
+        "meanMs": 0.191,
+        "maxMs": 0.314,
+        "totalMs": 4.764
+      },
+      "warmVsUncached": {
+        "medianSpeedup": 0.941,
+        "basis": "ratio of median local wall-clock ms in-process; not a token, model latency, or quality claim"
+      },
+      "deterministicOutput": true
+    },
+    {
+      "name": "specialist",
+      "role": "specialist",
+      "requestedTasks": [],
+      "focus": [],
+      "cold": {
+        "ms": 0.472,
+        "cacheHit": false,
+        "cacheMissReason": "CACHE_NOT_FOUND",
+        "cacheWriteStatus": "WRITTEN",
+        "markdownBytes": 2460,
+        "markdownSha256": "cbfa382b98c7",
+        "markdownDigest": "sha256:cbfa382b98c7324e5b5996a2976aa10454006371b59fe0715a18d69cd25b7544",
+        "inputDigest": "sha256:a0a0ea006f68ae370039c46766ef66bcf17f48587be31237fd71f6783b41d384",
+        "artifactStatus": "VERIFIED",
+        "reusedArtifacts": [
+          {
+            "kind": "research-report",
+            "path": "docs/research-report.md",
+            "sha256": "0a81f7cbeb75"
+          },
+          {
+            "kind": "ui-ux-spec",
+            "path": "docs/ui-ux-spec.md",
+            "sha256": "131617ce01d4"
+          },
+          {
+            "kind": "seo-spec",
+            "path": "docs/seo-spec.md",
+            "sha256": "083278e61938"
+          }
+        ],
+        "cacheFile": "cache/cp-specialist-a0a0ea006f68ae37.json",
+        "cacheFileBytes": 5221
+      },
+      "warm": {
+        "iterations": 25,
+        "minMs": 0.162,
+        "medianMs": 0.171,
+        "meanMs": 0.182,
+        "maxMs": 0.261,
+        "totalMs": 4.552
+      },
+      "uncached": {
+        "iterations": 25,
+        "minMs": 0.147,
+        "medianMs": 0.151,
+        "meanMs": 0.164,
+        "maxMs": 0.233,
+        "totalMs": 4.094
+      },
+      "warmVsUncached": {
+        "medianSpeedup": 0.883,
+        "basis": "ratio of median local wall-clock ms in-process; not a token, model latency, or quality claim"
+      },
+      "deterministicOutput": true
+    }
+  ],
+  "integrityProbes": {
+    "invalidJson": {
+      "status": "PASS",
+      "cacheHit": false,
+      "cacheMissReason": "INVALID_JSON",
+      "cacheWriteStatus": "WRITTEN",
+      "regeneratedIdenticalMarkdown": true,
+      "rehitAfterRewrite": true
+    },
+    "staleArtifact": {
+      "status": "PASS",
+      "cacheHit": false,
+      "cacheMissReason": "ARTIFACT_STALE",
+      "cacheWriteStatus": "SKIPPED_ARTIFACT_STALE",
+      "artifactStatus": "STALE",
+      "staleArtifactKinds": [
+        "research-report"
+      ],
+      "healthyCacheReusableAfterRestore": true
+    }
+  },
+  "failures": []
+}

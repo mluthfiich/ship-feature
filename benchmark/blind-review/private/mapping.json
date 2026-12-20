@@ -1,0 +1,390 @@
+{
+  "schemaVersion": 1,
+  "benchmark": "blind-review",
+  "warning": "PRIVATE: reveals arm, status, run ID, and source paths. Do not provide this file to blind evaluators before scoring is complete.",
+  "sourceDirectory": "benchmark/results/native-e2e-efficiency-n10-C-20261219",
+  "assignment": "ascending patch SHA-256",
+  "implCount": 20,
+  "entries": [
+    {
+      "implId": "impl-01",
+      "patch": "benchmark/blind-review/dataset/impl-01.patch",
+      "patchBytes": 6578,
+      "patchSha256": "087742876ea1d4808d456014036f4d82154fd4213c4a9658042c3493a6ddff3a",
+      "sourceRecord": "benchmark/results/native-e2e-efficiency-n10-C-20261219/20261219T032717Z-claude-C-1.json",
+      "sourceRecordSha256": "d6a0e80ce25e1bdec6e39b97c6416892048a05afd2212c2f805c80cf6275eef4",
+      "sourcePatch": "benchmark/results/native-e2e-efficiency-n10-C-20261219/20261219T032717Z-claude-C-1.patch",
+      "runId": "20261219T032717Z-claude-C-1",
+      "arm": "direct",
+      "status": "PASS",
+      "model": "claude-sonnet-5-5",
+      "profile": "COORDINATED",
+      "runtime": {
+        "name": "claude",
+        "version": "2.1.352 (Claude Code)"
+      },
+      "repoHead": "70d6bb49c2ce8d14535b0fc4e4696b1bbf3fb2f4"
+    },
+    {
+      "implId": "impl-02",
+      "patch": "benchmark/blind-review/dataset/impl-02.patch",
+      "patchBytes": 9456,
+      "patchSha256": "0a86efd8b0654fc17d83693b4b79efa13ef14c679027e596acf096bb57e6402b",
+      "sourceRecord": "benchmark/results/native-e2e-efficiency-n10-C-20261219/20261219T034156Z-claude-C-1.json",
+      "sourceRecordSha256": "f18f678f52cb15d6a5f18a10de6a3666dab89a13f38807e6d93846700243ce83",
+      "sourcePatch": "benchmark/results/native-e2e-efficiency-n10-C-20261219/20261219T034156Z-claude-C-1.patch",
+      "runId": "20261219T034156Z-claude-C-1",
+      "arm": "skill",
+      "status": "BLOCKED",
+      "model": "claude-sonnet-5-5",
+      "profile": "COORDINATED",
+      "runtime": {
+        "name": "claude",
+        "version": "2.1.352 (Claude Code)"
+      },
+      "repoHead": "70d6bb49c2ce8d14535b0fc4e4696b1bbf3fb2f4"
+    },
+    {
+      "implId": "impl-03",
+      "patch": "benchmark/blind-review/dataset/impl-03.patch",
+      "patchBytes": 7059,
+      "patchSha256": "1e27a1a4aaa2ad9c9492881758ace559cad5dc362493baa3965abe1c95099d39",
+      "sourceRecord": "benchmark/results/native-e2e-efficiency-n10-C-20261219/20261219T032230Z-claude-C-1.json",
+      "sourceRecordSha256": "ba2ec18b31f73be433d08a53443a5b908b4622f66efaedc696d4e4428eeb9e4f",
+      "sourcePatch": "benchmark/results/native-e2e-efficiency-n10-C-20261219/20261219T032230Z-claude-C-1.patch",
+      "runId": "20261219T032230Z-claude-C-1",
+      "arm": "direct",
+      "status": "PASS",
+      "model": "claude-sonnet-5-5",
+      "profile": "COORDINATED",
+      "runtime": {
+        "name": "claude",
+        "version": "2.1.352 (Claude Code)"
+      },
+      "repoHead": "70d6bb49c2ce8d14535b0fc4e4696b1bbf3fb2f4"
+    },
+    {
+      "implId": "impl-04",
+      "patch": "benchmark/blind-review/dataset/impl-04.patch",
+      "patchBytes": 6590,
+      "patchSha256": "24992db74320bdb05aadae73640b67ee3c28c2924cadeffd97d1d3d9796faf52",
+      "sourceRecord": "benchmark/results/native-e2e-efficiency-n10-C-20261219/20261219T034109Z-claude-C-1.json",
+      "sourceRecordSha256": "8ef5eb11d245ba3f0fb72da7669d505fb92372c12bc6a436b3f77acc63c13bcd",
+      "sourcePatch": "benchmark/results/native-e2e-efficiency-n10-C-20261219/20261219T034109Z-claude-C-1.patch",
+      "runId": "20261219T034109Z-claude-C-1",
+      "arm": "direct",
+      "status": "PASS",
+      "model": "claude-sonnet-5-5",
+      "profile": "COORDINATED",
+      "runtime": {
+        "name": "claude",
+        "version": "2.1.352 (Claude Code)"
+      },
+      "repoHead": "70d6bb49c2ce8d14535b0fc4e4696b1bbf3fb2f4"
+    },
+    {
+      "implId": "impl-05",
+      "patch": "benchmark/blind-review/dataset/impl-05.patch",
+      "patchBytes": 8021,
+      "patchSha256": "2a9e2cdc7d6205fe39887d6cc683bc44a526f83d59f2c23cc62f8aae420d96d3",
+      "sourceRecord": "benchmark/results/native-e2e-efficiency-n10-C-20261219/20261219T031943Z-claude-C-1.json",
+      "sourceRecordSha256": "be55b887d825e9e71bf9d1d399f3cffabde97dbda69631c171fcf3a93ad7951c",
+      "sourcePatch": "benchmark/results/native-e2e-efficiency-n10-C-20261219/20261219T031943Z-claude-C-1.patch",
+      "runId": "20261219T031943Z-claude-C-1",
+      "arm": "skill",
+      "status": "PASS",
+      "model": "claude-sonnet-5-5",
+      "profile": "COORDINATED",
+      "runtime": {
+        "name": "claude",
+        "version": "2.1.352 (Claude Code)"
+      },
+      "repoHead": "70d6bb49c2ce8d14535b0fc4e4696b1bbf3fb2f4"
+    },
+    {
+      "implId": "impl-06",
+      "patch": "benchmark/blind-review/dataset/impl-06.patch",
+      "patchBytes": 9135,
+      "patchSha256": "384fc46e9e5f8d9c1c23ea51688036810fcc5a911aea2701564e363c16f487d2",
+      "sourceRecord": "benchmark/results/native-e2e-efficiency-n10-C-20261219/20261219T033308Z-claude-C-1.json",
+      "sourceRecordSha256": "934ed6cbdd9ca601f9055b9de91426650405f8ea277bd3b593c13c0dbfa7702e",
+      "sourcePatch": "benchmark/results/native-e2e-efficiency-n10-C-20261219/20261219T033308Z-claude-C-1.patch",
+      "runId": "20261219T033308Z-claude-C-1",
+      "arm": "skill",
+      "status": "PASS",
+      "model": "claude-sonnet-5-5",
+      "profile": "COORDINATED",
+      "runtime": {
+        "name": "claude",
+        "version": "2.1.352 (Claude Code)"
+      },
+      "repoHead": "70d6bb49c2ce8d14535b0fc4e4696b1bbf3fb2f4"
+    },
+    {
+      "implId": "impl-07",
+      "patch": "benchmark/blind-review/dataset/impl-07.patch",
+      "patchBytes": 6788,
+      "patchSha256": "43ff48870af0c6f70483702efe1a86f2b897496cb95f2b8e39710b0650e6c5bd",
+      "sourceRecord": "benchmark/results/native-e2e-efficiency-n10-C-20261219/20261219T033230Z-claude-C-1.json",
+      "sourceRecordSha256": "95725551456b3733f5e19491b5336ba9764dc557c4fb347e2237f17ae4ae3ff9",
+      "sourcePatch": "benchmark/results/native-e2e-efficiency-n10-C-20261219/20261219T033230Z-claude-C-1.patch",
+      "runId": "20261219T033230Z-claude-C-1",
+      "arm": "direct",
+      "status": "PASS",
+      "model": "claude-sonnet-5-5",
+      "profile": "COORDINATED",
+      "runtime": {
+        "name": "claude",
+        "version": "2.1.352 (Claude Code)"
+      },
+      "repoHead": "70d6bb49c2ce8d14535b0fc4e4696b1bbf3fb2f4"
+    },
+    {
+      "implId": "impl-08",
+      "patch": "benchmark/blind-review/dataset/impl-08.patch",
+      "patchBytes": 8585,
+      "patchSha256": "5d564a8f684c355501ca3ecf28092dad5e80f1a2c1e081553707fda7d30b79fa",
+      "sourceRecord": "benchmark/results/native-e2e-efficiency-n10-C-20261219/20261219T032855Z-claude-C-1.json",
+      "sourceRecordSha256": "2d354b97b733259a592b70f884a89ed4eeb84ce541e641e0e240260c66c4750d",
+      "sourcePatch": "benchmark/results/native-e2e-efficiency-n10-C-20261219/20261219T032855Z-claude-C-1.patch",
+      "runId": "20261219T032855Z-claude-C-1",
+      "arm": "skill",
+      "status": "PASS",
+      "model": "claude-sonnet-5-5",
+      "profile": "COORDINATED",
+      "runtime": {
+        "name": "claude",
+        "version": "2.1.352 (Claude Code)"
+      },
+      "repoHead": "70d6bb49c2ce8d14535b0fc4e4696b1bbf3fb2f4"
+    },
+    {
+      "implId": "impl-09",
+      "patch": "benchmark/blind-review/dataset/impl-09.patch",
+      "patchBytes": 8543,
+      "patchSha256": "84ebe4d5ad09eb4dbcf66db250bf86f9ae27b0d95eb1dc94490bdd5698fc9aeb",
+      "sourceRecord": "benchmark/results/native-e2e-efficiency-n10-C-20261219/20261219T032309Z-claude-C-1.json",
+      "sourceRecordSha256": "1817b1be179557f9e3a91a2a872cf61f249be3134b59cca546025f3a89904982",
+      "sourcePatch": "benchmark/results/native-e2e-efficiency-n10-C-20261219/20261219T032309Z-claude-C-1.patch",
+      "runId": "20261219T032309Z-claude-C-1",
+      "arm": "skill",
+      "status": "PASS",
+      "model": "claude-sonnet-5-5",
+      "profile": "COORDINATED",
+      "runtime": {
+        "name": "claude",
+        "version": "2.1.352 (Claude Code)"
+      },
+      "repoHead": "70d6bb49c2ce8d14535b0fc4e4696b1bbf3fb2f4"
+    },
+    {
+      "implId": "impl-10",
+      "patch": "benchmark/blind-review/dataset/impl-10.patch",
+      "patchBytes": 6799,
+      "patchSha256": "8e32e5af7c17564120766d1400f3dbb20228aa2286b465b3cb16e540493b98a1",
+      "sourceRecord": "benchmark/results/native-e2e-efficiency-n10-C-20261219/20261219T031901Z-claude-C-1.json",
+      "sourceRecordSha256": "25836e77fb9d09cf36578ebe1d72d1ce914aaa9cb805ceb391c273860a02eff0",
+      "sourcePatch": "benchmark/results/native-e2e-efficiency-n10-C-20261219/20261219T031901Z-claude-C-1.patch",
+      "runId": "20261219T031901Z-claude-C-1",
+      "arm": "direct",
+      "status": "PASS",
+      "model": "claude-sonnet-5-5",
+      "profile": "COORDINATED",
+      "runtime": {
+        "name": "claude",
+        "version": "2.1.352 (Claude Code)"
+      },
+      "repoHead": "70d6bb49c2ce8d14535b0fc4e4696b1bbf3fb2f4"
+    },
+    {
+      "implId": "impl-11",
+      "patch": "benchmark/blind-review/dataset/impl-11.patch",
+      "patchBytes": 6790,
+      "patchSha256": "994a9575fc1003674cc6a5099a8cdb8fba3c4fd7bbb4f78a9c86219bb347baa7",
+      "sourceRecord": "benchmark/results/native-e2e-efficiency-n10-C-20261219/20261219T032048Z-claude-C-1.json",
+      "sourceRecordSha256": "66a5b2ba660fbe4e38a87a947254366189af5d0dc3acad67aef9afc710a0851d",
+      "sourcePatch": "benchmark/results/native-e2e-efficiency-n10-C-20261219/20261219T032048Z-claude-C-1.patch",
+      "runId": "20261219T032048Z-claude-C-1",
+      "arm": "direct",
+      "status": "PASS",
+      "model": "claude-sonnet-5-5",
+      "profile": "COORDINATED",
+      "runtime": {
+        "name": "claude",
+        "version": "2.1.352 (Claude Code)"
+      },
+      "repoHead": "70d6bb49c2ce8d14535b0fc4e4696b1bbf3fb2f4"
+    },
+    {
+      "implId": "impl-12",
+      "patch": "benchmark/blind-review/dataset/impl-12.patch",
+      "patchBytes": 7975,
+      "patchSha256": "a1e77432ca42f2f5acf9c0a5c38957970caeae5cc8fc7438d728bee098330716",
+      "sourceRecord": "benchmark/results/native-e2e-efficiency-n10-C-20261219/20261219T033956Z-claude-C-1.json",
+      "sourceRecordSha256": "ee092ab8fc03bd25d1492aa312984dd5f74f054fc2d6abf6d8a2581ce1e0283d",
+      "sourcePatch": "benchmark/results/native-e2e-efficiency-n10-C-20261219/20261219T033956Z-claude-C-1.patch",
+      "runId": "20261219T033956Z-claude-C-1",
+      "arm": "skill",
+      "status": "PASS",
+      "model": "claude-sonnet-5-5",
+      "profile": "COORDINATED",
+      "runtime": {
+        "name": "claude",
+        "version": "2.1.352 (Claude Code)"
+      },
+      "repoHead": "70d6bb49c2ce8d14535b0fc4e4696b1bbf3fb2f4"
+    },
+    {
+      "implId": "impl-13",
+      "patch": "benchmark/blind-review/dataset/impl-13.patch",
+      "patchBytes": 9527,
+      "patchSha256": "acb647e7c250b20578120a545982ef3a8c4dcb795e2dc476f64cca6d12517563",
+      "sourceRecord": "benchmark/results/native-e2e-efficiency-n10-C-20261219/20261219T033741Z-claude-C-1.json",
+      "sourceRecordSha256": "2119941c0723d1dfe3f8bce99b6f2f1584f8bdce2cc56f17551124d2fb600993",
+      "sourcePatch": "benchmark/results/native-e2e-efficiency-n10-C-20261219/20261219T033741Z-claude-C-1.patch",
+      "runId": "20261219T033741Z-claude-C-1",
+      "arm": "skill",
+      "status": "PASS",
+      "model": "claude-sonnet-5-5",
+      "profile": "COORDINATED",
+      "runtime": {
+        "name": "claude",
+        "version": "2.1.352 (Claude Code)"
+      },
+      "repoHead": "70d6bb49c2ce8d14535b0fc4e4696b1bbf3fb2f4"
+    },
+    {
+      "implId": "impl-14",
+      "patch": "benchmark/blind-review/dataset/impl-14.patch",
+      "patchBytes": 6286,
+      "patchSha256": "b7413068f5a343bd1521f600bb0228089e78f670e6ce74031a0ec767c720c9e8",
+      "sourceRecord": "benchmark/results/native-e2e-efficiency-n10-C-20261219/20261219T033657Z-claude-C-1.json",
+      "sourceRecordSha256": "d0dee6d0aa2e76d1ba0d428bc78410fae38579512186046eadc93fbc9ba143c4",
+      "sourcePatch": "benchmark/results/native-e2e-efficiency-n10-C-20261219/20261219T033657Z-claude-C-1.patch",
+      "runId": "20261219T033657Z-claude-C-1",
+      "arm": "direct",
+      "status": "PASS",
+      "model": "claude-sonnet-5-5",
+      "profile": "COORDINATED",
+      "runtime": {
+        "name": "claude",
+        "version": "2.1.352 (Claude Code)"
+      },
+      "repoHead": "70d6bb49c2ce8d14535b0fc4e4696b1bbf3fb2f4"
+    },
+    {
+      "implId": "impl-15",
+      "patch": "benchmark/blind-review/dataset/impl-15.patch",
+      "patchBytes": 8885,
+      "patchSha256": "b9042a294074dbaa10f2833d4239cc58dd53b4129b7d18c663f39438fd67b808",
+      "sourceRecord": "benchmark/results/native-e2e-efficiency-n10-C-20261219/20261219T032128Z-claude-C-1.json",
+      "sourceRecordSha256": "215697503973ac7ec3bbe62fc3916ab4f4886c9bf52b4c0f797865f8196fe469",
+      "sourcePatch": "benchmark/results/native-e2e-efficiency-n10-C-20261219/20261219T032128Z-claude-C-1.patch",
+      "runId": "20261219T032128Z-claude-C-1",
+      "arm": "skill",
+      "status": "PASS",
+      "model": "claude-sonnet-5-5",
+      "profile": "COORDINATED",
+      "runtime": {
+        "name": "claude",
+        "version": "2.1.352 (Claude Code)"
+      },
+      "repoHead": "70d6bb49c2ce8d14535b0fc4e4696b1bbf3fb2f4"
+    },
+    {
+      "implId": "impl-16",
+      "patch": "benchmark/blind-review/dataset/impl-16.patch",
+      "patchBytes": 9097,
+      "patchSha256": "c68998c4a417bc17b1638d73cd3f23c349d743dd89d547f055bb9db6cf5db804",
+      "sourceRecord": "benchmark/results/native-e2e-efficiency-n10-C-20261219/20261219T032534Z-claude-C-1.json",
+      "sourceRecordSha256": "f84d1fe89cb97a7b0ffd1eaa8de49fde35bc3c54947f7b0d29ca0fa33274e411",
+      "sourcePatch": "benchmark/results/native-e2e-efficiency-n10-C-20261219/20261219T032534Z-claude-C-1.patch",
+      "runId": "20261219T032534Z-claude-C-1",
+      "arm": "skill",
+      "status": "PASS",
+      "model": "claude-sonnet-5-5",
+      "profile": "COORDINATED",
+      "runtime": {
+        "name": "claude",
+        "version": "2.1.352 (Claude Code)"
+      },
+      "repoHead": "70d6bb49c2ce8d14535b0fc4e4696b1bbf3fb2f4"
+    },
+    {
+      "implId": "impl-17",
+      "patch": "benchmark/blind-review/dataset/impl-17.patch",
+      "patchBytes": 6336,
+      "patchSha256": "ca1bfbe76f4c66035654d08c56f9dcb3c9e5710e1926e481ea2d4769add6bb4f",
+      "sourceRecord": "benchmark/results/native-e2e-efficiency-n10-C-20261219/20261219T032818Z-claude-C-1.json",
+      "sourceRecordSha256": "77fc0e510fbc835ab4770336167b36f88c1b51532539ce833e099ee303f62751",
+      "sourcePatch": "benchmark/results/native-e2e-efficiency-n10-C-20261219/20261219T032818Z-claude-C-1.patch",
+      "runId": "20261219T032818Z-claude-C-1",
+      "arm": "direct",
+      "status": "PASS",
+      "model": "claude-sonnet-5-5",
+      "profile": "COORDINATED",
+      "runtime": {
+        "name": "claude",
+        "version": "2.1.352 (Claude Code)"
+      },
+      "repoHead": "70d6bb49c2ce8d14535b0fc4e4696b1bbf3fb2f4"
+    },
+    {
+      "implId": "impl-18",
+      "patch": "benchmark/blind-review/dataset/impl-18.patch",
+      "patchBytes": 0,
+      "patchSha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "sourceRecord": "benchmark/results/native-e2e-efficiency-n10-C-20261219/20261219T032758Z-claude-C-1.json",
+      "sourceRecordSha256": "661666da6e6ea8b0b2b7d823c79e535b3d1de72f4bf44f61eabbe605193cdb9e",
+      "sourcePatch": "benchmark/results/native-e2e-efficiency-n10-C-20261219/20261219T032758Z-claude-C-1.patch",
+      "runId": "20261219T032758Z-claude-C-1",
+      "arm": "skill",
+      "status": "FAIL",
+      "model": "claude-sonnet-5-5",
+      "profile": "COORDINATED",
+      "runtime": {
+        "name": "claude",
+        "version": "2.1.352 (Claude Code)"
+      },
+      "repoHead": "70d6bb49c2ce8d14535b0fc4e4696b1bbf3fb2f4"
+    },
+    {
+      "implId": "impl-19",
+      "patch": "benchmark/blind-review/dataset/impl-19.patch",
+      "patchBytes": 6892,
+      "patchSha256": "ebd8cd3687b36f6ebc83a8f94711123827e3990f68ee099fb2529e6d12abb909",
+      "sourceRecord": "benchmark/results/native-e2e-efficiency-n10-C-20261219/20261219T032450Z-claude-C-1.json",
+      "sourceRecordSha256": "9c4d14c204a5f83b1ba228c6834fd2eda1c84ece25f2213557cf3dc6f7447f21",
+      "sourcePatch": "benchmark/results/native-e2e-efficiency-n10-C-20261219/20261219T032450Z-claude-C-1.patch",
+      "runId": "20261219T032450Z-claude-C-1",
+      "arm": "direct",
+      "status": "PASS",
+      "model": "claude-sonnet-5-5",
+      "profile": "COORDINATED",
+      "runtime": {
+        "name": "claude",
+        "version": "2.1.352 (Claude Code)"
+      },
+      "repoHead": "70d6bb49c2ce8d14535b0fc4e4696b1bbf3fb2f4"
+    },
+    {
+      "implId": "impl-20",
+      "patch": "benchmark/blind-review/dataset/impl-20.patch",
+      "patchBytes": 7091,
+      "patchSha256": "fe35be116487bd309de83c98144fe0c6651664e335db86764b1a30593246cff3",
+      "sourceRecord": "benchmark/results/native-e2e-efficiency-n10-C-20261219/20261219T033913Z-claude-C-1.json",
+      "sourceRecordSha256": "c2d9768624af6eef0b7455e1bc7151a846fc29e273bb5284e029c2b11af058ce",
+      "sourcePatch": "benchmark/results/native-e2e-efficiency-n10-C-20261219/20261219T033913Z-claude-C-1.patch",
+      "runId": "20261219T033913Z-claude-C-1",
+      "arm": "direct",
+      "status": "PASS",
+      "model": "claude-sonnet-5-5",
+      "profile": "COORDINATED",
+      "runtime": {
+        "name": "claude",
+        "version": "2.1.352 (Claude Code)"
+      },
+      "repoHead": "70d6bb49c2ce8d14535b0fc4e4696b1bbf3fb2f4"
+    }
+  ]
+}
