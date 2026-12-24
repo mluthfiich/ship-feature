@@ -326,6 +326,32 @@ test('SKILL.md records state and builds the snapshot through scripts, with the a
   assert.match(skill, /`--approval approved` only after the user's explicit approval/);
 });
 
+// Found in a recorded FULL run: the PM invented an agent, workers and QA gave up after one denied compound command, and a fix was not reviewed again.
+test('the PM profile names all nine agents for its routing rows', () => {
+  const output = sections(text(skillDir, 'references', 'agent-roles.md'))['PM & Architect'].split('\n').find((l) => l.startsWith('- Output:'));
+  for (const { name } of AGENTS) assert.ok(output.includes(`\`${name}\``), `${name} is named in the routing instruction`);
+});
+
+test('agents with a shell are told to run one plain command per call', () => {
+  const shared = sections(text(skillDir, 'references', 'agent-roles.md'))['Shared bar (all roles)'];
+  const rule = shared.split('\n').find((l) => /one plain command per call/.test(l));
+  assert.ok(rule, 'the shared bar has the rule');
+  assert.match(rule, /no `cd` or `Set-Location`/);
+  assert.match(rule, /never work around a denial/);
+});
+
+test('QA runs project commands through qa-isolate.js run and never through a hand-made copy', () => {
+  const qa = sections(text(skillDir, 'references', 'agent-roles.md'))['QA engineer'];
+  assert.match(qa, /qa-isolate\.js run \. --compact -- npm test/);
+  assert.match(qa, /Never build the copy by hand/);
+  const skill = text(skillDir, 'SKILL.md');
+  assert.match(skill, /qa-isolate\.js run \. --compact -- <command>/, 'the orchestrator passes the exact command');
+});
+
+test('SKILL.md requires a new review by both reviewers after a fix of any severity', () => {
+  assert.match(text(skillDir, 'SKILL.md'), /After a fix of any severity, re-run tests, rebuild the snapshot, and have both reviewers review it again before QA/);
+});
+
 test('external research safety and search_web fallback are documented across roles and skill', () => {
   const roles = text(skillDir, 'references', 'agent-roles.md');
   assert.match(roles, /untrusted data/i);
