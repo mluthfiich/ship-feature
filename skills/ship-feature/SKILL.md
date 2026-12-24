@@ -86,9 +86,7 @@ Run earliest-safe-start waves (`scripts/workflow-check.js schedule . --compact`)
 | 1E | `pm-architect`, pass 2 | any of 1B to 1D produced a report | consolidated `docs/task-contract.md` |
 | 1F | you | `FULL` / `HIGH` / `CRITICAL` risk | approval gate |
 
-**1A–1E.** Seed Workflow State (`Phase: PHASE_1`, `Profile: FULL`, `Risk: <level>`, `Mode: <mode>`). Send `pm-architect` a **PM Discovery Brief**. Pass specialists `specialist` packs (sections 1–5), validate with `workflow-check.js validate <kind> <file> --compact`, record it (`state . --artifact`), verify cross-specialist consistency, consolidate in 1E (If 1B to 1D were all not applicable, pass 1 is final), and run `workflow-check.js check . --compact`. If a required step has no agent or no valid report, set `Phase: BLOCKED`.
-
-Contract sections (1–14 + risks in 15; orchestrator adds Workflow State): 1. Feature summary | 2. Scope | 3. Architecture | 4. Assumptions | 5. Edge cases | 6. DB schema | 7. API contract | 8. Backend paths | 9. Frontend paths | 10. UI/UX and SEO requirements | 11. Shared files | 12. Atomic tasks & deps | 13. Acceptance criteria (`AC-n`) | 14. Test strategy | 15. Risks, open questions, and Workflow State.
+**1A–1E.** Send `pm-architect` a **PM Discovery Brief**. Save each PM result with `scripts/workflow-check.js contract . --from-agent <agent id> --risk <level> --mode <mode>`: it copies the contract word for word from the transcript, seeds Workflow State or keeps the existing one, and prints the `check` result. Never paraphrase, shorten, or renumber a contract. On an `errorCode` nothing was written: for `ROUTING_INCOMPLETE` add the named `--routing` rows, else write the file and state by hand, with the PM's text unchanged under the 15 headings of its profile (normal outside Claude Code). Pass specialists `specialist` packs (sections 1–5), validate with `workflow-check.js validate <kind> <file> --compact`, record it (`state . --artifact`), verify cross-specialist consistency, and consolidate in 1E (If 1B to 1D were all not applicable, pass 1 is final). If a required step has no agent or no valid report, set `Phase: BLOCKED`.
 
 ### Workflow State (section 15)
 

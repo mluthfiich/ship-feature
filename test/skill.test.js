@@ -172,8 +172,11 @@ test('SKILL.md runs Phase 1 in order 1A to 1F and records every specialist decis
   assert.match(skill, /never private, authenticated, or API-only/, 'SEO is not applied to private or API-only work');
   assert.match(skill, /If a required step has no agent or no valid report, set `Phase: BLOCKED`/);
   assert.match(skill, /If 1B to 1D were all not applicable, pass 1 is final/, 'backend-only features skip consolidation');
-  assert.match(skill, /10\. UI\/UX and SEO requirements/);
-  assert.match(skill, /15\. Risks, open questions, and Workflow State/);
+  // The 15 headings live in the PM profile, whose text is saved word for word (test/contract-from-agent.test.js).
+  assert.match(skill, /the 15 headings of its profile/);
+  const pm = sections(text(skillDir, 'references', 'agent-roles.md'))['PM & Architect'];
+  assert.match(pm, /10\. UI\/UX and SEO requirements/);
+  assert.match(pm, /15\. Risks and open questions/);
 });
 
 test('the gate covers every specialist file, a refusal starts nothing, and a changed contract is rechecked', () => {

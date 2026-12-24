@@ -90,6 +90,9 @@ Workflow state lives in the `Workflow State` section of `docs/task-contract.md`.
 # Single-call deterministic status check (validate + revision + resume + schedule)
 node skills/ship-feature/scripts/workflow-check.js check . --compact
 
+# Save pm-architect's contract word for word and seed Workflow State (Claude Code)
+node skills/ship-feature/scripts/workflow-check.js contract . --from-agent <agent id> --risk HIGH --mode standard
+
 # Record a step (rows edited in place, times and hashes stamped) and print the same check result
 node skills/ship-feature/scripts/workflow-check.js state . --agent "backend-engineer | COMPLETED" --task "T1 | COMPLETED" --evidence "npm test -> PASS 12/12"
 
