@@ -773,3 +773,39 @@ test('qa-isolate reports honest disposable_workspace_isolation boundaries withou
   assert.match(res.isolation.limitationNote, /Not an OS-level filesystem or network sandbox/i);
   assert.match(res.isolation.limitationNote, /untrusted repositories/i);
 });
+
+test('qa-isolate.js fingerprint --out writes files that verify accepts and prints only a one-line receipt', () => {
+  const qaCli = path.join(__dirname, '..', 'skills', 'ship-feature', 'scripts', 'qa-isolate.js');
+  const { base, ws } = makeWorkspace();
+  const run = (...args) => spawnSync(process.execPath, [qaCli, ...args], { encoding: 'utf8' });
+  const [before, after] = ['before.json', 'after.json'].map((name) => path.join(base, 'fp', name));
+  const out = run('fingerprint', ws, '--out', before);
+  assert.strictEqual(out.status, 0, out.stderr);
+  assert.strictEqual(out.stdout.trim().split('\n').length, 1);
+  assert.deepStrictEqual(JSON.parse(out.stdout), { ok: true, out: before, fileCount: 2 });
+  assert.strictEqual(run('fingerprint', ws, '--out', after).status, 0);
+  assert.strictEqual(run('verify', before, after).status, 0);
+  fs.writeFileSync(path.join(ws, 'src', 'app.js'), 'tampered\n');
+  assert.strictEqual(run('fingerprint', ws, '--out', after).status, 0);
+  assert.strictEqual(run('verify', before, after).status, 1, 'drift is still detected');
+});
+
+test('qa-isolate.js fingerprint --out fails closed on a target inside the workspace or bad arguments', () => {
+  const qaCli = path.join(__dirname, '..', 'skills', 'ship-feature', 'scripts', 'qa-isolate.js');
+  const { base, ws } = makeWorkspace();
+  const foreign = path.join(base, 'notes.json');
+  fs.writeFileSync(foreign, '{"mine":true}', 'utf8');
+  for (const [args, pattern] of [
+    [[ws, '--out', path.join(ws, 'fp.json')], /outside the workspace/],
+    [[ws, '--out', foreign], /not a workspace fingerprint/],
+    [[ws, '--out'], /Missing value for --out/],
+    [[ws, '--bogus'], /Unknown option for fingerprint/],
+  ]) {
+    const res = spawnSync(process.execPath, [qaCli, 'fingerprint', ...args], { encoding: 'utf8' });
+    assert.strictEqual(res.status, 1, args.join(' '));
+    assert.strictEqual(res.stdout, '');
+    assert.match(res.stderr, pattern);
+  }
+  assert.strictEqual(fs.existsSync(path.join(ws, 'fp.json')), false);
+  assert.strictEqual(fs.readFileSync(foreign, 'utf8'), '{"mine":true}');
+});

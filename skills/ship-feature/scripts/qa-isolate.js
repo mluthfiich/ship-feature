@@ -864,6 +864,34 @@ function runIsolated(workspaceDir, command, args = [], opts = {}) {
   });
 }
 
+function nearestExisting(p) {
+  let current = path.resolve(p);
+  while (!fs.existsSync(current) && path.dirname(current) !== current) current = path.dirname(current);
+  return realOrResolved(current);
+}
+
+// The file must sit outside the workspace, or writing it would itself be drift, and it may
+// only replace an earlier fingerprint.
+function writeFingerprintFile(outFile, workspaceDir, result) {
+  if (isSameOrInside(realOrResolved(workspaceDir), nearestExisting(outFile))) {
+    return `--out must be outside the workspace: ${outFile}`;
+  }
+  try {
+    if (fs.existsSync(outFile)) {
+      let previous = null;
+      try { previous = JSON.parse(fs.readFileSync(outFile, 'utf8')); } catch { /* handled below */ }
+      if (!previous || !previous.workspaceRoot || !previous.entries) {
+        return `Refusing to overwrite ${outFile}: it is not a workspace fingerprint.`;
+      }
+    }
+    fs.mkdirSync(path.dirname(outFile), { recursive: true });
+    fs.writeFileSync(outFile, `${JSON.stringify(result, null, 2)}\n`, 'utf8');
+    return null;
+  } catch (error) {
+    return `Cannot write ${outFile}: ${error.code || error.message}`;
+  }
+}
+
 function parseCli(argv) {
   const [cmd, ...rest] = argv;
   return { cmd, rest };
@@ -874,7 +902,8 @@ async function main(argv) {
   if (!cmd || cmd === '-h' || cmd === '--help') {
     console.log([
       'Usage: node qa-isolate.js <command> [args]',
-      '  fingerprint <workspaceDir>                 Print JSON workspace fingerprint (ignores orchestrator docs files)',
+      '  fingerprint <workspaceDir> [--out <file>]  Print JSON workspace fingerprint (ignores orchestrator docs files);',
+      '                                             --out writes it outside the workspace and prints a one-line receipt',
       '  verify <before.json> <after.json>          Compare two fingerprints (exit 1 on drift)',
       '  prepare <workspaceDir>                     Create disposable copy and print JSON info',
       '  cleanup <copyDir>                          Safely remove a disposable QA copy',
@@ -884,8 +913,20 @@ async function main(argv) {
   }
 
   if (cmd === 'fingerprint') {
-    if (!rest[0]) { console.error('Usage: fingerprint <workspaceDir>'); return 1; }
-    console.log(JSON.stringify(fingerprint(rest[0]), null, 2));
+    const [workspaceDir, flag, outValue, ...extra] = rest;
+    if (!workspaceDir) { console.error('Usage: fingerprint <workspaceDir> [--out <file>]'); return 1; }
+    if (flag !== undefined && flag !== '--out') { console.error(`Unknown option for fingerprint: ${flag}`); return 1; }
+    if (flag === '--out' && (!outValue || outValue.startsWith('--'))) { console.error('Missing value for --out'); return 1; }
+    if (extra.length > 0) { console.error(`Unexpected extra argument for fingerprint: ${extra[0]}`); return 1; }
+    const result = fingerprint(workspaceDir);
+    if (!outValue) {
+      console.log(JSON.stringify(result, null, 2));
+      return 0;
+    }
+    const out = path.resolve(outValue);
+    const problem = writeFingerprintFile(out, workspaceDir, result);
+    if (problem) { console.error(problem); return 1; }
+    console.log(JSON.stringify({ ok: true, out, fileCount: result.fileCount }));
     return 0;
   }
   if (cmd === 'verify') {

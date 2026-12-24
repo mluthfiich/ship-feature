@@ -97,6 +97,9 @@ test('local cache benchmark: CLI writes a PASS result and validates options', ()
     assert.strictEqual(bad.status, 1);
     assert.match(bad.stderr, /--iterations must be a positive integer/);
     assert.throws(() => runBenchmark({ iterations: 0 }), /positive integer/);
+    const badPairs = spawnSync(process.execPath, [cli, '--cli-pairs', '0'], { encoding: 'utf8' });
+    assert.strictEqual(badPairs.status, 1);
+    assert.match(badPairs.stderr, /--cli-pairs must be a positive integer/);
   } finally {
     fs.rmSync(outDir, { recursive: true, force: true });
   }
@@ -150,13 +153,13 @@ test('local cache benchmark: runAllFixtures covers small/typical/large with raw 
 });
 
 test('local cache benchmark: CLI measurement included when --cli is requested', () => {
-  const result = runBenchmark({ iterations: 2, fixtureName: 'typical', cli: true });
+  const result = runBenchmark({ iterations: 2, fixtureName: 'typical', cli: true, cliPairs: 10 });
   assert.strictEqual(result.status, 'PASS');
   assert.ok(result.cliMeasurement);
   assert.strictEqual(result.cliMeasurement.script, 'context-pack.js build --role backend');
   assert.ok(Array.isArray(result.cliMeasurement.pairs));
-  assert.ok(result.cliMeasurement.pairs.length >= 1);
-  assert.ok(result.cliMeasurement.cold.length >= 1);
+  assert.strictEqual(result.cliMeasurement.pairs.length, 10);
+  assert.strictEqual(result.cliMeasurement.cold.length, 10);
   assert.ok(result.cliMeasurement.coldStatistics);
   assert.ok(result.cliMeasurement.warmStatistics);
   assert.ok(result.cliMeasurement.uncachedStatistics);
@@ -237,6 +240,8 @@ test('benchmark generateReadme produces values matching result JSON', () => {
   assert.ok(readme.includes(result.cliVerdict));
   assert.ok(readme.includes(result.source.headCommit));
   assert.ok(readme.includes(result.seed.toString()));
+  assert.ok(readme.includes('Uncached/warm ratio (>1 = cache faster)'), 'the ratio column names the ratio it prints');
+  assert.ok(!/warm-up applied/i.test(readme), 'no warm-up phase exists, so none is claimed');
   // Every scenario role appears in the README table.
   for (const scenario of result.scenarios) {
     assert.ok(readme.includes(scenario.name));
@@ -258,9 +263,11 @@ test('aggregateVerdicts: all INCONCLUSIVE is never NO_MATERIAL_DIFFERENCE', () =
   assert.strictEqual(aggregateVerdicts(['INCONCLUSIVE', 'NOT_RUN']), 'INCONCLUSIVE');
 });
 
-test('aggregateVerdicts: CLI REGRESSED + in-process NO_MATERIAL_DIFFERENCE => INCONCLUSIVE', () => {
-  assert.strictEqual(aggregateVerdicts(['NO_MATERIAL_DIFFERENCE', 'REGRESSED']), 'INCONCLUSIVE');
-  assert.strictEqual(aggregateVerdicts(['REGRESSED', 'NO_MATERIAL_DIFFERENCE']), 'INCONCLUSIVE');
+test('aggregateVerdicts: a measured regression is not hidden by a layer without a difference', () => {
+  assert.strictEqual(aggregateVerdicts(['NO_MATERIAL_DIFFERENCE', 'REGRESSED']), 'REGRESSED');
+  assert.strictEqual(aggregateVerdicts(['REGRESSED', 'NO_MATERIAL_DIFFERENCE', 'NOT_RUN']), 'REGRESSED');
+  assert.strictEqual(aggregateVerdicts(['REGRESSED', 'INCONCLUSIVE']), 'INCONCLUSIVE');
+  assert.strictEqual(aggregateVerdicts(['IMPROVED', 'NO_MATERIAL_DIFFERENCE']), 'INCONCLUSIVE');
 });
 
 test('aggregateVerdicts: all NO_MATERIAL_DIFFERENCE stays NO_MATERIAL_DIFFERENCE', () => {

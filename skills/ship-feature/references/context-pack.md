@@ -49,7 +49,8 @@ node scripts/context-pack.js build --role <role> --contract docs/task-contract.m
 - `--compact`: elides verbose `NOT_APPLICABLE` sections (never eliding sections 1, 13, or any AC definition), preserves fenced code blocks during whitespace normalization, and filters Section 12 `Task graph:` to the target worker's tasks plus full transitive dependencies (failing closed on unknown dependencies). Auto-enabled when `--mode lean` is passed or `Mode: lean` is inherited from Workflow State (override with `--no-compact`).
 - `--task <T1,T2>`: optional adaptive filter that keeps only the named tasks plus their full transitive dependencies, owned paths, and acceptance criteria; fails closed on task IDs absent from Section 12.
 - `--workspace <dir>`: verifies declared reusable artifacts against files on disk (`docs/<kind>.md`) with lexical and `realpath` containment. Missing files or hash mismatches are reported as stale and never reused. Without `--workspace`, artifacts stay `UNVERIFIED` and are never reused.
-- `--cache-dir <dir>`: revision-keyed cache of identical pack inputs (role, contract text/path, objective, paths, refs, ACs, tasks, artifact hashes, mode, compact/budget, effective budget); reuse only covers matching inputs, while stale artifacts force a fresh pack and skip persistence. Cache writes are atomic and best-effort and never block generation.
+- `--out <file>`: writes the pack to `<file>` and prints a one-line JSON receipt (`ok`, `role`, `out`, `bytes`, `sha256`, `budgetStatus`, `artifactStatus`) instead of the pack. Use a path in an OS temp directory outside the repository, so the ownership check and the QA fingerprint do not see it, and pass that path to the agent. It only creates a file or replaces an earlier pack. If the agent cannot read the path (some permission modes ask before reading outside the project), pass the pack inline.
+- `--cache-dir <dir>`: deprecated and not recommended (see Pack cache below).
 - `--max-bytes <N>`: optional soft byte budget; reports `budgetExceeded` in `--json` output without truncating safety rules.
 - `--json`: optional structured JSON output (`ok`, `role`, `sections`, `focus`, UTF-8 `bytes`, `uncompactedBytes`, `bytesSaved`, `elidedSections`, `budgetExceeded`, `budgetStatus`, cache and artifact fields, deterministic `sha256`, `markdown`). Default remains Markdown-only stdout for backward compatibility. Never convert `bytes` into fabricated token counts.
 
@@ -57,7 +58,7 @@ node scripts/context-pack.js build --role <role> --contract docs/task-contract.m
 
 Cache entries use schema `4` (`cacheSchemaVersion`) and generator `context-pack-v4` (`generatorVersion`). Each entry records the generator digest (`sha256` of `context-pack.js` source), a normalized `inputDigest` over pack inputs and artifact state, and the full Markdown `markdownDigest`; the cache filename is `cp-<role>-<first 16 hex of inputDigest>.json`.
 
-A cache entry is reused (`cacheHit: true`, `cacheWriteStatus: "HIT"`) only when schema, generator version/digest, role/input digest, Markdown digest/byte length, and artifact state all match. Otherwise the pack is rebuilt and `cacheMissReason` is one of `CACHE_NOT_FOUND`, `INVALID_JSON`, `SCHEMA_MISMATCH`, `GENERATOR_MISMATCH`, `INPUT_MISMATCH`, `MARKDOWN_HASH_MISMATCH`, `ARTIFACT_STALE`, or `CACHE_READ_ERROR`. Stale artifacts always force a fresh pack and skip cache persistence (`cacheWriteStatus: "SKIPPED_ARTIFACT_STALE"`).
+A cache entry is reused (`cacheHit: true`, `cacheWriteStatus: "HIT"`) only when schema, generator version/digest, role/input digest, Markdown digest/byte length, artifact state, and the digest over every stored field (`entryDigest`) all match. The digests detect corruption and stray edits; they are not signatures. Otherwise the pack is rebuilt and `cacheMissReason` is one of `CACHE_NOT_FOUND`, `INVALID_JSON`, `SCHEMA_MISMATCH`, `GENERATOR_MISMATCH`, `INPUT_MISMATCH`, `MARKDOWN_HASH_MISMATCH`, `ENTRY_HASH_MISMATCH`, `ARTIFACT_STALE`, or `CACHE_READ_ERROR`. Stale artifacts always force a fresh pack and skip cache persistence (`cacheWriteStatus: "SKIPPED_ARTIFACT_STALE"`).
 
 Cache writes go to a unique same-directory temp file (exclusive create) and are then atomically renamed into place. Write failures return `cacheWriteStatus: "FAILED"` and never block pack generation. Cache lookup runs only after fail-closed contract, artifact, and task-graph validation, so an invalid input can never reuse an older pack.
 
@@ -86,24 +87,9 @@ Legacy Section 12 content without `Task graph:` rows is retained unchanged (unle
 
 `build --json` exposes `cacheEnabled`, `cacheHit`, `cacheMissReason`, `cacheSchemaVersion`, `generatorVersion`, `generatorDigest`, `inputDigest`, `markdownDigest`, `cacheWriteStatus`, `artifactStatus` (`VERIFIED`, `STALE`, `UNVERIFIED`, `NOT_REUSABLE`, or `NONE`), `artifacts`, `invalidArtifacts`, `unverifiedArtifacts`, `artifactDiagnostics`, and `adaptive.{reusedArtifacts,staleArtifacts}` in addition to the existing fields. `--cache-dir` and `--workspace` remain optional; claiming a `VERIFIED` artifact still requires `--workspace`.
 
-### Cache performance decision (V5.7)
+### Pack cache: deprecated
 
-Measured across small/typical/large fixtures (50 paired CLI runs per fixture, macOS Node v24.22.1):
-
-| Dimension | Result |
-|---|---|
-| In-process warm vs uncached | `NO_MATERIAL_DIFFERENCE` (sub-ms differences) |
-| CLI warm vs uncached | `REGRESSED` (~14.5% slower, ~4ms added) |
-| Overall verdict | `INCONCLUSIVE` |
-| Cache hit rate improvement | None measured |
-
-The disk cache does **not** meet the V5.7 decision gate (≥5% median improvement AND ≥1ms absolute median improvement AND ≥50 valid paired CLI measurements). CLI warm cache is consistently slower than uncached due to process startup and file-I/O overhead dominating.
-
-Decision: `DEPRECATE_AS_PERFORMANCE_OPTIMIZATION` — the cache remains opt-in (`--cache-dir`) for backward compatibility and as an integrity/reuse feature, but is **not** a performance optimization. Do not enable by default. Do not add another cache layer. Do not claim speed or token savings. Cache integrity, fail-closed validation, artifact freshness, and path containment are fully preserved.
-
-### Cache serialization optimization (V5.7)
-
-`cacheInputState` now uses `sortByStableKey()` which pre-computes a stable `JSON.stringify` key once per element (O(n)) instead of calling `JSON.stringify` on every sort comparison (O(n log n)). This reduces `cacheInputMs` on cache hits without changing cache keys or digest output.
+Do not use `--cache-dir` to save time or tokens. Building a pack is cheap next to starting Node.js, every validation runs before the cache is read, and the key covers the whole contract, so any edit to Workflow State misses even when the pack is unchanged. A hit returns the same bytes, so it never changes token use. The option stays only for compatibility.
 
 ### Single-profile fallback extraction
 
@@ -113,7 +99,7 @@ When a native agent is unavailable and a fallback needs a role profile, never re
 node scripts/context-pack.js profile --agent <agent-name> [--json]
 ```
 
-`backend`, `frontend`, `reviewer`, and `qa` packs include contract section 13 (and section 10) so every acceptance criterion stays directly traceable; `specialist` packs intentionally include only sections 1–5 (scope, architecture, assumptions, edge cases) to avoid bloating Phase 1B–1D discovery while specialists author their own `AC-UX-n`/`AC-SEO-n` criteria. The script prints markdown to stdout and never writes a file. Pass its output in the delegation brief instead of the full contract.
+`backend`, `frontend`, `reviewer`, and `qa` packs include contract section 13 (and section 10) so every acceptance criterion stays directly traceable; `specialist` packs intentionally include only sections 1–5 (scope, architecture, assumptions, edge cases) to avoid bloating Phase 1B–1D discovery while specialists author their own `AC-UX-n`/`AC-SEO-n` criteria. The script prints markdown to stdout and writes a file only with `--out` (or a cache entry with `--cache-dir`). Give the agent that pack, by path or inline, instead of the full contract.
 
 ## Role maps
 

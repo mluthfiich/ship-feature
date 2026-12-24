@@ -961,3 +961,85 @@ test('context-pack.js opt-in profiling: disabled has no stderr output (negligibl
     fs.rmSync(tmp, { recursive: true, force: true });
   }
 });
+
+test('context-pack cache: a cached build never uses locale collation (its first use costs ms per process)', () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'sf-cp-collation-'));
+  roots.push(dir);
+  const original = String.prototype.localeCompare;
+  let calls = 0;
+  String.prototype.localeCompare = function counted(...args) { calls += 1; return original.apply(this, args); };
+  try {
+    const build = () => cp.buildContextPack({
+      role: 'backend',
+      contractText: fs.readFileSync(path.join(FIXTURE_DIR, 'contract.md'), 'utf8'),
+      workspaceDir: path.join(FIXTURE_DIR, 'workspace'),
+      cacheDir: dir,
+    });
+    assert.strictEqual(build().adaptive.reusedArtifacts.length, 3, 'several artifacts, so a sort comparison really happens');
+    assert.strictEqual(build().cacheHit, true);
+  } finally {
+    String.prototype.localeCompare = original;
+  }
+  assert.strictEqual(calls, 0);
+});
+
+test('context-pack cache: an entry with altered metadata is a miss even when its markdown is intact', () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'sf-cp-entry-'));
+  roots.push(dir);
+  const build = () => cp.buildContextPack({ role: 'backend', contractText: sampleContract(), cacheDir: dir });
+  const first = build();
+  const file = path.join(dir, fs.readdirSync(dir)[0]);
+  const healthy = fs.readFileSync(file, 'utf8');
+  for (const mutate of [
+    (e) => { e.budgetStatus = 'EXCEEDED'; },
+    (e) => { e.adaptive.tasks = ['T99']; },
+    (e) => { delete e.entryDigest; },
+  ]) {
+    const entry = JSON.parse(healthy);
+    mutate(entry);
+    fs.writeFileSync(file, JSON.stringify(entry), 'utf8');
+    const rebuilt = build();
+    assert.strictEqual(rebuilt.cacheHit, false);
+    assert.strictEqual(rebuilt.cacheMissReason, 'ENTRY_HASH_MISMATCH');
+    assert.strictEqual(rebuilt.budgetStatus, first.budgetStatus);
+    assert.deepStrictEqual(rebuilt.adaptive.tasks, first.adaptive.tasks);
+    assert.strictEqual(build().cacheHit, true, 'the rebuilt entry is healthy again');
+  }
+});
+
+test('context-pack.js opt-in profiling: task graph validation time is reported', () => {
+  const out = spawnSync(process.execPath, [SCRIPT, 'build', '--role', 'backend', '--contract', path.join(FIXTURE_DIR, 'contract.md')], { encoding: 'utf8', env: { ...process.env, SHIP_FEATURE_PROFILE: '1' } });
+  assert.strictEqual(out.status, 0, out.stderr);
+  assert.ok(Number.isFinite(JSON.parse(out.stderr).phases.taskGraphValidationMs));
+});
+
+test('context-pack.js build --out writes the pack to a file and prints only a one-line receipt', () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'sf-cp-out-'));
+  roots.push(dir);
+  const outFile = path.join(dir, 'packs', 'backend.md');
+  const args = [SCRIPT, 'build', '--role', 'backend', '--contract', path.join(FIXTURE_DIR, 'contract.md')];
+  const inline = spawnSync(process.execPath, args, { encoding: 'utf8' });
+  for (const round of ['create', 'refresh an existing pack']) {
+    const out = spawnSync(process.execPath, [...args, '--out', outFile], { encoding: 'utf8' });
+    assert.strictEqual(out.status, 0, `${round}: ${out.stderr}`);
+    assert.strictEqual(fs.readFileSync(outFile, 'utf8'), inline.stdout, round);
+    assert.strictEqual(out.stdout.trim().split('\n').length, 1);
+    const receipt = JSON.parse(out.stdout);
+    assert.deepStrictEqual(Object.keys(receipt), ['ok', 'role', 'out', 'bytes', 'sha256', 'budgetStatus', 'artifactStatus']);
+    assert.strictEqual(receipt.out, outFile);
+    assert.strictEqual(receipt.bytes, Buffer.byteLength(inline.stdout, 'utf8'));
+  }
+});
+
+test('context-pack.js build --out refuses to replace a file that is not a context pack', () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'sf-cp-out-guard-'));
+  roots.push(dir);
+  const contract = path.join(dir, 'task-contract.md');
+  fs.copyFileSync(path.join(FIXTURE_DIR, 'contract.md'), contract);
+  const before = fs.readFileSync(contract, 'utf8');
+  const out = spawnSync(process.execPath, [SCRIPT, 'build', '--role', 'backend', '--contract', contract, '--out', contract], { encoding: 'utf8' });
+  assert.strictEqual(out.status, 1);
+  assert.strictEqual(out.stdout, '');
+  assert.match(out.stderr, /not a context pack/);
+  assert.strictEqual(fs.readFileSync(contract, 'utf8'), before);
+});
