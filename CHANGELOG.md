@@ -6,12 +6,16 @@ All notable changes to `ship-feature` are documented in this file.
 
 ## [Unreleased]
 
-### Fixes from one real FULL run (branch, CI not run)
+### TDD notes reach the reviewers (branch, CI not run)
+- **Added** `workflow-check.js snapshot --note "<text>"` (repeatable), and `SKILL.md` now uses it. `--notes -` needs a pipe into `node`, which limited permissions deny, so in the recorded FULL runs the TDD summaries were left out of the review snapshot or took extra calls. `--notes <file>|-` still works.
+- **Added** the record of a second paid FULL run (`docs/release-evidence.md`, section 8b).
+
+### Fixes from one real FULL run (merged in #5, CI passed)
 - **Fixed** the `pm-architect` profile: it asked for routing rows for "nine agents" without naming them, so the PM invented `security-reviewer` and left out `researcher`. All nine names are now listed.
 - **Fixed** agents giving up on their shell: the shared rules now ask for one plain command per call, without `cd`, variables, or chains. In the recorded runs, sub-agent PowerShell commands that started with `cd` or `Set-Location` were denied 32 of 32 times under limited permissions; plain `npm`/`node` commands were allowed 24 of 24 times.
 - **Changed** QA: every project command goes through `qa-isolate.js run . --compact -- <command>`, and the orchestrator passes that exact command. Copies made by hand are no longer an option.
 - **Changed** the review rule: a fix of any severity, not only Critical and High, goes back to both reviewers before QA.
-- These are instructions to the agents. No paid run has checked that they follow them.
+- These are instructions to the agents. One later paid run followed all four.
 
 ### Contract saved word for word (merged in #4, Linux and Windows CI passed, macOS not run)
 - **Added** `workflow-check.js contract <dir> --from-agent <id>`: saves `pm-architect`'s contract unchanged from the sub-agent transcript that Claude Code keeps, seeds Workflow State from its routing rows, and prints the `check` result. It refuses sections whose title does not match their number, incomplete routing, and other agents. A later PM answer replaces only the body and invalidates an earlier approval.

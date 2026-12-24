@@ -321,7 +321,7 @@ test('the state is reconciled in place before DONE', () => {
 test('SKILL.md records state and builds the snapshot through scripts, with the approval still bound to the user', () => {
   const skill = text(skillDir, 'SKILL.md');
   assert.match(skill, /workflow-check\.js state \./);
-  assert.match(skill, /workflow-check\.js snapshot \./);
+  assert.match(skill, /workflow-check\.js snapshot \. --note "TDD RED: /, 'an argument, because limited permissions deny a pipe into node');
   assert.match(skill, /never retype the diff/i);
   assert.match(skill, /`--approval approved` only after the user's explicit approval/);
 });

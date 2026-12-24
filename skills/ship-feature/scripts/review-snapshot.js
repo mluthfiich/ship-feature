@@ -10,7 +10,7 @@ const wf = require('./workflow-check.js');
 const { shouldSkipSensitiveEntry, shouldSkipConfigFile, ORCHESTRATOR_DOCS_FILES } = require('./qa-isolate.js');
 const { StateError, readEvidenceRows, workflowDocPath, writeWorkflowDoc } = require('./workflow-state.js');
 
-const USAGE = 'Usage: node workflow-check.js snapshot <workspaceDir> [--notes <file>|-]';
+const USAGE = 'Usage: node workflow-check.js snapshot <workspaceDir> [--note "<text>" ...] [--notes <file>|-]';
 const NAME = 'review-snapshot.md';
 const MAX_FILE_CHARS = 100000; // per file; reviewers read a larger one by path
 
@@ -116,18 +116,21 @@ function buildSnapshot(workspaceDir, { notes = '' } = {}) {
 function main(args) {
   try {
     let workspaceDir = null;
-    let notes = '';
+    const notes = [];
     for (let i = 0; i < args.length; i += 1) {
       if (args[i] === '--compact') continue; // the receipt is always compact
       if (args[i] === '--notes' && i + 1 < args.length && (args[i + 1] === '-' || !args[i + 1].startsWith('-'))) {
         i += 1;
-        notes = fs.readFileSync(args[i] === '-' ? 0 : args[i], 'utf8');
+        notes.push(fs.readFileSync(args[i] === '-' ? 0 : args[i], 'utf8').trim());
+      } else if (args[i] === '--note' && i + 1 < args.length && !args[i + 1].startsWith('-')) {
+        i += 1;
+        notes.push(args[i]);
       } else if (args[i].startsWith('-') || workspaceDir !== null) {
         throw new StateError('USAGE', `Unexpected or incomplete argument "${args[i]}". ${USAGE}`);
       } else workspaceDir = args[i];
     }
     const dir = path.resolve(workspaceDir || '.');
-    const { text, ...receipt } = buildSnapshot(dir, { notes });
+    const { text, ...receipt } = buildSnapshot(dir, { notes: notes.join('\n\n') });
     writeWorkflowDoc(dir, NAME, text);
     console.log(JSON.stringify({
       ok: true, out: `docs/${NAME}`, bytes: Buffer.byteLength(text), sha256: crypto.createHash('sha256').update(text).digest('hex'), ...receipt,

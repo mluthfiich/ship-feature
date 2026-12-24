@@ -57,6 +57,16 @@ test('the snapshot holds the exact diff, new files, evidence and notes, and prin
   assert.ok(!r.stdout.includes('const a = 2'), 'the diff must not go through the orchestrator');
 });
 
+// Limited permissions deny a pipe into node, so a FULL run lost its TDD evidence with `--notes -` alone.
+test('--note takes the text as an argument, and every note reaches the reviewers', () => {
+  const dir = repo();
+  put(dir, 'src/a.js', 'const a = 2;\n');
+  const r = snap(dir, ['--note', 'TDD RED: npm test -> 1 failing', '--note', 'TDD GREEN: npm test -> 12 passing']);
+  assert.equal(r.status, 0, r.stdout + r.stderr);
+  assert.match(r.text, /## Notes from the orchestrator\n\nTDD RED: npm test -> 1 failing\n\nTDD GREEN: npm test -> 12 passing/);
+  assert.deepEqual(r.json.warnings, []);
+});
+
 test('staged, unstaged, deleted and renamed files are all covered', () => {
   const body = Array.from({ length: 30 }, (_, i) => `line ${i}`).join('\n') + '\n';
   const dir = repo({ 'staged.js': '1\n', 'unstaged.js': '1\n', 'gone.js': 'bye\n', 'old.js': body });
@@ -143,7 +153,7 @@ test('nothing to review, no git, and bad options fail without writing', () => {
   assert.equal(r.status, 1);
   assert.equal(r.json.errorCode, 'NOT_A_GIT_REPOSITORY');
   put(clean, 'src/a.js', '2\n');
-  for (const args of [['--bogus'], ['--notes'], ['--notes', path.join(clean, 'nope.txt')]]) {
+  for (const args of [['--bogus'], ['--note'], ['--note', '--compact'], ['--notes'], ['--notes', path.join(clean, 'nope.txt')]]) {
     r = snap(clean, args);
     assert.equal(r.status, 1, args.join(' '));
     assert.equal(r.text, null);

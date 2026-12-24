@@ -379,7 +379,20 @@ Scenario F, Claude Code 2.1.357 on Windows, `claude-sonnet-5-5`, limited permiss
 | Review of the final candidate | `STALE`: a Medium finding was fixed after the review and not reviewed again |
 | Isolated QA | `BLOCKED`: the agent's only command was a compound one and was denied; nothing ran |
 
-This corrects the statement in the table above that sub-agents cannot run a shell under `limited` permissions: compound commands are denied, plain `npm` and `node` commands are allowed. The cost excludes a completed QA step, so it must not be read as a saving. The fixes are in the changelog; no run has verified them yet.
+This corrects the statement in the table above that sub-agents cannot run a shell under `limited` permissions: compound commands are denied, plain `npm` and `node` commands are allowed. The cost excludes a completed QA step, so it must not be read as a saving. The fixes are in the changelog.
+
+**Second run at `80920b6`, after the fixes** (same scenario, runtime, model, and permissions; 337.2 s, $1.28 CLI estimate; record in the same directory): `fullyAcceptedTask: true`.
+
+| Check | Result |
+|---|---|
+| Scenario (7 probes, 15 tests, approval gate, agents) | `PASS` |
+| `contract` command | Worked on the first call; the PM named exactly the nine agents; 8,113 characters saved word for word |
+| Worker and QA shell commands | None denied; TDD RED and GREEN were both observed |
+| Review of the final candidate | `PASS`: a Medium finding was fixed and both reviewers reviewed again |
+| Isolated QA | `PASS`: 12 of 12 acceptance criteria, through `qa-isolate.js run` |
+| Still open in that run | Three compound orchestrator commands were denied and retried, and the TDD summary did not reach the review snapshot (fixed afterwards with `--note`, not run since) |
+
+Two single runs do not measure cost: the first had no completed QA, and no matched baseline was run.
 
 ## 8. V5.5 Cache & Execution Efficiency (`b26546c`)
 
