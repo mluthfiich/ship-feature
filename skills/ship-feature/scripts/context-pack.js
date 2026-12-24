@@ -73,7 +73,8 @@ const USAGE = [
   '  --mode <lean|standard|full> Auto-enable --compact in lean mode (defaults to contract Mode:)',
   '  --compact             Elide NOT_APPLICABLE/None sections, normalize blank lines, and filter Task graph to role tasks',
   '  --max-bytes <N>       Soft byte budget; defaults to role budget and reports budgetExceeded/budgetStatus in --json output',
-  '  --cache-dir <dir>     Optional revision-keyed cache directory to reuse unchanged context packs without re-parsing',
+  '  --cache-dir <dir>     Deprecated: revision-keyed pack cache kept for compatibility; it does not make builds faster',
+  '  --out <file>          Write the pack to <file> and print a one-line JSON receipt instead of the pack',
   '  --json                Emit structured JSON with markdown, UTF-8 bytes, bytesSaved, budgetBytes, cacheHit, and sha256',
   'Prints a markdown context pack to stdout by default. Workers, reviewers, and QA',
   'keep sections 10 and 13 for AC traceability; specialist packs include sections 1-5.',
@@ -804,8 +805,11 @@ function stableKey(value) {
   return JSON.stringify(value);
 }
 
+// Plain code-unit order on purpose: the first localeCompare in a process loads the ICU
+// collator, which cost more than the rest of a warm cache lookup.
 function sortByStableKey(items) {
-  return items.map((item) => ({ key: stableKey(item), item })).sort((a, b) => a.key.localeCompare(b.key)).map((entry) => entry.item);
+  return items.map((item) => ({ key: stableKey(item), item }))
+    .sort((a, b) => (a.key < b.key ? -1 : a.key > b.key ? 1 : 0)).map((entry) => entry.item);
 }
 
 function cacheInputState({ role, contractText, contractPath, objective, paths, refs, focus, tasks, mode, compact, effectiveBudget, reuseInfo }) {
@@ -833,6 +837,12 @@ function cacheInputState({ role, contractText, contractPath, objective, paths, r
 
 function cacheInputDigest(inputs) {
   return `sha256:${sha256Hex(JSON.stringify(inputs))}`;
+}
+
+// Covers every stored field, not only the markdown. It detects corruption and stray edits;
+// it is not a signature, so anyone who can write the cache can also recompute it.
+function entryDigestOf(entry) {
+  return `sha256:${sha256Hex(JSON.stringify(entry))}`;
 }
 
 function readCacheEntry(cacheFile, expected) {
@@ -870,7 +880,9 @@ function readCacheEntry(cacheFile, expected) {
     || !same(cached.adaptive.unverifiedArtifacts || [], expected.reuseInfo.unverifiedArtifacts || [])) {
     return { hit: false, reason: 'ARTIFACT_STALE' };
   }
-  return { hit: true, entry: cached };
+  const { entryDigest, ...entry } = cached;
+  if (entryDigest !== entryDigestOf(entry)) return { hit: false, reason: 'ENTRY_HASH_MISMATCH' };
+  return { hit: true, entry };
 }
 
 function writeCacheEntryAtomic(cacheFile, entry) {
@@ -965,7 +977,9 @@ function buildContextPack({
   const section12 = sections.get(12);
   let parsedGraph = null;
   if (section12) {
-    parsedGraph = profilePhase('taskGraphValidationMs', () => parseTaskGraphSection(section12.body)).result;
+    const graphResult = profilePhase('taskGraphValidationMs', () => parseTaskGraphSection(section12.body));
+    parsedGraph = graphResult.result;
+    phases.taskGraphValidationMs = graphResult.ms;
     if (!parsedGraph.ok) return { ok: false, error: parsedGraph.error };
   } else if (requestedTasks.length > 0) {
     return { ok: false, error: 'TASK_GRAPH_INVALID: --task requested but contract section 12 is missing. No context filtering was applied.' };
@@ -1179,7 +1193,7 @@ function buildContextPack({
         createdAt: new Date().toISOString(),
         cacheWriteStatus: 'WRITTEN',
       };
-      const writeResult = profilePhase('cacheWriteMs', () => writeCacheEntryAtomic(cacheFile, entry));
+      const writeResult = profilePhase('cacheWriteMs', () => writeCacheEntryAtomic(cacheFile, { ...entry, entryDigest: entryDigestOf(entry) }));
       const writeStatus = writeResult.result;
       phases.cacheWriteMs = writeResult.ms;
       result.cacheWriteStatus = writeStatus;
@@ -1207,6 +1221,7 @@ function parseArgs(argv) {
     compact: undefined,
     maxBytes: 0,
     cacheDir: '',
+    out: '',
     json: false,
   };
   for (let index = 0; index < rest.length; index += 1) {
@@ -1227,11 +1242,26 @@ function parseArgs(argv) {
     else if (token === '--no-compact') { options.compact = false; }
     else if (token === '--max-bytes' && value) { options.maxBytes = Number(value); index += 1; }
     else if (token === '--cache-dir' && value) { options.cacheDir = value; index += 1; }
+    else if (token === '--out' && value) { options.out = value; index += 1; }
     else if (token === '--json') { options.json = true; }
     else if (token === '-h' || token === '--help') { options.help = true; }
     else { options.unknown = token; break; }
   }
   return options;
+}
+
+// Only ever replaces an earlier pack, so a mistyped --out cannot overwrite the contract or source.
+function writePackFile(outFile, markdown) {
+  if (fs.existsSync(outFile) && !(fs.statSync(outFile).isFile() && fs.readFileSync(outFile, 'utf8').startsWith('# Context pack: '))) {
+    return `Refusing to overwrite ${outFile}: it is not a context pack.`;
+  }
+  try {
+    fs.mkdirSync(path.dirname(outFile), { recursive: true });
+    fs.writeFileSync(outFile, markdown, 'utf8');
+    return null;
+  } catch (error) {
+    return `Cannot write ${outFile}: ${error.code || error.message}`;
+  }
 }
 
 const VALID_DAILY_PROFILES = new Set(['QUICK', 'COORDINATED', 'FULL']);
@@ -1389,7 +1419,16 @@ function main(argv) {
     console.error(result.error);
     return 1;
   }
-  if (options.json) {
+  if (options.out) {
+    const out = path.resolve(options.out);
+    const problem = writePackFile(out, result.markdown);
+    if (problem) {
+      console.error(problem);
+      return 1;
+    }
+    const { role, bytes, sha256, budgetStatus, artifactStatus } = result;
+    console.log(JSON.stringify({ ok: true, role, out, bytes, sha256, budgetStatus, artifactStatus }));
+  } else if (options.json) {
     console.log(JSON.stringify(result, null, 2));
   } else {
     process.stdout.write(result.markdown);

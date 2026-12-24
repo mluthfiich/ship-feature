@@ -6,6 +6,18 @@ All notable changes to `ship-feature` are documented in this file.
 
 ## [Unreleased]
 
+### Cache & execution efficiency (branch, CI not run)
+- **Added** `context-pack.js build --out <file>` and `qa-isolate.js fingerprint --out <file>`: write the result to a file and print a one-line receipt, so the orchestrator passes a path instead of carrying the content. Both refuse to replace an unrelated file; the fingerprint must be outside the workspace. Token effect not measured.
+- **Fixed** the warm-cache slowdown: `localeCompare` loaded the ICU collator in every process. A warm hit is now about as fast as no cache.
+- **Fixed** cache entries with altered metadata being accepted: every stored field is now covered (`ENTRY_HASH_MISMATCH`). Existing entries are rebuilt once.
+- **Fixed** `taskGraphValidationMs` missing from `SHIP_FEATURE_PROFILE=1` output.
+- **Deprecated** `--cache-dir`; `SKILL.md` no longer recommends it.
+- **Benchmark**: `--cli-pairs`; a regression is no longer hidden as `INCONCLUSIVE`; the ratio column is labelled correctly; spawn errors are reported instead of `undefined`.
+- **Corrected** FULL costs in `docs/release-evidence.md`, which counted turn 1 twice (for example $1.718 is $1.274).
+
+### V5.5–V5.7 cache audit (`b26546c`..`3dd9da5`)
+- Single Markdown hash per build, no cache work when the cache is off, lazy generator digest, opt-in `SHIP_FEATURE_PROFILE=1` timings, and a multi-fixture paired cache benchmark. Result: the pack cache is not a performance optimization.
+
 ### Fixed (V5.3, working tree; not committed, CI not run)
 - **Summary re-derived FULL acceptance** (`benchmark/native-e2e/run.js` `normalizeAcceptance`): a `SELF_REPORTED` FULL record with green review/QA booleans was counted as fully accepted and entered the cost-per-fully-accepted denominator. The canonical `fullyAcceptedTask`/status/provenance is now preserved, contradictions are `INVALID`, and records without a canonical result are never accepted when review/QA is required.
 - **QA verdict could be promoted to PASS by host commands**: the QA agent now reports `QA_RESULT` (`agent-roles.md`, regenerated agents); one `deriveQaVerdict` keeps its verdict, fails on host failure, and treats missing/malformed/contradictory results conservatively. A reviewer `PASS` needs report `STATUS: COMPLETED`.
