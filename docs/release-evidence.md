@@ -366,6 +366,21 @@ Committed and pushed at `f675c3e`; CI run #113 (`50587750829`) passed **7/7** (`
 - **Where FULL tokens go.** In the two runs with a complete split (`v51-bypass-f1`, `v51-contract-sha-f1`) the orchestrator thread read 90% and 93% of all cache-read tokens, over 33 and 47 model calls. `context-pack.js build --out` and `qa-isolate.js fingerprint --out` keep packs and fingerprints (125 KB of JSON for this repository) out of that thread. **The effect on tokens or cost is `NOT MEASURED`**: no paid run was made.
 - **Benchmark.** A regression is no longer reported as `INCONCLUSIVE` because another layer shows no difference, so V5.7's overall verdict would now read `REGRESSED`. The column labelled "Warm/uncached ratio" in the V5.5–V5.7 reports is really uncached/warm (below 1 means the cache was slower); those reports are left as recorded. `--cli-pairs` sets the CLI sample size; the test uses 10 pairs instead of 50.
 
+## 8b. One paid FULL run at `0d9ee5f` (2026-12-24)
+
+Scenario F, Claude Code 2.1.357 on Windows, `claude-sonnet-5-5`, limited permissions, 259.9 s, $1.18 (CLI estimate). One run: it shows how the workflow behaves, not a cost trend. Record: `benchmark/results/native-e2e-f-20261224/`.
+
+| Check | Result |
+|---|---|
+| Scenario (7 HTTP/unit probes, 17 tests, approval gate, agents) | `PASS` |
+| Contract saved word for word | `PASS`: 8,349 characters, identical to the PM's answer and to what the workers, reviewers, and QA read |
+| `contract` command | Worked on the third call: the PM's routing plan had left out `researcher` and named a `security-reviewer` that does not exist |
+| `state` and `snapshot` commands | Used throughout |
+| Review of the final candidate | `STALE`: a Medium finding was fixed after the review and not reviewed again |
+| Isolated QA | `BLOCKED`: the agent's only command was a compound one and was denied; nothing ran |
+
+This corrects the statement in the table above that sub-agents cannot run a shell under `limited` permissions: compound commands are denied, plain `npm` and `node` commands are allowed. The cost excludes a completed QA step, so it must not be read as a saving. The fixes are in the changelog; no run has verified them yet.
+
 ## 8. V5.5 Cache & Execution Efficiency (`b26546c`)
 
 **Cache & execution efficiency optimizations** (`skills/ship-feature/scripts/context-pack.js`, `benchmark/local-cache/`):

@@ -6,7 +6,14 @@ All notable changes to `ship-feature` are documented in this file.
 
 ## [Unreleased]
 
-### Contract saved word for word (branch, CI not run)
+### Fixes from one real FULL run (branch, CI not run)
+- **Fixed** the `pm-architect` profile: it asked for routing rows for "nine agents" without naming them, so the PM invented `security-reviewer` and left out `researcher`. All nine names are now listed.
+- **Fixed** agents giving up on their shell: the shared rules now ask for one plain command per call, without `cd`, variables, or chains. In the recorded runs, sub-agent PowerShell commands that started with `cd` or `Set-Location` were denied 32 of 32 times under limited permissions; plain `npm`/`node` commands were allowed 24 of 24 times.
+- **Changed** QA: every project command goes through `qa-isolate.js run . --compact -- <command>`, and the orchestrator passes that exact command. Copies made by hand are no longer an option.
+- **Changed** the review rule: a fix of any severity, not only Critical and High, goes back to both reviewers before QA.
+- These are instructions to the agents. No paid run has checked that they follow them.
+
+### Contract saved word for word (merged in #4, Linux and Windows CI passed, macOS not run)
 - **Added** `workflow-check.js contract <dir> --from-agent <id>`: saves `pm-architect`'s contract unchanged from the sub-agent transcript that Claude Code keeps, seeds Workflow State from its routing rows, and prints the `check` result. It refuses sections whose title does not match their number, incomplete routing, and other agents. A later PM answer replaces only the body and invalidates an earlier approval.
 - **Changed** the `pm-architect` profile: it now prescribes the 15 headings and the routing rows. In 26 recorded FULL runs the orchestrator had rewritten the contract: 0-8% of its text matched the PM's lines.
 - Outside Claude Code the orchestrator still writes the file by hand. The effect on tokens and cost is not measured.
