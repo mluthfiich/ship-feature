@@ -41,6 +41,7 @@ const contractPath = (dir) => path.join(dir, 'docs', 'task-contract.md');
 const read = (dir) => fs.readFileSync(contractPath(dir), 'utf8');
 function run(dir, ...args) {
   const r = spawnSync(process.execPath, [SCRIPT, 'state', dir, ...args], { encoding: 'utf8' });
+  assert.notEqual(r.status, null, `the process did not run: ${r.error || r.signal}`);
   let json = null;
   try { json = JSON.parse(r.stdout); } catch { /* asserted by callers */ }
   return { ...r, json };

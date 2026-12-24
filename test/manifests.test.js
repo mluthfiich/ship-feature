@@ -156,6 +156,7 @@ test('npm pack includes the installer, skill, and both agent folders', () => {
     'scripts/install.js',
     'skills/ship-feature/SKILL.md',
     'skills/ship-feature/references/agent-roles.md',
+    'skills/ship-feature/scripts/contract-from-agent.js',
     'skills/ship-feature/scripts/qa-isolate.js',
     'skills/ship-feature/scripts/review-snapshot.js',
     'skills/ship-feature/scripts/workflow-state.js',

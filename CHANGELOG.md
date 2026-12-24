@@ -6,7 +6,12 @@ All notable changes to `ship-feature` are documented in this file.
 
 ## [Unreleased]
 
-### Orchestrator scripts (branch, CI not run)
+### Contract saved word for word (branch, CI not run)
+- **Added** `workflow-check.js contract <dir> --from-agent <id>`: saves `pm-architect`'s contract unchanged from the sub-agent transcript that Claude Code keeps, seeds Workflow State from its routing rows, and prints the `check` result. It refuses sections whose title does not match their number, incomplete routing, and other agents. A later PM answer replaces only the body and invalidates an earlier approval.
+- **Changed** the `pm-architect` profile: it now prescribes the 15 headings and the routing rows. In 26 recorded FULL runs the orchestrator had rewritten the contract: 0-8% of its text matched the PM's lines.
+- Outside Claude Code the orchestrator still writes the file by hand. The effect on tokens and cost is not measured.
+
+### Orchestrator scripts (merged in #3, CI passed)
 - **Added** `workflow-check.js state <dir>`: records phase, revision, approval, agent, task, finding, artifact, and evidence rows in one call, stamps times and hashes, and prints the `check` result. It refuses invalid updates without writing, and records `approved` only while the validator is waiting for approval on an unchanged revision.
 - **Added** `workflow-check.js snapshot <dir>`: writes `docs/review-snapshot.md` from git and the `Evidence:` rows, so the orchestrator no longer retypes the diff. Sensitive, binary, and oversized files are withheld and named.
 - **Changed** `SKILL.md` to use both. The effect on tokens and cost is not measured.

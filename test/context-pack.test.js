@@ -482,6 +482,22 @@ function artifactLine(kind, hashOrStatus, extra = '') {
   return `${kind} | COMPLETED | sha256:${h}${extra ? ` | ${extra}` : ''}`;
 }
 
+// Storing an entry is best effort: on Windows a virus scanner can hold the file for a moment (EPERM on rename).
+// The previous entry then stays, so every retry must miss for the same reason.
+function buildUntilStored(build, reason) {
+  let result;
+  for (let i = 0; i < 20 && (!result || result.cacheWriteStatus === 'FAILED'); i += 1) {
+    if (result) Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 50);
+    result = build();
+    assert.strictEqual(result.ok, true);
+    assert.strictEqual(result.cacheEnabled, true);
+    assert.strictEqual(result.cacheHit, false);
+    assert.strictEqual(result.cacheMissReason, reason);
+  }
+  assert.strictEqual(result.cacheWriteStatus, 'WRITTEN');
+  return result;
+}
+
 test('context-pack v4 cache: schema/generator/input/markdown validation, atomic writes, and best-effort failures', () => {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'sf-cp-v4-cache-'));
   roots.push(dir);
@@ -497,21 +513,9 @@ test('context-pack v4 cache: schema/generator/input/markdown validation, atomic 
     const next = mutate(entry) || entry;
     fs.writeFileSync(file, typeof next === 'string' ? next : JSON.stringify(next), 'utf8');
   };
-  const expectMiss = (reason, over = {}) => {
-    const result = build(over);
-    assert.strictEqual(result.ok, true);
-    assert.strictEqual(result.cacheEnabled, true);
-    assert.strictEqual(result.cacheHit, false);
-    assert.strictEqual(result.cacheMissReason, reason);
-    return result;
-  };
+  const expectMiss = (reason, over = {}) => buildUntilStored(() => build(over), reason);
 
-  const first = build();
-  assert.strictEqual(first.ok, true);
-  assert.strictEqual(first.cacheEnabled, true);
-  assert.strictEqual(first.cacheHit, false);
-  assert.strictEqual(first.cacheMissReason, 'CACHE_NOT_FOUND');
-  assert.strictEqual(first.cacheWriteStatus, 'WRITTEN');
+  const first = expectMiss('CACHE_NOT_FOUND');
   assert.strictEqual(first.cacheSchemaVersion, 4);
   assert.strictEqual(first.cacheSchemaVersion, cp.CACHE_SCHEMA_VERSION);
   assert.strictEqual(first.generatorVersion, 'context-pack-v4');
@@ -998,9 +1002,7 @@ test('context-pack cache: an entry with altered metadata is a miss even when its
     const entry = JSON.parse(healthy);
     mutate(entry);
     fs.writeFileSync(file, JSON.stringify(entry), 'utf8');
-    const rebuilt = build();
-    assert.strictEqual(rebuilt.cacheHit, false);
-    assert.strictEqual(rebuilt.cacheMissReason, 'ENTRY_HASH_MISMATCH');
+    const rebuilt = buildUntilStored(build, 'ENTRY_HASH_MISMATCH');
     assert.strictEqual(rebuilt.budgetStatus, first.budgetStatus);
     assert.deepStrictEqual(rebuilt.adaptive.tasks, first.adaptive.tasks);
     assert.strictEqual(build().cacheHit, true, 'the rebuilt entry is healthy again');

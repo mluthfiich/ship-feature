@@ -313,12 +313,13 @@ function decisionForRunningWorkflow(workspaceDir, st) {
   };
 }
 
-function updateState(args, { now = new Date().toISOString().replace(/\.\d+Z$/, 'Z') } = {}) {
+// `text` replaces the content on disk as the starting point, so a new contract body and its state land in one write.
+function updateState(args, { now = new Date().toISOString().replace(/\.\d+Z$/, 'Z'), text: replacement = null } = {}) {
   const { ops, workspaceDir } = parseArgs(args);
   const { file, exists } = workflowDocPath(workspaceDir, 'task-contract.md');
   if (!exists) throw new StateError('NO_CONTRACT', `Contract not found: ${file}`);
   if (ops.length === 0) throw new StateError('NO_CHANGES', `Nothing to update. ${USAGE}`);
-  const original = fs.readFileSync(file, 'utf8');
+  const original = replacement === null ? fs.readFileSync(file, 'utf8') : replacement;
   const doc = { lines: original.split('\n'), eol: original.includes('\r\n') ? '\r' : '' };
   if (stateStart(doc.lines) === -1) throw new StateError('NO_WORKFLOW_STATE', 'docs/task-contract.md has no "### Workflow State" section with a "Phase:" line.');
   const revision = wf.computeContractRevision(original);
@@ -372,4 +373,4 @@ function main(args) {
   }
 }
 
-module.exports = { USAGE, StateError, workflowDocPath, writeWorkflowDoc, readEvidenceRows, updateState, main };
+module.exports = { USAGE, StateError, stateStart, workflowDocPath, writeWorkflowDoc, readEvidenceRows, updateState, main };

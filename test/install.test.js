@@ -18,6 +18,7 @@ const skillFiles = [
   'references/execution-modes.md',
   'references/context-pack.md',
   'scripts/context-pack.js',
+  'scripts/contract-from-agent.js',
   'scripts/qa-isolate.js',
   'scripts/review-snapshot.js',
   'scripts/workflow-state.js',
