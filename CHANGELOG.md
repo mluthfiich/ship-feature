@@ -6,7 +6,12 @@ All notable changes to `ship-feature` are documented in this file.
 
 ## [Unreleased]
 
-### Cache & execution efficiency (branch, CI not run)
+### Orchestrator scripts (branch, CI not run)
+- **Added** `workflow-check.js state <dir>`: records phase, revision, approval, agent, task, finding, artifact, and evidence rows in one call, stamps times and hashes, and prints the `check` result. It refuses invalid updates without writing, and records `approved` only while the validator is waiting for approval on an unchanged revision.
+- **Added** `workflow-check.js snapshot <dir>`: writes `docs/review-snapshot.md` from git and the `Evidence:` rows, so the orchestrator no longer retypes the diff. Sensitive, binary, and oversized files are withheld and named.
+- **Changed** `SKILL.md` to use both. The effect on tokens and cost is not measured.
+
+### Cache & execution efficiency (merged in #2, CI passed)
 - **Added** `context-pack.js build --out <file>` and `qa-isolate.js fingerprint --out <file>`: write the result to a file and print a one-line receipt, so the orchestrator passes a path instead of carrying the content. Both refuse to replace an unrelated file; the fingerprint must be outside the workspace. Token effect not measured.
 - **Fixed** the warm-cache slowdown: `localeCompare` loaded the ICU collator in every process. A warm hit is now about as fast as no cache.
 - **Fixed** cache entries with altered metadata being accepted: every stored field is now covered (`ENTRY_HASH_MISMATCH`). Existing entries are rebuilt once.

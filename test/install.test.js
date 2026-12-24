@@ -19,6 +19,8 @@ const skillFiles = [
   'references/context-pack.md',
   'scripts/context-pack.js',
   'scripts/qa-isolate.js',
+  'scripts/review-snapshot.js',
+  'scripts/workflow-state.js',
   'scripts/workflow-check.js',
   'scripts/package.json',
 ];

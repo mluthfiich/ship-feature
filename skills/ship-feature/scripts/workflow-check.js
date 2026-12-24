@@ -5364,6 +5364,46 @@ function scanShortcutDebt(rootDir) {
   };
 }
 
+// The answer of `check`, also returned by `state` after every update.
+function buildCheckPayload(ws, { compact = false } = {}) {
+  const contractFile = path.join(ws, 'docs', 'task-contract.md');
+  if (!fs.existsSync(contractFile)) {
+    return { ok: false, action: 'START_FRESH', reason: `Contract not found: ${contractFile}` };
+  }
+  const contractText = fs.readFileSync(contractFile, 'utf8');
+  const validation = validateArtifact('task-contract', contractText);
+  const computedRevision = computeContractRevision(contractText);
+  const res = computeResumeAction(ws);
+  const st = res.state || {};
+  const sched = res.schedule || computeSchedule(st, ws);
+  const problems = [
+    ...(validation.ok ? [] : validation.errors),
+    ...(res.problems || []),
+  ];
+  const blockedBy = res.blockedBy || (sched && sched.blockedBy) || [];
+  const warnings = [...(validation.warnings || []), ...((sched && sched.warnings) || [])];
+  const ok = validation.ok && !String(res.action || '').startsWith('BLOCKED_') && sched.decision !== 'BLOCKED';
+  if (!compact) return { ok, computedRevision, validation, resume: res, schedule: sched };
+  return {
+    ok,
+    computedRevision,
+    recordedRevision: st.recordedRevision || null,
+    phase: st.phase || null,
+    mode: st.mode || null,
+    approvalValid: Boolean(st.approvalValidForCurrentRevision),
+    action: res.action,
+    decision: sched.decision,
+    wave: sched.wave,
+    agents: res.agents || sched.agents || [],
+    parallelEligible: Boolean(sched.parallelEligible),
+    waitingFor: res.waitingFor || sched.waitingFor || [],
+    ...(problems.length > 0 ? { problems } : {}),
+    ...(blockedBy.length > 0 ? { blockedBy } : {}),
+    ...(warnings.length > 0 ? { warnings } : {}),
+    reason: res.reason,
+  };
+}
+
 function main(argv) {
   const [cmd, target] = argv;
   if (!cmd || cmd === '-h' || cmd === '--help') {
@@ -5377,6 +5417,8 @@ function main(argv) {
       '  revision <task-contract.md>      Print deterministic revision id of sections 1-14',
       '  validate <kind> <file.md> [--compact] Validate research-report | ui-ux-spec | seo-spec | task-contract',
       '  check <workspaceDir> [--compact] Run validate + revision + resume + schedule in one call',
+      '  state <workspaceDir> [--phase|--revision|--approval|--agent|--task|--finding|--artifact|--evidence ...] Edit Workflow State rows in place, then print the check result',
+      '  snapshot <workspaceDir> [--notes <file>|-] Write docs/review-snapshot.md from git and the Evidence rows, print a receipt',
       '  resume <workspaceDir> [--compact] Inspect docs/task-contract.md and print next resume action JSON',
       '  schedule <workspaceDir> [--compact|--explain] Print dependency-aware wave schedule JSON for current phase',
       '  timing <task-contract.md> [--compact] Compute actual agent durations and parallel overlap JSON',
@@ -5670,49 +5712,13 @@ function main(argv) {
   if (cmd === 'check') {
     const compact = argv.includes('--compact');
     const posArgs = argv.slice(1).filter((a) => a !== '--compact');
-    const ws = posArgs[0] || process.cwd();
-    const contractFile = path.join(ws, 'docs', 'task-contract.md');
-    if (!fs.existsSync(contractFile)) {
-      const payload = { ok: false, action: 'START_FRESH', reason: `Contract not found: ${contractFile}` };
-      console.log(compact ? JSON.stringify(payload) : JSON.stringify(payload, null, 2));
-      return 1;
-    }
-    const contractText = fs.readFileSync(contractFile, 'utf8');
-    const validation = validateArtifact('task-contract', contractText);
-    const computedRevision = computeContractRevision(contractText);
-    const res = computeResumeAction(ws);
-    const st = res.state || {};
-    const sched = res.schedule || computeSchedule(st, ws);
-    const problems = [
-      ...(validation.ok ? [] : validation.errors),
-      ...(res.problems || []),
-    ];
-    const blockedBy = res.blockedBy || (sched && sched.blockedBy) || [];
-    const warnings = [...(validation.warnings || []), ...((sched && sched.warnings) || [])];
-    const ok = validation.ok && !String(res.action || '').startsWith('BLOCKED_') && sched.decision !== 'BLOCKED';
-    const payload = compact
-      ? {
-        ok,
-        computedRevision,
-        recordedRevision: st.recordedRevision || null,
-        phase: st.phase || null,
-        mode: st.mode || null,
-        approvalValid: Boolean(st.approvalValidForCurrentRevision),
-        action: res.action,
-        decision: sched.decision,
-        wave: sched.wave,
-        agents: res.agents || sched.agents || [],
-        parallelEligible: Boolean(sched.parallelEligible),
-        waitingFor: res.waitingFor || sched.waitingFor || [],
-        ...(problems.length > 0 ? { problems } : {}),
-        ...(blockedBy.length > 0 ? { blockedBy } : {}),
-        ...(warnings.length > 0 ? { warnings } : {}),
-        reason: res.reason,
-      }
-      : { ok, computedRevision, validation, resume: res, schedule: sched };
+    const payload = buildCheckPayload(posArgs[0] || process.cwd(), { compact });
     console.log(compact ? JSON.stringify(payload) : JSON.stringify(payload, null, 2));
-    return ok ? 0 : 1;
+    return payload.ok ? 0 : 1;
   }
+  // Loaded on demand: both modules require this file, and the other commands do not need them.
+  if (cmd === 'state') return require('./workflow-state.js').main(argv.slice(1));
+  if (cmd === 'snapshot') return require('./review-snapshot.js').main(argv.slice(1));
   if (cmd === 'resume') {
     const compact = argv.includes('--compact');
     const posArgs = argv.slice(1).filter((a) => a !== '--compact');
@@ -5914,6 +5920,10 @@ module.exports = {
   computeSchedule,
   computeTiming,
   computeResumeAction,
+  buildCheckPayload,
+  parseTimestampMs,
+  sha256Short,
+  atomicRenameCrossOs,
   parseTokenTelemetry,
   extractTranscriptTelemetry,
   parseShortcutDebt,
