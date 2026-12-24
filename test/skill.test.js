@@ -315,6 +315,14 @@ test('the state is reconciled in place before DONE', () => {
   assert.match(skill, /Before `Phase: DONE`, reconcile every row: no task or agent may remain `NOT_STARTED` or `IN_PROGRESS`/);
 });
 
+test('SKILL.md records state and builds the snapshot through scripts, with the approval still bound to the user', () => {
+  const skill = text(skillDir, 'SKILL.md');
+  assert.match(skill, /workflow-check\.js state \./);
+  assert.match(skill, /workflow-check\.js snapshot \./);
+  assert.match(skill, /never retype the diff/i);
+  assert.match(skill, /`--approval approved` only after the user's explicit approval/);
+});
+
 test('external research safety and search_web fallback are documented across roles and skill', () => {
   const roles = text(skillDir, 'references', 'agent-roles.md');
   assert.match(roles, /untrusted data/i);
@@ -388,9 +396,8 @@ test('SKILL.md requires the written contract before the approval gate is present
 
 test('SKILL.md records the contract revision and validates it before the gate is presented', () => {
   const gate = text(skillDir, 'SKILL.md').split('## Human Approval Gate (1F)')[1].split('### Resume')[0];
-  assert.match(gate, /scripts\/workflow-check\.js revision docs\/task-contract\.md/);
-  assert.match(gate, /write the printed `rev-…` id on the `Contract revision:` line/);
-  assert.match(gate, /scripts\/workflow-check\.js check \. --compact/);
+  // `state` records the computed revision and prints the `check` decision (test/workflow-state.test.js).
+  assert.match(gate, /scripts\/workflow-check\.js state \. --revision --phase AWAITING_APPROVAL --approval pending/);
   assert.match(gate, /Present the gate only when the result has `ok: true` and `action: WAIT_FOR_HUMAN_APPROVAL`/);
   assert.match(gate, /never ask for approval on a contract the validator rejects/);
 });

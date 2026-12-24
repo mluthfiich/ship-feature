@@ -1024,6 +1024,9 @@ async function main(argv) {
 
 module.exports = {
   COPY_PREFIX,
+  ORCHESTRATOR_DOCS_FILES,
+  shouldSkipSensitiveEntry,
+  shouldSkipConfigFile,
   fingerprint,
   compareFingerprints,
   prepareCopy,

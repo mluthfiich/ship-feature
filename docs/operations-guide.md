@@ -90,6 +90,9 @@ Workflow state lives in the `Workflow State` section of `docs/task-contract.md`.
 # Single-call deterministic status check (validate + revision + resume + schedule)
 node skills/ship-feature/scripts/workflow-check.js check . --compact
 
+# Record a step (rows edited in place, times and hashes stamped) and print the same check result
+node skills/ship-feature/scripts/workflow-check.js state . --agent "backend-engineer | COMPLETED" --task "T1 | COMPLETED" --evidence "npm test -> PASS 12/12"
+
 # Inspect next resume action explicitly
 node skills/ship-feature/scripts/workflow-check.js resume .
 ```
@@ -103,7 +106,7 @@ node skills/ship-feature/scripts/workflow-check.js resume .
 
 ## 6. Two-Stage Independent Review & Isolated QA
 
-- **Phase 3 (Review):** `spec-compliance-reviewer` and `quality-unslop-reviewer` receive the exact same immutable `docs/review-snapshot.md`, run read-only without seeing each other's output, and apply calibrated severity (`Critical`, `High`, `Medium`, `Low`). Unresolved `Critical` or `High` findings block QA.
+- **Phase 3 (Review):** `spec-compliance-reviewer` and `quality-unslop-reviewer` receive the exact same immutable `docs/review-snapshot.md` (written from git by `workflow-check.js snapshot`; sensitive, binary, and oversized files are withheld and named), run read-only without seeing each other's output, and apply calibrated severity (`Critical`, `High`, `Medium`, `Low`). Unresolved `Critical` or `High` findings block QA.
 - **Phase 4 (QA):** `qa-engineer` runs commands through `skills/ship-feature/scripts/qa-isolate.js` using **disposable workspace isolation** outside the repository (no `.git`, credential files excluded, symlink escapes blocked, allowlisted env, secret redaction, `0o700` temp dirs where OS supports POSIX modes, ownership markers, process-tree cleanup on timeout/signal, hardened Windows `cmd.exe` argument encoding, and before/after workspace fingerprints). Network isolation and OS-level filesystem/process sandboxing are **not** enforced by Node alone; do not run QA automatically against untrusted repositories without an external OS/container sandbox.
 - **Phase 5 (Final Report):** Summarizes changes, review results, QA evidence, and known limitations. `ship-feature` never commits, pushes, merges, tags, or deploys.
 

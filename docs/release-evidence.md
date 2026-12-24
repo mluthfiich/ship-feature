@@ -358,7 +358,7 @@ Committed and pushed at `f675c3e`; CI run #113 (`50587750829`) passed **7/7** (`
 - No Git tag, npm publish or GitHub Release exists.
 - The reviewer's DRY/WET/SOLID behavior is measured only on `case-03`: 6 runs, one fixture, one inherited model, one author who wrote the key and matched the results. The 12-run baseline metrics predate the current reviewer text.
 
-## 8a. Cache & execution efficiency remediation (branch `perf/cache-execution-efficiency`, on top of `3dd9da5`; CI `NOT RUN`)
+## 8a. Cache & execution efficiency remediation (PR #2, `c173103` and `75562e9` on `main`; CI passed on all 7 jobs)
 
 - **Why a warm cache was slower: corrected.** V5.6 and V5.7 blamed file I/O and process startup. The cause was `String.prototype.localeCompare` in `cacheInputState`: its first call in a process loads the ICU collator. Replacing it with a code-unit comparison removes the penalty. Measured on Windows 10, Node `v22.23.2`, i5-1035G1, typical fixture, backend role, 60 interleaved CLI rounds: paired median delta against no cache **+14.4 ms before (slower in 49/60) and -1.9 ms after (slower in 25/60)**, identical Markdown. The machine had other load, so treat the milliseconds as local; this was not repeated on macOS.
 - **The cache is still not an optimization.** It is now about as fast as no cache. Validation runs before the lookup, and the key covers the whole contract: adding one `Evidence:` row to section 15 missed for all five roles while the Markdown stayed identical. `SKILL.md` no longer recommends `--cache-dir`; removal is the suggested next step.

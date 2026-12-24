@@ -157,6 +157,8 @@ test('npm pack includes the installer, skill, and both agent folders', () => {
     'skills/ship-feature/SKILL.md',
     'skills/ship-feature/references/agent-roles.md',
     'skills/ship-feature/scripts/qa-isolate.js',
+    'skills/ship-feature/scripts/review-snapshot.js',
+    'skills/ship-feature/scripts/workflow-state.js',
     'skills/ship-feature/scripts/workflow-check.js',
   ]) {
     assert.ok(files.includes(f), f);
