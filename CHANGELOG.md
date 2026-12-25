@@ -8,7 +8,7 @@ All notable changes to `ship-feature` are documented in this file.
 
 ### V5.9: reproducible cache ROI, create-only handoff files (PR #7, not merged)
 - **Added** `workflow-check.js timing --runtime`: agent, orchestrator-only and user-wait time, the gap before each agent, and tokens per agent, read from the Claude Code session transcript. No estimates; other hosts get `NOT AVAILABLE`. `benchmark/runtime-timing/` applies it to 21 recorded runs.
-- **Fixed**, after three paid FULL runs (`benchmark/results/native-e2e-f-20261225/`; no run has verified these yet):
+- **Fixed**, after three paid FULL runs (`benchmark/results/native-e2e-f-20261225/`: 2 `PASS`, 1 `FAIL`); three more runs with the fixes all passed (`native-e2e-f-20261225-fixes/`):
   - The PM and the spec reviewer must now protect what existing exported functions return. In one run `checkToken` went from `null` to an object for a bad token, which would let a forged token through any old `if (checkToken(t))` check, and all reviews passed it.
   - The PM profile now gives the `Task graph:` row format, and `contract` reports `taskRows` with a warning at 0. The task list had been empty in all three runs.
   - `FULL` hands agents the contract path. Context packs are only for several workers splitting a long contract; `SKILL.md` and the agent profiles no longer contradict each other.
