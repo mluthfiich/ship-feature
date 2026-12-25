@@ -6,18 +6,18 @@ Sections run newest first. **§0f is the current status**; §0e and below are hi
 
 Status vocabulary: `PASS` (run, passed, on the stated commit) · `HISTORICAL PASS` (passed on an earlier commit) · `PARTIALLY VERIFIED` · `NOT RUN` · `BLOCKED` (external condition, e.g. HTTP 429 quota) · `FAIL`. CI results and local results are never merged into one number.
 
-## 0f. Current status of `main` (checked 2026-12-25, 08:00 UTC) — **PARTIALLY READY**
+## 0f. Current status of `main` (checked 2026-12-25, 08:23 UTC) — **PARTIALLY READY**
 
 This section describes the commit in its first row. If `git ls-remote origin refs/heads/main` shows another commit, it is history.
 
 | Field | Value |
 |---|---|
-| HEAD | `origin/main` = `8316b7a04e9e23e7767e4bbb3d6b1b1f5a963407`, the merge of PR #8 (V5.10, head `7a4eb53`), merged 2026-12-25 07:25 UTC. |
-| Merged pull requests | #1 to #8, all merged; #9 (V5.11) was open when this was written. No tag, npm publish or GitHub release. |
-| CI on `main` | #154, run `51747152269`, on `8316b7a`: **7/7 `success`** on attempt 2 (finished 07:51 UTC). Matrix: Ubuntu and Windows with Node 18, 22, 24; macOS with Node 22. In attempt 1 six jobs passed and the macOS job was `cancelled` without running a step, because GitHub had no machine for it ("The job was not acquired by Runner of type hosted"); only that job was run again, on the same commit. |
-| CI on pull request #8 | #153, run `51741843934`, on `7a4eb53`: **7/7 `success`**, macOS included. The merge commit has the same file tree as `7a4eb53`, but this is a pull request result, not a `main` result. |
+| HEAD | `origin/main` = `72f774b3e18d560717427666943dc1a7c5489aa8`, the merge of PR #9 (V5.11, head `5f477b1`), merged 2026-12-25 08:06 UTC. |
+| Merged pull requests | #1 to #9, all merged; none open. No tag, npm publish or GitHub release. |
+| CI on `main` | #157, run `51752501444`, on `72f774b`: **7/7 `success`** on the first attempt. Matrix: Ubuntu and Windows with Node 18, 22, 24; macOS with Node 22. Before it, on `8316b7a` (merge of PR #8): #154, run `51747152269`, 7/7 on attempt 2; in attempt 1 the macOS job was `cancelled` without running a step, because GitHub had no machine for it. |
 | Local verification of V5.11 | The V5.11 changes on top of `8316b7a`, before the commit, macOS arm64, Node `v24.22.1` only: **569 tests, 562 pass, 0 fail, 7 skipped** (Windows-only), run as three parallel `node --test` parts. `node scripts/build-agents.js --check` and `node benchmark/reviewer-ground-truth/check-dataset.js` exit 0. |
-| CI on pull request #9 (V5.11) | #155, run `51750119518`, on `ba8d672`: **7/7 `success`**, macOS included. The commit after it changes only this file; its CI cannot be recorded in itself, see PR #9. |
+| CI on pull request #9 (V5.11) | #156, run `51751630946`, on `5f477b1`, the head that was merged: **7/7 `success`**, macOS included. #155, run `51750119518`, on `ba8d672`: 7/7. The merge commit has the same file tree as `5f477b1`. |
+| CI on pull request #8 (V5.10) | #153, run `51741843934`, on `7a4eb53`: 7/7 `success`. |
 | Benchmarks | None re-run for V5.10 or V5.11; recorded raw results are unchanged. No paid model call was made. |
 | Cache | **Deprecated, compatibility only**; not used by the default workflow. Entry schema 5, generator `context-pack-v4`. Verdict of the V5.9 record (900 valid CLI pairs): `NO_MATERIAL_DIFFERENCE` for all 15 roles. |
 | Handoff | Unchanged since V5.10 (§0e): create-only; atomic only on filesystems with hard links, otherwise an exclusive create written in place; receipt only after the file was read back. |
@@ -484,7 +484,7 @@ Each row names the commit it was checked at. For the current `main` see §0f.
 
 | Gate | Status |
 |---|---|
-| Required CI jobs pass at the tested SHA | `PASS` at `8316b7a` (CI #154, 7/7 on attempt 2, §0f); earlier: `4279516` (CI #152, 7/7), `0e3f15a` (CI #115, 7/7, Windows locker-test cleanup; product tree `f675c3e` CI #113, 7/7), `cdae008` (CI #112, 7/7 docs-only sync; product tree `50eb7c4`), `50eb7c4` (CI #111, 7/7), `ab74783` (CI #110, 7/7) and `70d6bb4` (CI #109, 7/7); earlier: `faf4641` (CI #97, 7/7), `0110a94` (CI #96, 7/7), `678d056` (CI #94) and `f608f2a`, `913cdc3`, `f07dd57`, `ff60d46`, `740ad53`. `563c56f` (CI #114) was `cancelled` 6/7 after the Windows locker test timed out and leaked its child; fixed at `0e3f15a` (CI #115). `883b9a0` (CI #95) was `cancelled` 6/7 with the same Windows hang signature, not re-run. |
+| Required CI jobs pass at the tested SHA | `PASS` at `72f774b` (CI #157, 7/7, §0f); earlier: `8316b7a` (CI #154, 7/7 on attempt 2), `4279516` (CI #152, 7/7), `0e3f15a` (CI #115, 7/7, Windows locker-test cleanup; product tree `f675c3e` CI #113, 7/7), `cdae008` (CI #112, 7/7 docs-only sync; product tree `50eb7c4`), `50eb7c4` (CI #111, 7/7), `ab74783` (CI #110, 7/7) and `70d6bb4` (CI #109, 7/7); earlier: `faf4641` (CI #97, 7/7), `0110a94` (CI #96, 7/7), `678d056` (CI #94) and `f608f2a`, `913cdc3`, `f07dd57`, `ff60d46`, `740ad53`. `563c56f` (CI #114) was `cancelled` 6/7 after the Windows locker test timed out and leaked its child; fixed at `0e3f15a` (CI #115). `883b9a0` (CI #95) was `cancelled` 6/7 with the same Windows hang signature, not re-run. |
 | Security regression passes | `PASS` (CI #94 at `678d056` + 259-test suite including the deterministic/stress/FileShare regressions passing in CI #97 at `faf4641`; Windows-specific tests run on the Windows jobs) |
 | No known critical/high issue open | `PASS` (none found in this audit) |
 | Native E2E for required profiles at HEAD | `PASS` on Claude Code (Q 5/5, C 5/5, F 5/6 at `740ad53` ; the 5/5 at `f608f2a` used the weak gate check and is superseded by F 5/5 under the strict gate, §5); Antigravity: COORDINATED `PASS` N=1, QUICK and FULL `NOT RUN` at HEAD |
