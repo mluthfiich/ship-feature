@@ -153,6 +153,19 @@ User project files and `docs/task-contract.md` are never deleted automatically.
 - **CI matrix status:** the current matrix has 7 jobs (`ubuntu-latest` and `windows-latest` × Node `18`/`22`/`24`, `macos-latest` × Node `22`) and runs on every push to `main` and on pull requests; macOS Node `18`/`24` are not in CI. `d517fdf` passed **9/9** under the earlier 9-job matrix (run [`50041733489`](https://github.com/mluthfiich/ship-feature/actions/runs/50041733489), `HISTORICAL PASS`). Current CI result: [`release-evidence.md`](release-evidence.md).
 - **Reviewer evaluation scope:** the 12-run historical baseline in `evaluation-status.json` (`PARTIALLY VERIFIED`, `8c2dae2`/`64df22d`, Antigravity CLI 1.5.31 / `Gemini 4 Neon (High)`) remains untouched and `VERIFIED` for integrity; the 12-run `4ccc6ea` Antigravity re-run (`Gemini 4 Hydrogen (High)`) validates current calibrated prompts under the same single-adjudicator snapshot protocol (`PARTIALLY VERIFIED`; `claude` CLI reviewer runs `NOT RUN`).
 
+### Runtime telemetry: what each runtime provides
+
+`workflow-check.js timing --runtime` reads Claude Code transcripts only. On any other runtime it answers `NOT AVAILABLE` with the reason and no number.
+
+| Runtime | Timing | Token usage | Cache usage | Cost |
+|---|---|---|---|---|
+| Claude Code, inside a session (`timing --runtime`) | Available: run, per agent, orchestrator, gaps, user wait | Available: per agent and orchestrator | Available: read and write | `NOT AVAILABLE`: the transcript has no price |
+| Claude Code, headless (`claude -p`, used by the native benchmark runner) | Available: per turn | Available | Available: read and write | CLI estimate (`total_cost_usd`), not an invoice |
+| Antigravity, inside a session | `NOT AVAILABLE` | `NOT AVAILABLE`: the [hooks page](https://antigravity.google/docs/hooks) documents where `transcript.jsonl` is and a `modelName` field, but no token field | `NOT AVAILABLE` | `NOT AVAILABLE` |
+| Antigravity CLI, headless (`agy -p --output-format json` or `stream-json`) | Run and step duration ([documented](https://antigravity.google/docs/cli/headless), recorded in this repository); time per agent not verified | Input, output, thinking and total (documented, recorded); split per agent not verified | Read only; whether it is part of the input is `UNVERIFIED` (one recorded run has more cache reads than input) | `NOT AVAILABLE`: no such field |
+
+No Antigravity transcript parser is shipped, because the content of that file is not documented. The official pages were read on 2026-12-25; the recorded Antigravity runs are from CLI 1.5.32 and 1.6.0. Token counts are never derived from bytes, characters or prompt length.
+
 ---
 
 ## 9. Production Release Checklist (`v1.5.2`)

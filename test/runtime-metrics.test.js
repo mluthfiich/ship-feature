@@ -25,7 +25,7 @@ function run(main, agents = {}, { args = [], env = {} } = {}) {
     const project = path.join(config, 'projects', 'p');
     const dir = path.join(project, 's-1', 'subagents');
     fs.mkdirSync(dir, { recursive: true });
-    const write = (file, entries) => fs.writeFileSync(file, `${entries.map((e) => JSON.stringify(e)).join('\n')}\n{"half`);
+    const write = (file, entries) => fs.writeFileSync(file, `${entries.map((e) => (typeof e === 'string' ? e : JSON.stringify(e))).join('\n')}\n{"half`);
     if (main) write(path.join(project, 's-1.jsonl'), main);
     for (const [id, a] of Object.entries(agents)) {
       write(path.join(dir, `agent-${id}.jsonl`), a.entries);
@@ -108,6 +108,7 @@ test('timing --runtime: an unfinished agent makes the result PARTIAL and only th
     be: { type: 'backend-engineer', entries: [user(101, 'brief'), say(110, 'x', 'tool_use', 1)] },
   }).json;
   assert.equal(j.status, 'PARTIAL');
+  assert.deepEqual([j.capabilities.timing, j.capabilities.tokens], ['PARTIAL', 'PARTIAL']);
   assert.deepEqual(j.unfinishedAgents, ['backend-engineer']);
   assert.deepEqual(j.agents.map((a) => a.agent), ['backend-engineer']);
   assert.equal(j.wallClockMs, 10000);
@@ -120,6 +121,74 @@ test('timing --runtime: says NOT AVAILABLE instead of guessing, and rejects unkn
   const bad = run([user(0, COMMAND)], {}, { args: ['docs/task-contract.md'] });
   assert.equal(bad.status, 1);
   assert.match(bad.stderr, /timing --runtime \[--compact\]/);
+});
+
+test('timing --runtime: a runtime without a Claude Code session gets NOT AVAILABLE with the reason, never an estimate', () => {
+  const { CLAUDE_CODE_SESSION_ID, ...env } = process.env;
+  const r = spawnSync(process.execPath, [SCRIPT, 'timing', '--runtime', '--compact'], { encoding: 'utf8', env });
+  assert.equal(r.status, 0, r.stderr);
+  const j = JSON.parse(r.stdout);
+  assert.deepEqual(Object.keys(j), ['available', 'status', 'source', 'reason'], 'no numbers at all');
+  assert.equal(j.status, 'NOT AVAILABLE');
+  assert.match(j.reason, /not a Claude Code session.*Antigravity/);
+});
+
+test('timing --runtime: an unusable transcript is INVALID, a damaged line makes the run PARTIAL', () => {
+  const invalid = run(['not json', '{"type":"user"}']).json;
+  assert.deepEqual([invalid.available, invalid.status], [false, 'INVALID']);
+
+  const agents = { pm: agent('pm-architect', 1, 5) };
+  const whole = [user(0, COMMAND), say(1, 'a', 'end_turn', 1), notified(5), say(6, 'b', 'end_turn', 1)];
+  assert.deepEqual(run(whole, agents).json.capabilities, { timing: 'AVAILABLE', tokens: 'AVAILABLE', cacheTokens: 'AVAILABLE', cost: 'NOT AVAILABLE' });
+  const damaged = run([...whole.slice(0, 2), '{"type":"assis', ...whole.slice(2)], agents).json;
+  assert.equal(damaged.status, 'PARTIAL');
+  assert.deepEqual(damaged.capabilities, { timing: 'PARTIAL', tokens: 'PARTIAL', cacheTokens: 'PARTIAL', cost: 'NOT AVAILABLE' });
+  assert.match(damaged.problems.join(), /1 transcript line/);
+});
+
+test('timing --runtime: invalid or missing token counts give null and a status, not a smaller total', () => {
+  const measure = (change) => {
+    const broken = agent('pm-architect', 1, 5);
+    change(broken.entries[1].message);
+    return run([user(0, COMMAND), say(1, 'a', 'end_turn', 3), notified(5), say(6, 'b', 'end_turn', 4)], { pm: broken }).json;
+  };
+  for (const bad of [-1, 1.5, '7']) {
+    const j = measure((m) => { m.usage.output_tokens = bad; });
+    assert.equal(j.capabilities.tokens, 'INVALID', String(bad));
+    assert.equal(byName(j, 'pm-architect').tokens, null);
+    assert.equal(j.orchestratorTokens.output, 7, 'valid counts of others are kept');
+    assert.deepEqual([j.status, j.capabilities.timing], ['PARTIAL', 'AVAILABLE']);
+  }
+  const missing = measure((m) => { delete m.usage; });
+  assert.deepEqual([missing.capabilities.tokens, byName(missing, 'pm-architect').tokens], ['PARTIAL', null]);
+  const noCacheFields = measure((m) => { delete m.usage.cache_read_input_tokens; m.usage.cache_creation_input_tokens = null; });
+  assert.equal(noCacheFields.status, 'AVAILABLE');
+  assert.equal(byName(noCacheFields, 'pm-architect').tokens.cacheRead, 0);
+});
+
+test('timing --runtime: reports what became of each context pack without its path or text', () => {
+  const build = (s, id) => say(s, `m${id}`, 'tool_use', 1, tool('Bash', id, { command: 'node x/context-pack.js build --role backend' }));
+  const answer = (s, id, content, isError = false) => user(s, [{ type: 'tool_result', tool_use_id: id, content, is_error: isError }]);
+  const receipt = (out) => JSON.stringify({ ok: true, role: 'backend', out, bytes: 10, markdownDigest: 'sha256:same' });
+  const read = (s, file) => say(s, `r${s}`, 'tool_use', 1, tool('Read', `r${s}`, { file_path: file }));
+  const worker = (type, from, files) => ({ type, entries: [user(from, 'brief'), ...files.map((f, i) => read(from + 1 + i, f)), say(from + 5, `e-${type}`, 'end_turn', 1)] });
+  const r = run([
+    user(0, COMMAND),
+    build(1, 'p1'), answer(3, 'p1', receipt('/tmp/one.md')),
+    build(4, 'p2'), answer(5, 'p2', [{ type: 'text', text: receipt('/tmp/two.md') }]),
+    build(6, 'p3'), answer(7, 'p3', '# Context pack: é'),
+    build(8, 'p4'), answer(9, 'p4', 'Unknown role', true),
+    say(9, 'g', 'tool_use', 1, tool('Bash', 'p5', { command: 'grep -rn "node context-pack.js build" docs' })), answer(9, 'p5', '# Context pack mentioned'),
+    say(9, 'h', 'tool_use', 1, tool('Bash', 'p6', { command: 'cd a && X=1 node "a b/context-pack.js" build --role qa > x.md' })), answer(9, 'p6', ''),
+    say(10, 'x', 'end_turn', 1), notified(40), say(41, 'y', 'end_turn', 1),
+  ], { be: worker('backend-engineer', 11, ['/tmp/one.md', '/tmp/one.md']), fe: worker('frontend-engineer', 20, ['/tmp/one.md']) });
+  assert.deepEqual(r.json.contextPacks, {
+    builds: 5, toFile: 2, inline: 1, failed: 1, unknown: 1,
+    outputBytes: Buffer.byteLength(receipt('/tmp/one.md') + receipt('/tmp/two.md') + '# Context pack: é' + 'Unknown role'),
+    buildMs: 5000, identicalRebuilds: 1, filesNeverRead: 1, filesSharedByAgents: 1, repeatedReadsByOneAgent: 1,
+  });
+  assert.equal(r.json.contextPackBuilds, 5, 'a search for the words is not a build');
+  assert.ok(!/\/tmp|Context pack:|Unknown role/.test(r.stdout));
 });
 
 test('recorded runtime evidence is consistent and holds no ids, text or paths', () => {

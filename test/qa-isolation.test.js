@@ -889,7 +889,7 @@ test('safe-out: a workspace folder named ..x is inside, and the no-hard-link fal
 
   t.mock.method(fs, 'linkSync', () => { throw Object.assign(new Error('no links'), { code: 'EPERM' }); });
   const dest = path.join(base, 'fallback', 'a.txt');
-  assert.strictEqual(safeOut.createFile(dest, 'one').ok, true);
+  assert.deepStrictEqual(safeOut.createFile(dest, 'one'), { ok: true, file: dest, bytes: 3, sha256: safeOut.sha256Hex(Buffer.from('one')) });
   assert.strictEqual(safeOut.createFile(dest, 'two').code, 'EEXIST');
   assert.strictEqual(fs.readFileSync(dest, 'utf8'), 'one');
 
@@ -900,6 +900,22 @@ test('safe-out: a workspace folder named ..x is inside, and the no-hard-link fal
   });
   assert.strictEqual(safeOut.createFile(path.join(base, 'fallback', 'b.txt'), 'partial').code, 'ENOSPC');
   assert.deepStrictEqual(fs.readdirSync(path.join(base, 'fallback')), ['a.txt']);
+});
+
+test('safe-out: a file that does not read back as written is removed and gets no receipt, with and without hard links', (t) => {
+  const safeOut = require('../skills/ship-feature/scripts/safe-out.js');
+  const { base } = makeWorkspace();
+  const dir = path.join(base, 'verify');
+  const realRead = fs.readFileSync;
+  t.mock.method(fs, 'readFileSync', (file, ...rest) => (String(file).startsWith(dir) ? Buffer.from('two') : realRead(file, ...rest)));
+  const attempt = () => {
+    const res = safeOut.createFile(path.join(dir, 'a.txt'), 'one');
+    assert.deepStrictEqual([res.ok, res.code, res.sha256], [false, 'EVERIFY', undefined]);
+    assert.deepStrictEqual(fs.readdirSync(dir), []);
+  };
+  attempt();
+  t.mock.method(fs, 'linkSync', () => { throw Object.assign(new Error('no links'), { code: 'ENOTSUP' }); });
+  attempt();
 });
 
 test('qa-isolate.js fingerprint --temp needs no path: each call writes one file in its own private temp folder', (t) => {
