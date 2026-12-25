@@ -6,7 +6,7 @@ Sections run newest first: §0d is the current tree; §0c and below are history 
 
 Status vocabulary: `PASS` (run, passed, on the stated commit) · `HISTORICAL PASS` (passed on an earlier commit) · `PARTIALLY VERIFIED` · `NOT RUN` · `BLOCKED` (external condition, e.g. HTTP 429 quota) · `FAIL`. CI results and local results are never merged into one number.
 
-## 0d. V5.9 cache deprecation, reproducible ROI and handoff safety — **PARTIALLY READY** (PR #7, branch `v59/cache-handoff`, not merged)
+## 0d. V5.9 cache deprecation, reproducible ROI and handoff safety — **PARTIALLY READY** (merged in PR #7 as `ef450a9`; `main` CI 7/7, run `51714468018`)
 
 The V5.9 brief forbade commit/push; the user then explicitly authorised committing, pushing and opening PR #7. No merge, tag or release was made. The cache and handoff measurements used no paid model call; the user later authorised three paid FULL runs (see their row). The local measurements below were taken before the commit, on one host, `DIRTY_WORKTREE_RUN`. This section describes `main` at `80920b6` plus the V5.9 branch; the earlier brief named `75562e9` as HEAD, which was three commits behind.
 
@@ -407,7 +407,20 @@ Scenario F, Claude Code 2.1.357 on Windows, `claude-sonnet-5-5`, limited permiss
 | Review of the final candidate | `STALE`: a Medium finding was fixed after the review and not reviewed again |
 | Isolated QA | `BLOCKED`: the agent's only command was a compound one and was denied; nothing ran |
 
-This corrects the statement in the table above that sub-agents cannot run a shell under `limited` permissions: compound commands are denied, plain `npm` and `node` commands are allowed. The cost excludes a completed QA step, so it must not be read as a saving. The fixes are in the changelog; no run has verified them yet.
+This corrects the statement in the table above that sub-agents cannot run a shell under `limited` permissions: compound commands are denied, plain `npm` and `node` commands are allowed. The cost excludes a completed QA step, so it must not be read as a saving. The fixes are in the changelog.
+
+**Second run at `80920b6`, after the fixes** (same scenario, runtime, model, and permissions; 337.2 s, $1.28 CLI estimate; record in the same directory): `fullyAcceptedTask: true`.
+
+| Check | Result |
+|---|---|
+| Scenario (7 probes, 15 tests, approval gate, agents) | `PASS` |
+| `contract` command | Worked on the first call; the PM named exactly the nine agents; 8,113 characters saved word for word |
+| Worker and QA shell commands | None denied; TDD RED and GREEN were both observed |
+| Review of the final candidate | `PASS`: a Medium finding was fixed and both reviewers reviewed again |
+| Isolated QA | `PASS`: 12 of 12 acceptance criteria, through `qa-isolate.js run` |
+| Still open in that run | Three compound orchestrator commands were denied and retried, and the TDD summary did not reach the review snapshot (fixed afterwards with `--note`, not run since) |
+
+Two single runs do not measure cost: the first had no completed QA, and no matched baseline was run.
 
 ## 8. V5.5 Cache & Execution Efficiency (`b26546c`)
 
@@ -452,6 +465,6 @@ This corrects the statement in the table above that sub-agents cannot run a shel
 | v5.6 benchmark correctness & execution observability | Committed at `81e8666` (CI #135, 7/7); schema v2 benchmark with signed-delta math, per-pair %, deterministic seed, source identity, CLI paired experiments, opt-in `SHIP_FEATURE_PROFILE=1` profiling; local tests 441 pass, 0 fail, 7 skipped; v56 result verdict `NO_MATERIAL_DIFFERENCE` (in-process) / `REGRESSED` (CLI warm slower than uncached due to file-I/O overhead); DIRTY_WORKTREE_RUN during measurement |
 | v5.7 cache ROI, benchmark correctness & execution efficiency | Committed as `3dd9da5` (V5.7; `81e8666` is V5.6; working tree dirty during measurement); fixed verdict aggregation (all-INCONCLUSIVE never → NO_MATERIAL_DIFFERENCE), CLI workload equivalence with in-process, paired-statistics pair-mapping fix, strict CLI output validation, per-fixture cliMeasurements, source provenance; generator digest skipped when cache disabled; profiling fast path when disabled; `cacheInputState` serialization optimized via `sortByStableKey` (O(n) JSON.stringify vs O(n log n)); local tests 453 pass, 0 fail, 7 skipped; v57 result verdict: in-process `NO_MATERIAL_DIFFERENCE`, CLI `REGRESSED` (warm ~14.5% slower than uncached across all fixtures), overall `INCONCLUSIVE`; cache decision: DEPRECATE_AS_PERFORMANCE_OPTIMIZATION |
 | v5.8 cache penalty removal (`c173103`, PR #2) | Code-unit comparator, `entryDigest`, `--out`; CI passed on all 7 jobs (PR #2 and `75562e9`); effect first measured on Windows 10, Node `v22.23.2`, reproduced in direction on macOS in §0d |
-| v5.9 cache deprecation finalization, reproducible ROI, handoff safety | PR #7, not merged; `78d76f8` CI 7/7 (run `51707440538`); 549 tests, 542 pass, 0 fail, 7 skipped at that commit; 60-round isolated comparator A/B and 900-pair CLI run recorded; `--out` create-only, schema 5, profiling wall time, `timing --runtime`; see §0d |
+| v5.9 cache deprecation finalization, reproducible ROI, handoff safety | Merged in PR #7 (`ef450a9`); `78d76f8` CI 7/7 (run `51707440538`); 549 tests, 542 pass, 0 fail, 7 skipped at that commit; 60-round isolated comparator A/B and 900-pair CLI run recorded; `--out` create-only, schema 5, profiling wall time, `timing --runtime`; see §0d |
 
 **Verdict: `RELEASE CANDIDATE`, not `PRODUCTION READY`.** CI is 7/7 at `0e3f15a` (CI #115, Windows locker-test cleanup) and its v4 product tree `f675c3e` (CI #113, v4 hardening), as well as `cdae008` (CI #112, docs-only sync), `50eb7c4` (CI #111, v3 product), `ab74783` (CI #110) and `70d6bb4` (#109). CI #114 on docs-only `563c56f` was `cancelled` 6/7 because it exposed the Windows locker-test hang; fixed in `0e3f15a` and verified in CI #115. The v4 incremental hardening is **committed and CI-verified** at `f675c3e`, and locally tested on macOS arm64 Node `v24.22.1` (389 tests: 382 pass, 0 fail, 7 skipped) with the deterministic local cache benchmark `PASS` and blind-review preparation complete but blind review itself **`NOT RUN`** (0 evaluator runs, `scores: null`). Earlier history: `faf4641` (CI #97, 259-test suite), `0110a94` (#96); FULL passed 5/5 under the validator-checked gate with limited permissions after the SKILL fix (0/5 before it). Open, in order: (1) blind review (`NOT RUN`), native benchmarks and remote model campaigns (`NOT RUN`, no cost/quota budget); (2) QUICK and COORDINATED under limited permissions, and FULL on macOS; (3) Antigravity at N≥5 (blocked by quota until 2026-12-23) with cold-cache runs and a no-skill baseline; (4) the reviewer benchmark re-run. `883b9a0` (#95) was not re-run; its Windows hang signature matches the locker-test leak fixed at `0e3f15a` (CI #115).

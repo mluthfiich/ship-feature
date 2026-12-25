@@ -5419,7 +5419,7 @@ function main(argv) {
       '  check <workspaceDir> [--compact] Run validate + revision + resume + schedule in one call',
       '  state <workspaceDir> [--phase|--revision|--approval|--agent|--task|--finding|--artifact|--evidence ...] Edit Workflow State rows in place, then print the check result',
       '  contract <workspaceDir> --from-agent <id> [--risk <L> --mode <m>] [--new] Save pm-architect\'s contract word for word, then print the check result',
-      '  snapshot <workspaceDir> [--notes <file>|-] Write docs/review-snapshot.md from git and the Evidence rows, print a receipt',
+      '  snapshot <workspaceDir> [--note "<text>" ...] [--notes <file>|-] Write docs/review-snapshot.md from git and the Evidence rows, print a receipt',
       '  resume <workspaceDir> [--compact] Inspect docs/task-contract.md and print next resume action JSON',
       '  schedule <workspaceDir> [--compact|--explain] Print dependency-aware wave schedule JSON for current phase',
       '  timing <task-contract.md> [--compact] Compute actual agent durations and parallel overlap JSON',

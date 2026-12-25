@@ -6,7 +6,11 @@ All notable changes to `ship-feature` are documented in this file.
 
 ## [Unreleased]
 
-### V5.9: reproducible cache ROI, create-only handoff files (PR #7, not merged)
+### TDD notes reach the reviewers (PR #6)
+- **Added** `workflow-check.js snapshot --note "<text>"` (repeatable), and `SKILL.md` now uses it. `--notes -` needs a pipe into `node`, which limited permissions deny, so in the recorded FULL runs the TDD summaries were left out of the review snapshot or took extra calls. `--notes <file>|-` still works.
+- **Added** the record of a second paid FULL run (`docs/release-evidence.md`, section 8b).
+
+### V5.9: reproducible cache ROI, create-only handoff files (merged in #7, CI passed)
 - **Added** `workflow-check.js timing --runtime`: agent, orchestrator-only and user-wait time, the gap before each agent, and tokens per agent, read from the Claude Code session transcript. No estimates; other hosts get `NOT AVAILABLE`. `benchmark/runtime-timing/` applies it to 21 recorded runs.
 - **Fixed**, after three paid FULL runs (`benchmark/results/native-e2e-f-20261225/`: 2 `PASS`, 1 `FAIL`); three more runs with the fixes all passed (`native-e2e-f-20261225-fixes/`):
   - The PM and the spec reviewer must now protect what existing exported functions return. In one run `checkToken` went from `null` to an object for a bad token, which would let a forged token through any old `if (checkToken(t))` check, and all reviews passed it.
@@ -21,12 +25,12 @@ All notable changes to `ship-feature` are documented in this file.
 - **Added** `benchmark/local-cache/comparator-ab.js` (isolated V5.7 vs current comparator A/B) and `benchmark/local-cache/handoff.js` (bytes of inline vs file handoff). Token savings and model cost savings: NOT MEASURED.
 - **Docs**: `SKILL.md` and `references/context-pack.md` describe the pack file lifecycle; `docs/release-evidence.md` §0d is the status of this tree.
 
-### Fixes from one real FULL run (branch, CI not run)
+### Fixes from one real FULL run (merged in #5, CI passed)
 - **Fixed** the `pm-architect` profile: it asked for routing rows for "nine agents" without naming them, so the PM invented `security-reviewer` and left out `researcher`. All nine names are now listed.
 - **Fixed** agents giving up on their shell: the shared rules now ask for one plain command per call, without `cd`, variables, or chains. In the recorded runs, sub-agent PowerShell commands that started with `cd` or `Set-Location` were denied 32 of 32 times under limited permissions; plain `npm`/`node` commands were allowed 24 of 24 times.
 - **Changed** QA: every project command goes through `qa-isolate.js run . --compact -- <command>`, and the orchestrator passes that exact command. Copies made by hand are no longer an option.
 - **Changed** the review rule: a fix of any severity, not only Critical and High, goes back to both reviewers before QA.
-- These are instructions to the agents. No paid run has checked that they follow them.
+- These are instructions to the agents. One later paid run followed all four.
 
 ### Contract saved word for word (merged in #4, Linux and Windows CI passed, macOS not run)
 - **Added** `workflow-check.js contract <dir> --from-agent <id>`: saves `pm-architect`'s contract unchanged from the sub-agent transcript that Claude Code keeps, seeds Workflow State from its routing rows, and prints the `check` result. It refuses sections whose title does not match their number, incomplete routing, and other agents. A later PM answer replaces only the body and invalidates an earlier approval.

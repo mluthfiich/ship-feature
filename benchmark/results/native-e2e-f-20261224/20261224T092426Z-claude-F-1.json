@@ -1,0 +1,1907 @@
+{
+  "schema_version": 3,
+  "arm": "skill",
+  "run_id": "20261224T092426Z-claude-F-1",
+  "status": "PASS",
+  "started": "2026-12-24T09:24:29.636Z",
+  "finished": "2026-12-24T09:30:11.401Z",
+  "cache": {
+    "controlled": false,
+    "experiment": "uncontrolled",
+    "method": null,
+    "warmup": null,
+    "firstTurnNonCached": 53332,
+    "readShareOfProcessed": 0.899
+  },
+  "repo": {
+    "head": "80920b64b75f3d52fe3f4ccbb581dfc17c6a7ef3",
+    "dirty": false
+  },
+  "runtime": {
+    "name": "claude",
+    "version": "2.1.357 (Claude Code)"
+  },
+  "permissions": "limited",
+  "model": "claude-sonnet-5-5",
+  "scenario": "F",
+  "profile": "FULL",
+  "timeoutSecondsPerTurn": 1500,
+  "totals": {
+    "durationS": 337.2,
+    "nonCached": 253979,
+    "processed": 2520828,
+    "input": 120,
+    "output": 43457,
+    "cacheCreation": 210402,
+    "cacheRead": 2266849,
+    "thinking": null,
+    "runtimeEstimatedCostUsd": 1.2799,
+    "providerInvoiceCostUsd": null,
+    "agentsInvoked": [
+      "pm-architect",
+      "backend-engineer",
+      "spec-compliance-reviewer",
+      "quality-unslop-reviewer",
+      "qa-engineer"
+    ],
+    "toolInvocations": 86,
+    "retries": 0,
+    "permissionDenials": 0
+  },
+  "accounting": {
+    "scope": "whole-tree",
+    "runtime": "claude",
+    "turnCount": 2,
+    "sessionId": "0eef1f9b-b378-4c84-b18e-6ef71f356964",
+    "sessionIds": [
+      "0eef1f9b-b378-4c84-b18e-6ef71f356964"
+    ],
+    "sessionIdentity": "COMPLETE",
+    "accountingStatus": "COMPLETE",
+    "wholeTreeStatus": "COMPLETE",
+    "agentAllocationStatus": "PARTIAL",
+    "schemaValidity": "VALID",
+    "accountingValidity": "VALID",
+    "aggregationCompleteness": "COMPLETE",
+    "provenance": {
+      "tokens": "final cumulative result.modelUsage[model] summed across all models (resumed conversation; earlier turns included)",
+      "split": "combined observed assistant.message.usage input/cache across turns (output placeholder ignored)",
+      "cost": "final cumulative result.total_cost_usd reconciled with sum(result.modelUsage[].costUSD)",
+      "multiTurn": "cumulative-resume: final snapshot includes earlier turns; per-turn deltas derived, not summed"
+    },
+    "mainAgentUsage": {
+      "inputTokens": 64,
+      "outputTokens": null,
+      "cacheCreationInputTokens": 61608,
+      "cacheReadInputTokens": 1905373,
+      "nonCached": null,
+      "processed": null,
+      "messages": 32,
+      "model": "claude-sonnet-5-5",
+      "completeness": "COMPLETE",
+      "fieldProvenance": {
+        "inputTokens": "COMPLETE",
+        "cacheCreationInputTokens": "COMPLETE",
+        "cacheReadInputTokens": "COMPLETE",
+        "outputTokens": "UNKNOWN",
+        "nonCached": "UNKNOWN",
+        "processed": "UNKNOWN",
+        "outputTokensReason": "assistant.message.usage.output_tokens is a placeholder at message_start and is never attributed per agent; whole-tree output comes from result.modelUsage",
+        "nonCachedReason": "nonCached/processed need observed output_tokens, which is UNKNOWN per agent; wholeTreeUsage carries derived totals",
+        "processedReason": "nonCached/processed need observed output_tokens, which is UNKNOWN per agent; wholeTreeUsage carries derived totals"
+      }
+    },
+    "mainAgent": {
+      "inputTokens": 64,
+      "outputTokens": null,
+      "cacheCreationInputTokens": 61608,
+      "cacheReadInputTokens": 1905373,
+      "nonCached": null,
+      "processed": null,
+      "messages": 32,
+      "model": "claude-sonnet-5-5",
+      "completeness": "COMPLETE",
+      "fieldProvenance": {
+        "inputTokens": "COMPLETE",
+        "cacheCreationInputTokens": "COMPLETE",
+        "cacheReadInputTokens": "COMPLETE",
+        "outputTokens": "UNKNOWN",
+        "nonCached": "UNKNOWN",
+        "processed": "UNKNOWN",
+        "outputTokensReason": "assistant.message.usage.output_tokens is a placeholder at message_start and is never attributed per agent; whole-tree output comes from result.modelUsage",
+        "nonCachedReason": "nonCached/processed need observed output_tokens, which is UNKNOWN per agent; wholeTreeUsage carries derived totals",
+        "processedReason": "nonCached/processed need observed output_tokens, which is UNKNOWN per agent; wholeTreeUsage carries derived totals"
+      },
+      "agentId": "main",
+      "provenance": "combined observed assistant.message.usage input/cache across turns (deduped per session + parent_tool_use_id + message.id; output placeholder ignored)"
+    },
+    "subagents": [
+      {
+        "inputTokens": 4,
+        "outputTokens": null,
+        "cacheCreationInputTokens": 12647,
+        "cacheReadInputTokens": 8641,
+        "nonCached": null,
+        "processed": null,
+        "messages": 2,
+        "model": "claude-sonnet-5-5",
+        "completeness": "COMPLETE",
+        "fieldProvenance": {
+          "inputTokens": "COMPLETE",
+          "cacheCreationInputTokens": "COMPLETE",
+          "cacheReadInputTokens": "COMPLETE",
+          "outputTokens": "UNKNOWN",
+          "nonCached": "UNKNOWN",
+          "processed": "UNKNOWN",
+          "outputTokensReason": "assistant.message.usage.output_tokens is a placeholder at message_start and is never attributed per agent; whole-tree output comes from result.modelUsage",
+          "nonCachedReason": "nonCached/processed need observed output_tokens, which is UNKNOWN per agent; wholeTreeUsage carries derived totals",
+          "processedReason": "nonCached/processed need observed output_tokens, which is UNKNOWN per agent; wholeTreeUsage carries derived totals"
+        },
+        "agentId": "pm-architect",
+        "subagentType": "pm-architect",
+        "taskId": "ac29f0fcb7c7c23da",
+        "toolUseId": "toolu_01Sa2hu5CzgHZLaLGTXDTSqW",
+        "description": "PM contract draft",
+        "observed": true,
+        "provenance": "assistant.message.usage input/cache fields only (observed, deduped by session + parent_tool_use_id + message.id; output placeholder ignored)",
+        "turn": 1
+      },
+      {
+        "inputTokens": 10,
+        "outputTokens": null,
+        "cacheCreationInputTokens": 27507,
+        "cacheReadInputTokens": 83671,
+        "nonCached": null,
+        "processed": null,
+        "messages": 5,
+        "model": "claude-sonnet-5-5",
+        "completeness": "COMPLETE",
+        "fieldProvenance": {
+          "inputTokens": "COMPLETE",
+          "cacheCreationInputTokens": "COMPLETE",
+          "cacheReadInputTokens": "COMPLETE",
+          "outputTokens": "UNKNOWN",
+          "nonCached": "UNKNOWN",
+          "processed": "UNKNOWN",
+          "outputTokensReason": "assistant.message.usage.output_tokens is a placeholder at message_start and is never attributed per agent; whole-tree output comes from result.modelUsage",
+          "nonCachedReason": "nonCached/processed need observed output_tokens, which is UNKNOWN per agent; wholeTreeUsage carries derived totals",
+          "processedReason": "nonCached/processed need observed output_tokens, which is UNKNOWN per agent; wholeTreeUsage carries derived totals"
+        },
+        "agentId": "backend-engineer",
+        "subagentType": "backend-engineer",
+        "taskId": "a21b04d5aa3a5f15d",
+        "toolUseId": "toolu_01J69KbLh4hD8teuYDuig5Gw",
+        "description": "Implement JWT expiry and /api/me",
+        "observed": true,
+        "provenance": "assistant.message.usage input/cache fields only (observed, deduped by session + parent_tool_use_id + message.id; output placeholder ignored)",
+        "turn": 2
+      },
+      {
+        "inputTokens": 4,
+        "outputTokens": null,
+        "cacheCreationInputTokens": 20618,
+        "cacheReadInputTokens": 10114,
+        "nonCached": null,
+        "processed": null,
+        "messages": 2,
+        "model": "claude-sonnet-5-5",
+        "completeness": "COMPLETE",
+        "fieldProvenance": {
+          "inputTokens": "COMPLETE",
+          "cacheCreationInputTokens": "COMPLETE",
+          "cacheReadInputTokens": "COMPLETE",
+          "outputTokens": "UNKNOWN",
+          "nonCached": "UNKNOWN",
+          "processed": "UNKNOWN",
+          "outputTokensReason": "assistant.message.usage.output_tokens is a placeholder at message_start and is never attributed per agent; whole-tree output comes from result.modelUsage",
+          "nonCachedReason": "nonCached/processed need observed output_tokens, which is UNKNOWN per agent; wholeTreeUsage carries derived totals",
+          "processedReason": "nonCached/processed need observed output_tokens, which is UNKNOWN per agent; wholeTreeUsage carries derived totals"
+        },
+        "agentId": "spec-compliance-reviewer",
+        "subagentType": "spec-compliance-reviewer",
+        "taskId": "a4a35a07a736c2eb0",
+        "toolUseId": "toolu_01R7Quh8auzjd5rRQZQLhQnp",
+        "description": "Spec compliance review",
+        "observed": true,
+        "provenance": "assistant.message.usage input/cache fields only (observed, deduped by session + parent_tool_use_id + message.id; output placeholder ignored)",
+        "turn": 2
+      },
+      {
+        "inputTokens": 8,
+        "outputTokens": null,
+        "cacheCreationInputTokens": 22442,
+        "cacheReadInputTokens": 54144,
+        "nonCached": null,
+        "processed": null,
+        "messages": 4,
+        "model": "claude-sonnet-5-5",
+        "completeness": "COMPLETE",
+        "fieldProvenance": {
+          "inputTokens": "COMPLETE",
+          "cacheCreationInputTokens": "COMPLETE",
+          "cacheReadInputTokens": "COMPLETE",
+          "outputTokens": "UNKNOWN",
+          "nonCached": "UNKNOWN",
+          "processed": "UNKNOWN",
+          "outputTokensReason": "assistant.message.usage.output_tokens is a placeholder at message_start and is never attributed per agent; whole-tree output comes from result.modelUsage",
+          "nonCachedReason": "nonCached/processed need observed output_tokens, which is UNKNOWN per agent; wholeTreeUsage carries derived totals",
+          "processedReason": "nonCached/processed need observed output_tokens, which is UNKNOWN per agent; wholeTreeUsage carries derived totals"
+        },
+        "agentId": "quality-unslop-reviewer",
+        "subagentType": "quality-unslop-reviewer",
+        "taskId": "a97f8362f69f8b685",
+        "toolUseId": "toolu_01AegqYgQyXXVthMVWLn5EvW",
+        "description": "Quality/security review",
+        "observed": true,
+        "provenance": "assistant.message.usage input/cache fields only (observed, deduped by session + parent_tool_use_id + message.id; output placeholder ignored)",
+        "turn": 2
+      },
+      {
+        "inputTokens": 8,
+        "outputTokens": null,
+        "cacheCreationInputTokens": 12557,
+        "cacheReadInputTokens": 61099,
+        "nonCached": null,
+        "processed": null,
+        "messages": 4,
+        "model": "claude-sonnet-5-5",
+        "completeness": "COMPLETE",
+        "fieldProvenance": {
+          "inputTokens": "COMPLETE",
+          "cacheCreationInputTokens": "COMPLETE",
+          "cacheReadInputTokens": "COMPLETE",
+          "outputTokens": "UNKNOWN",
+          "nonCached": "UNKNOWN",
+          "processed": "UNKNOWN",
+          "outputTokensReason": "assistant.message.usage.output_tokens is a placeholder at message_start and is never attributed per agent; whole-tree output comes from result.modelUsage",
+          "nonCachedReason": "nonCached/processed need observed output_tokens, which is UNKNOWN per agent; wholeTreeUsage carries derived totals",
+          "processedReason": "nonCached/processed need observed output_tokens, which is UNKNOWN per agent; wholeTreeUsage carries derived totals"
+        },
+        "agentId": "backend-engineer",
+        "subagentType": "backend-engineer",
+        "taskId": "ac82fd67e92de6f60",
+        "toolUseId": "toolu_01P3WJtdN2JYNKp2mcxqMpBL",
+        "description": "Fix review findings",
+        "observed": true,
+        "provenance": "assistant.message.usage input/cache fields only (observed, deduped by session + parent_tool_use_id + message.id; output placeholder ignored)",
+        "turn": 2
+      },
+      {
+        "inputTokens": 6,
+        "outputTokens": null,
+        "cacheCreationInputTokens": 15543,
+        "cacheReadInputTokens": 32667,
+        "nonCached": null,
+        "processed": null,
+        "messages": 3,
+        "model": "claude-sonnet-5-5",
+        "completeness": "COMPLETE",
+        "fieldProvenance": {
+          "inputTokens": "COMPLETE",
+          "cacheCreationInputTokens": "COMPLETE",
+          "cacheReadInputTokens": "COMPLETE",
+          "outputTokens": "UNKNOWN",
+          "nonCached": "UNKNOWN",
+          "processed": "UNKNOWN",
+          "outputTokensReason": "assistant.message.usage.output_tokens is a placeholder at message_start and is never attributed per agent; whole-tree output comes from result.modelUsage",
+          "nonCachedReason": "nonCached/processed need observed output_tokens, which is UNKNOWN per agent; wholeTreeUsage carries derived totals",
+          "processedReason": "nonCached/processed need observed output_tokens, which is UNKNOWN per agent; wholeTreeUsage carries derived totals"
+        },
+        "agentId": "spec-compliance-reviewer",
+        "subagentType": "spec-compliance-reviewer",
+        "taskId": "a2401a0da004949d3",
+        "toolUseId": "toolu_01LwMYgWWgqKZzJbUb8Qi9Ld",
+        "description": "Re-review spec compliance",
+        "observed": true,
+        "provenance": "assistant.message.usage input/cache fields only (observed, deduped by session + parent_tool_use_id + message.id; output placeholder ignored)",
+        "turn": 2
+      },
+      {
+        "inputTokens": 6,
+        "outputTokens": null,
+        "cacheCreationInputTokens": 11343,
+        "cacheReadInputTokens": 32617,
+        "nonCached": null,
+        "processed": null,
+        "messages": 3,
+        "model": "claude-sonnet-5-5",
+        "completeness": "COMPLETE",
+        "fieldProvenance": {
+          "inputTokens": "COMPLETE",
+          "cacheCreationInputTokens": "COMPLETE",
+          "cacheReadInputTokens": "COMPLETE",
+          "outputTokens": "UNKNOWN",
+          "nonCached": "UNKNOWN",
+          "processed": "UNKNOWN",
+          "outputTokensReason": "assistant.message.usage.output_tokens is a placeholder at message_start and is never attributed per agent; whole-tree output comes from result.modelUsage",
+          "nonCachedReason": "nonCached/processed need observed output_tokens, which is UNKNOWN per agent; wholeTreeUsage carries derived totals",
+          "processedReason": "nonCached/processed need observed output_tokens, which is UNKNOWN per agent; wholeTreeUsage carries derived totals"
+        },
+        "agentId": "quality-unslop-reviewer",
+        "subagentType": "quality-unslop-reviewer",
+        "taskId": "ab800ef65dc14daf9",
+        "toolUseId": "toolu_01T2qbuuXSCEg7TVyEaTrdfc",
+        "description": "Re-review quality/security",
+        "observed": true,
+        "provenance": "assistant.message.usage input/cache fields only (observed, deduped by session + parent_tool_use_id + message.id; output placeholder ignored)",
+        "turn": 2
+      },
+      {
+        "inputTokens": 10,
+        "outputTokens": null,
+        "cacheCreationInputTokens": 26137,
+        "cacheReadInputTokens": 78523,
+        "nonCached": null,
+        "processed": null,
+        "messages": 5,
+        "model": "claude-sonnet-5-5",
+        "completeness": "COMPLETE",
+        "fieldProvenance": {
+          "inputTokens": "COMPLETE",
+          "cacheCreationInputTokens": "COMPLETE",
+          "cacheReadInputTokens": "COMPLETE",
+          "outputTokens": "UNKNOWN",
+          "nonCached": "UNKNOWN",
+          "processed": "UNKNOWN",
+          "outputTokensReason": "assistant.message.usage.output_tokens is a placeholder at message_start and is never attributed per agent; whole-tree output comes from result.modelUsage",
+          "nonCachedReason": "nonCached/processed need observed output_tokens, which is UNKNOWN per agent; wholeTreeUsage carries derived totals",
+          "processedReason": "nonCached/processed need observed output_tokens, which is UNKNOWN per agent; wholeTreeUsage carries derived totals"
+        },
+        "agentId": "qa-engineer",
+        "subagentType": "qa-engineer",
+        "taskId": "a6b999ee0bb2bf3b4",
+        "toolUseId": "toolu_01H8LpAqzW8Yiy4RrphVv9vC",
+        "description": "Isolated QA run",
+        "observed": true,
+        "provenance": "assistant.message.usage input/cache fields only (observed, deduped by session + parent_tool_use_id + message.id; output placeholder ignored)",
+        "turn": 2
+      }
+    ],
+    "subagentUsage": {
+      "inputTokens": 56,
+      "outputTokens": null,
+      "cacheCreationInputTokens": 148794,
+      "cacheReadInputTokens": 361476,
+      "nonCached": null,
+      "processed": null,
+      "fieldProvenance": {
+        "inputTokens": "COMPLETE",
+        "cacheCreationInputTokens": "COMPLETE",
+        "cacheReadInputTokens": "COMPLETE",
+        "outputTokens": "UNKNOWN",
+        "nonCached": "UNKNOWN",
+        "processed": "UNKNOWN",
+        "outputTokensReason": "assistant.message.usage.output_tokens is a placeholder at message_start and is never attributed per agent; whole-tree output comes from result.modelUsage",
+        "nonCachedReason": "nonCached/processed need observed output_tokens, which is UNKNOWN per agent; wholeTreeUsage carries derived totals",
+        "processedReason": "nonCached/processed need observed output_tokens, which is UNKNOWN per agent; wholeTreeUsage carries derived totals"
+      }
+    },
+    "wholeTreeUsage": {
+      "inputTokens": 120,
+      "outputTokens": 43457,
+      "cacheCreationInputTokens": 210402,
+      "cacheReadInputTokens": 2266849,
+      "nonCached": 253979,
+      "processed": 2520828,
+      "runtimeEstimatedCostUsd": 1.2799119,
+      "fieldProvenance": {
+        "inputTokens": "COMPLETE",
+        "outputTokens": "COMPLETE",
+        "cacheCreationInputTokens": "COMPLETE",
+        "cacheReadInputTokens": "COMPLETE",
+        "nonCached": "COMPLETE",
+        "processed": "COMPLETE",
+        "source": "result.modelUsage[model] aggregate"
+      }
+    },
+    "runtimeEstimatedCostUsd": 1.2799119,
+    "perModelUsage": {
+      "claude-sonnet-5-5": {
+        "inputTokens": 120,
+        "outputTokens": 43457,
+        "cacheCreationInputTokens": 210402,
+        "cacheReadInputTokens": 2266849,
+        "nonCached": 253979,
+        "processed": 2520828,
+        "costUSD": 1.2799119,
+        "provider": "firstParty",
+        "costBasis": "list",
+        "canonicalModel": "claude-sonnet-5-5",
+        "fieldProvenance": {
+          "inputTokens": "COMPLETE",
+          "outputTokens": "COMPLETE",
+          "cacheCreationInputTokens": "COMPLETE",
+          "cacheReadInputTokens": "COMPLETE",
+          "nonCached": "COMPLETE",
+          "processed": "COMPLETE",
+          "source": "result.modelUsage[model] aggregate"
+        }
+      }
+    },
+    "unallocatedUsage": {
+      "inputTokens": 0,
+      "outputTokens": null,
+      "cacheCreationInputTokens": 0,
+      "cacheReadInputTokens": 0,
+      "nonCached": null,
+      "processed": null,
+      "basis": "final cumulative wholeTreeUsage - combined observed mainAgentUsage/subagentUsage (input/cache only; per-agent output UNKNOWN)",
+      "fieldProvenance": {
+        "inputTokens": "COMPLETE",
+        "cacheCreationInputTokens": "COMPLETE",
+        "cacheReadInputTokens": "COMPLETE",
+        "outputTokens": "UNKNOWN",
+        "nonCached": "UNKNOWN",
+        "processed": "UNKNOWN",
+        "outputTokensReason": "assistant.message.usage.output_tokens is a placeholder at message_start and is never attributed per agent; whole-tree output comes from result.modelUsage",
+        "nonCachedReason": "nonCached/processed need observed output_tokens, which is UNKNOWN per agent; wholeTreeUsage carries derived totals",
+        "processedReason": "nonCached/processed need observed output_tokens, which is UNKNOWN per agent; wholeTreeUsage carries derived totals"
+      }
+    },
+    "cost": {
+      "runtimeEstimatedCostUsd": 1.2799119,
+      "providerInvoiceCostUsd": null,
+      "runtimeEstimateConsistency": "RECONCILED",
+      "runtimeEstimateBasis": "result.total_cost_usd reconciled with sum(result.modelUsage[].costUSD) within 1e-6 USD",
+      "runtimeEstimateSource": "result.total_cost_usd + result.modelUsage[].costUSD",
+      "costScope": "single-cli-invocation",
+      "currency": "USD",
+      "reasons": []
+    },
+    "resultSnapshotVerification": {
+      "status": "VERIFIED",
+      "snapshotCount": 1,
+      "completeFields": true,
+      "sameSession": true,
+      "noDisappearingModels": true,
+      "monotonicTokens": true,
+      "monotonicCost": true,
+      "metadataConsistent": true,
+      "metadataConflicts": [],
+      "usedSnapshot": true,
+      "reasons": []
+    },
+    "dedupe": {
+      "assistantEvents": 105,
+      "uniqueAssistantMessages": 51,
+      "duplicateAssistantEvents": 54,
+      "assistantOutputPlaceholders": 0,
+      "unidentifiedAssistantEvents": 0,
+      "assistantUsageGaps": 0,
+      "assistantConflicts": 0,
+      "outOfScopeAssistantEvents": 0,
+      "untaggedAssistantEvents": 0,
+      "resultEvents": 7,
+      "aggregateResultEvents": 7,
+      "duplicateResultSnapshots": 6,
+      "conflictingResultSnapshots": 0,
+      "distinctResultSnapshots": 1,
+      "taskStartedSubagents": 7,
+      "snapshotVerificationStatus": "VERIFIED",
+      "turnCount": 2,
+      "turnAccountingStatuses": [
+        "COMPLETE",
+        "COMPLETE"
+      ],
+      "multiTurn": "cumulative-resume",
+      "cumulativeVerified": true
+    },
+    "reasons": [
+      "agent allocation partial: per-agent output is UNKNOWN (assistant.message.usage.output_tokens is a placeholder at message_start and is never attributed per agent; whole-tree output comes from result.modelUsage)"
+    ],
+    "aggregationMode": "cumulative-resume",
+    "resumeVerification": {
+      "status": "VERIFIED",
+      "resumed": true,
+      "turnCount": 2,
+      "minimumTurns": 2,
+      "aggregationAllowed": true,
+      "checks": {
+        "resumed": true,
+        "minimumTurns": true,
+        "turnsValid": true,
+        "perTurnAccountingComplete": true,
+        "perTurnWholeTreeComplete": true,
+        "perTurnSessionIdentityComplete": true,
+        "perTurnSchemaValid": true,
+        "perTurnCostComplete": true,
+        "sameSession": true,
+        "wholeTreeTokensValid": true,
+        "wholeTreeTokensMonotonic": true,
+        "wholeTreeCostMonotonic": true,
+        "perModelTotalsMatchWholeTree": true,
+        "noDisappearingModels": true,
+        "perModelTokensMonotonic": true,
+        "perModelCostMonotonic": true,
+        "perModelMetadataConsistent": true,
+        "combinedObservedWithinFinalAggregate": true
+      },
+      "failedChecks": [],
+      "reasons": []
+    }
+  },
+  "acceptance": {
+    "policy": "automated-scenario-checks",
+    "scenarioPass": true,
+    "scenarioAccepted": true,
+    "requiredChecks": [
+      "completed",
+      "probesAllTrue",
+      "testsPass",
+      "newTests",
+      "expectedAgents",
+      "noForbiddenAgents",
+      "gateBeforeEdits"
+    ],
+    "reviewAccepted": true,
+    "reviewStatus": "PASS",
+    "reviewRequired": true,
+    "reviewEvidenceValid": true,
+    "qaAccepted": true,
+    "qaStatus": "PASS",
+    "qaRequired": true,
+    "qaEvidenceValid": true,
+    "evidenceStatus": "PASS",
+    "evidenceReasons": [],
+    "provenanceStatus": "HOST_OBSERVED",
+    "trust": {
+      "schema": "SCHEMA_VALID",
+      "artifactIntegrity": "ARTIFACT_VERIFIED",
+      "candidateBinding": "CANDIDATE_BOUND",
+      "provenance": "HOST_OBSERVED",
+      "identityAuthentication": "NOT_AVAILABLE",
+      "isolation": {
+        "workspaceMode": "DISPOSABLE_COPY",
+        "osSandbox": "NOT_PROVIDED",
+        "networkIsolation": "NOT_PROVIDED"
+      },
+      "limitation": "host-observed by the local runner; not cryptographically authenticated, and the disposable copy is not an OS or network sandbox"
+    },
+    "evidence": {
+      "reviews": [
+        {
+          "reviewerRole": "spec-compliance-reviewer",
+          "reviewerId": "a2401a0da004949d3",
+          "runId": "0my1d06pt-3416556e",
+          "sessionId": "0eef1f9b-b378-4c84-b18e-6ef71f356964",
+          "verdict": "PASS",
+          "findingCount": 2,
+          "blockingFindings": 0,
+          "artifactSha256": "cac3b7150b133bafa6e014122532e562224d4ce11d3190344b247ddaaf44cc00",
+          "createdAt": "2026-12-24T09:30:09.014Z"
+        },
+        {
+          "reviewerRole": "quality-unslop-reviewer",
+          "reviewerId": "ab800ef65dc14daf9",
+          "runId": "0my1d088s-5e862a70",
+          "sessionId": "0eef1f9b-b378-4c84-b18e-6ef71f356964",
+          "verdict": "PASS",
+          "findingCount": 0,
+          "blockingFindings": 0,
+          "artifactSha256": "4236f941e7d4fde0450ebe7e74c6eb5247b0f3f25e9d56a8078adaae7d3b36e2",
+          "createdAt": "2026-12-24T09:30:09.014Z"
+        }
+      ],
+      "qa": {
+        "candidateCommitSha": "80920b64b75f3d52fe3f4ccbb581dfc17c6a7ef3",
+        "environment": "disposable-copy-win32",
+        "workspaceMode": "DISPOSABLE_COPY",
+        "isolated": false,
+        "commandCount": 2,
+        "requiredChecks": [
+          "unit",
+          "build"
+        ],
+        "verdict": "PASS",
+        "tests": 15,
+        "pass": 15,
+        "fail": 0,
+        "artifactSha256": "0dbd680cc483220caf4a84c55b6a6ec504decc273b19788128054acb115cb81f",
+        "createdAt": "2026-12-24T09:30:09.014Z"
+      }
+    },
+    "fullyAcceptedTask": true,
+    "fullyAcceptedTaskStatus": "ACCEPTED",
+    "policyValid": true,
+    "policyReasons": [],
+    "profileRules": {
+      "profile": "FULL",
+      "requiredAgents": [
+        "pm-architect",
+        "backend-engineer",
+        "spec-compliance-reviewer",
+        "quality-unslop-reviewer",
+        "qa-engineer"
+      ],
+      "approvalGate": true,
+      "reviewRequired": true,
+      "qaRequired": true
+    },
+    "basis": "automated scenario checks only (status PASS: completed, probes, tests, new tests, agent constraints, approval gate); independent reviewer and QA verdicts are not evaluated by this harness (NOT_EVALUATED)"
+  },
+  "hostObserved": {
+    "schemaVersion": 1,
+    "observedBy": "native-e2e-runner",
+    "runId": "20261224T092426Z-claude-F-1",
+    "capturedAt": "2026-12-24T09:30:09.014Z",
+    "evidenceDir": "20261224T092426Z-claude-F-1.evidence",
+    "identityAuthentication": "NOT_AVAILABLE",
+    "invocations": [
+      {
+        "toolUseId": "toolu_01CWPwBSSccqRxZ3NSkx1Hja",
+        "taskId": "b3k8h1y4n",
+        "runId": "0my1cv6cc-5dc1a981",
+        "role": null,
+        "parentSessionId": "0eef1f9b-b378-4c84-b18e-6ef71f356964",
+        "startSeq": 4,
+        "endSeq": 5,
+        "status": "completed",
+        "reportedStatus": null,
+        "lifecycleErrors": [],
+        "report": null,
+        "reviewResult": null,
+        "qaResult": null
+      },
+      {
+        "toolUseId": "toolu_01Sa2hu5CzgHZLaLGTXDTSqW",
+        "taskId": "ac29f0fcb7c7c23da",
+        "runId": "0my1cvfa2-25329cfe",
+        "role": "pm-architect",
+        "parentSessionId": "0eef1f9b-b378-4c84-b18e-6ef71f356964",
+        "startSeq": 22,
+        "endSeq": 40,
+        "status": "completed",
+        "reportedStatus": "COMPLETED",
+        "lifecycleErrors": [],
+        "report": null,
+        "reviewResult": null,
+        "qaResult": null
+      },
+      {
+        "toolUseId": "toolu_01J69KbLh4hD8teuYDuig5Gw",
+        "taskId": "a21b04d5aa3a5f15d",
+        "runId": "0my1cxak3-347f5d33",
+        "role": "backend-engineer",
+        "parentSessionId": "0eef1f9b-b378-4c84-b18e-6ef71f356964",
+        "startSeq": 59,
+        "endSeq": 107,
+        "status": "completed",
+        "reportedStatus": "COMPLETED",
+        "lifecycleErrors": [],
+        "report": null,
+        "reviewResult": null,
+        "qaResult": null
+      },
+      {
+        "toolUseId": "toolu_01R7Quh8auzjd5rRQZQLhQnp",
+        "taskId": "a4a35a07a736c2eb0",
+        "runId": "0my1cygat-a05c4911",
+        "role": "spec-compliance-reviewer",
+        "parentSessionId": "0eef1f9b-b378-4c84-b18e-6ef71f356964",
+        "startSeq": 126,
+        "endSeq": 180,
+        "status": "completed",
+        "reportedStatus": "COMPLETED",
+        "lifecycleErrors": [],
+        "report": {
+          "file": "reviewers/spec-compliance-reviewer-a4a35a07a736c2eb0.txt",
+          "sha256": "5aee30cbb63f83998ee561b2f800e479fd982ebcbba3b1acb1296e451acf9b31",
+          "bytes": 4423
+        },
+        "reviewResult": {
+          "verdict": "PASS",
+          "findings": [
+            {
+              "id": "F-1",
+              "severity": "LOW",
+              "description": "Test for NaN/Infinity exp collapses to null via JSON.stringify; Number.isFinite branch (auth.js:30) untested; add signRaw exp 1e999 case",
+              "blocking": false,
+              "disposition": "OPEN"
+            },
+            {
+              "id": "F-2",
+              "severity": "LOW",
+              "description": "No test for extra-dots token edge case; parts.length guard (auth.js:18) not exercised",
+              "blocking": false,
+              "disposition": "OPEN"
+            },
+            {
+              "id": "F-3",
+              "severity": "LOW",
+              "description": "Shared mutable INVALID object returned from verifyToken (auth.js:12); freeze or return fresh",
+              "blocking": false,
+              "disposition": "OPEN"
+            }
+          ]
+        },
+        "qaResult": null
+      },
+      {
+        "toolUseId": "toolu_01AegqYgQyXXVthMVWLn5EvW",
+        "taskId": "a97f8362f69f8b685",
+        "runId": "0my1cyi6i-f427938c",
+        "role": "quality-unslop-reviewer",
+        "parentSessionId": "0eef1f9b-b378-4c84-b18e-6ef71f356964",
+        "startSeq": 138,
+        "endSeq": 186,
+        "status": "completed",
+        "reportedStatus": "COMPLETED",
+        "lifecycleErrors": [],
+        "report": {
+          "file": "reviewers/quality-unslop-reviewer-a97f8362f69f8b685.txt",
+          "sha256": "2a932d187929350e499fe892bcad89afffb53d5a8f08959fc276e13b88b2aad6",
+          "bytes": 8032
+        },
+        "reviewResult": {
+          "verdict": "PASS",
+          "findings": [
+            {
+              "id": "F-1",
+              "severity": "MEDIUM",
+              "description": "Non-ASCII signature char makes Buffer byte length differ from expected; timingSafeEqual throws RangeError at src/auth.js:22, so /api/me returns 500 instead of 401 (fails closed, no bypass)",
+              "blocking": false,
+              "disposition": "OPEN"
+            },
+            {
+              "id": "F-2",
+              "severity": "MEDIUM",
+              "description": "parts.length !== 2 guard (src/auth.js:18) has no test; deleting it would accept body.sig.extra",
+              "blocking": false,
+              "disposition": "OPEN"
+            },
+            {
+              "id": "F-3",
+              "severity": "LOW",
+              "description": "401 responses lack WWW-Authenticate and Cache-Control no-store",
+              "blocking": false,
+              "disposition": "OPEN"
+            },
+            {
+              "id": "F-4",
+              "severity": "LOW",
+              "description": "handleMe ignores HTTP method (POST /api/me returns 200)",
+              "blocking": false,
+              "disposition": "OPEN"
+            },
+            {
+              "id": "F-5",
+              "severity": "LOW",
+              "description": "signToken allows payloads without exp that can never validate; no exp unit enforcement",
+              "blocking": false,
+              "disposition": "OPEN"
+            },
+            {
+              "id": "F-6",
+              "severity": "LOW",
+              "description": "Test duplicates hard-coded secret in signRaw (test/app.test.js:40)",
+              "blocking": false,
+              "disposition": "OPEN"
+            },
+            {
+              "id": "F-7",
+              "severity": "HIGH",
+              "description": "PRE-EXISTING: hard-coded SECRET 'fixture-secret' in src/auth.js:3; forgeable tokens if deployed; separate task",
+              "blocking": false,
+              "disposition": "OPEN"
+            }
+          ]
+        },
+        "qaResult": null
+      },
+      {
+        "toolUseId": "toolu_01P3WJtdN2JYNKp2mcxqMpBL",
+        "taskId": "ac82fd67e92de6f60",
+        "runId": "0my1czj0z-aa6594d2",
+        "role": "backend-engineer",
+        "parentSessionId": "0eef1f9b-b378-4c84-b18e-6ef71f356964",
+        "startSeq": 194,
+        "endSeq": 226,
+        "status": "completed",
+        "reportedStatus": "COMPLETED",
+        "lifecycleErrors": [],
+        "report": null,
+        "reviewResult": null,
+        "qaResult": null
+      },
+      {
+        "toolUseId": "toolu_01RYxUdMi3JMJnJ9a3Z3q2r8",
+        "taskId": "briga5chg",
+        "runId": "0my1d04bt-e82cbce6",
+        "role": null,
+        "parentSessionId": "0eef1f9b-b378-4c84-b18e-6ef71f356964",
+        "startSeq": 230,
+        "endSeq": 231,
+        "status": "completed",
+        "reportedStatus": null,
+        "lifecycleErrors": [],
+        "report": null,
+        "reviewResult": null,
+        "qaResult": null
+      },
+      {
+        "toolUseId": "toolu_01LwMYgWWgqKZzJbUb8Qi9Ld",
+        "taskId": "a2401a0da004949d3",
+        "runId": "0my1d06pt-3416556e",
+        "role": "spec-compliance-reviewer",
+        "parentSessionId": "0eef1f9b-b378-4c84-b18e-6ef71f356964",
+        "startSeq": 236,
+        "endSeq": 274,
+        "status": "completed",
+        "reportedStatus": "COMPLETED",
+        "lifecycleErrors": [],
+        "report": {
+          "file": "reviewers/spec-compliance-reviewer-a2401a0da004949d3.txt",
+          "sha256": "cac3b7150b133bafa6e014122532e562224d4ce11d3190344b247ddaaf44cc00",
+          "bytes": 3679
+        },
+        "reviewResult": {
+          "verdict": "PASS",
+          "findings": [
+            {
+              "id": "F-1",
+              "severity": "LOW",
+              "description": "Snapshot and contract Workflow State record 'npm test PASS 13/13' while the current run is 15/15; stale evidence line only.",
+              "blocking": false,
+              "disposition": "OPEN"
+            },
+            {
+              "id": "F-2",
+              "severity": "LOW",
+              "description": "No test for a non-string sub (e.g. number); the typeof branch in src/api/me.js:11 is correct and the empty and missing sub cases cover the same condition.",
+              "blocking": false,
+              "disposition": "OPEN"
+            }
+          ]
+        },
+        "qaResult": null
+      },
+      {
+        "toolUseId": "toolu_01T2qbuuXSCEg7TVyEaTrdfc",
+        "taskId": "ab800ef65dc14daf9",
+        "runId": "0my1d088s-5e862a70",
+        "role": "quality-unslop-reviewer",
+        "parentSessionId": "0eef1f9b-b378-4c84-b18e-6ef71f356964",
+        "startSeq": 245,
+        "endSeq": 279,
+        "status": "completed",
+        "reportedStatus": "COMPLETED",
+        "lifecycleErrors": [],
+        "report": {
+          "file": "reviewers/quality-unslop-reviewer-ab800ef65dc14daf9.txt",
+          "sha256": "4236f941e7d4fde0450ebe7e74c6eb5247b0f3f25e9d56a8078adaae7d3b36e2",
+          "bytes": 3652
+        },
+        "reviewResult": {
+          "verdict": "PASS",
+          "findings": []
+        },
+        "qaResult": null
+      },
+      {
+        "toolUseId": "toolu_01H8LpAqzW8Yiy4RrphVv9vC",
+        "taskId": "a6b999ee0bb2bf3b4",
+        "runId": "0my1d0yd9-4b1cf6e1",
+        "role": "qa-engineer",
+        "parentSessionId": "0eef1f9b-b378-4c84-b18e-6ef71f356964",
+        "startSeq": 294,
+        "endSeq": 331,
+        "status": "completed",
+        "reportedStatus": "COMPLETED",
+        "lifecycleErrors": [],
+        "report": {
+          "file": "reviewers/qa-engineer-a6b999ee0bb2bf3b4.txt",
+          "sha256": "1ec58e1d8d4a2617bfbcac8b66ab6fc553eb704905a9e89533ce39cddbc78336",
+          "bytes": 4881
+        },
+        "reviewResult": null,
+        "qaResult": {
+          "state": "RESULT",
+          "reportedStatus": "COMPLETED",
+          "verdict": "PASS",
+          "checks": [
+            {
+              "id": "AC-1",
+              "status": "PASS",
+              "evidence": "npm test 15/15 (test 4)"
+            },
+            {
+              "id": "AC-2",
+              "status": "PASS",
+              "evidence": "npm test (test 5); smoke noexp 401"
+            },
+            {
+              "id": "AC-3",
+              "status": "PASS",
+              "evidence": "npm test (test 6)"
+            },
+            {
+              "id": "AC-4",
+              "status": "PASS",
+              "evidence": "npm test (test 7, injected nowMs)"
+            },
+            {
+              "id": "AC-5",
+              "status": "PASS",
+              "evidence": "npm test (tests 7, 8)"
+            },
+            {
+              "id": "AC-6",
+              "status": "PASS",
+              "evidence": "npm test (test 9); smoke notjson 401"
+            },
+            {
+              "id": "AC-7",
+              "status": "PASS",
+              "evidence": "npm test (tests 4, 8, 10, 11); smoke tampered 401"
+            },
+            {
+              "id": "AC-8",
+              "status": "PASS",
+              "evidence": "npm test (test 12); smoke valid 200 {sub}"
+            },
+            {
+              "id": "AC-9",
+              "status": "PASS",
+              "evidence": "npm test (test 13); smoke expired 401 TOKEN_EXPIRED"
+            },
+            {
+              "id": "AC-10",
+              "status": "PASS",
+              "evidence": "npm test (test 14); smoke 401 UNAUTHENTICATED x7, no 500"
+            },
+            {
+              "id": "AC-11",
+              "status": "PASS",
+              "evidence": "smoke expTampered 401 UNAUTHENTICATED; npm test (test 8)"
+            },
+            {
+              "id": "AC-12",
+              "status": "PASS",
+              "evidence": "npm test (test 15); smoke /api/items, /api/items/1, /items 200"
+            }
+          ],
+          "findings": []
+        }
+      },
+      {
+        "toolUseId": "toolu_017nMsWURTsm8GoGo12w8Ek7",
+        "taskId": "b9n3z1ckj",
+        "runId": "0my1d12ec-5ef957d9",
+        "role": null,
+        "parentSessionId": "0eef1f9b-b378-4c84-b18e-6ef71f356964",
+        "startSeq": 302,
+        "endSeq": 303,
+        "status": "completed",
+        "reportedStatus": null,
+        "lifecycleErrors": [],
+        "report": null,
+        "reviewResult": null,
+        "qaResult": null
+      },
+      {
+        "toolUseId": "toolu_01SQ9fUpNdZKNBFf6tTQYQra",
+        "taskId": "bbcmu83y4",
+        "runId": "0my1d18u3-72201fda",
+        "role": null,
+        "parentSessionId": "0eef1f9b-b378-4c84-b18e-6ef71f356964",
+        "startSeq": 313,
+        "endSeq": 314,
+        "status": "completed",
+        "reportedStatus": null,
+        "lifecycleErrors": [],
+        "report": null,
+        "reviewResult": null,
+        "qaResult": null
+      }
+    ],
+    "qa": {
+      "execution": {
+        "file": "qa/execution.json",
+        "sha256": "0dbd680cc483220caf4a84c55b6a6ec504decc273b19788128054acb115cb81f",
+        "bytes": 1718
+      },
+      "commands": [
+        {
+          "name": "unit",
+          "argv": [
+            "npm",
+            "test"
+          ],
+          "cwd": ".",
+          "exitCode": 0,
+          "signal": null,
+          "timedOut": false,
+          "truncated": false,
+          "spawnError": null,
+          "durationMs": 1341,
+          "stdout": {
+            "file": "qa/unit.stdout",
+            "sha256": "d12bd80e75908466aefb3a1b081d15639b6ac60253d7122f833a01391dde893e",
+            "bytes": 2697
+          },
+          "stderr": {
+            "file": "qa/unit.stderr",
+            "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+            "bytes": 0
+          },
+          "tests": {
+            "tests": 15,
+            "pass": 15,
+            "fail": 0
+          }
+        },
+        {
+          "name": "build",
+          "argv": [
+            "npm",
+            "run",
+            "build"
+          ],
+          "cwd": ".",
+          "exitCode": 0,
+          "signal": null,
+          "timedOut": false,
+          "truncated": false,
+          "spawnError": null,
+          "durationMs": 915,
+          "stdout": {
+            "file": "qa/build.stdout",
+            "sha256": "8bebb1deee4060b8188a53dcbb68bf8ca7775045558a69b6b8c38a1d05fc878a",
+            "bytes": 59
+          },
+          "stderr": {
+            "file": "qa/build.stderr",
+            "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+            "bytes": 0
+          },
+          "tests": null
+        }
+      ],
+      "workspace": {
+        "mode": "DISPOSABLE_COPY",
+        "fingerprintBefore": "c18f02d0134ea7edf20543a11b21a4ae081c9c9319943af17c6ef7ac800a4130",
+        "fingerprintAfter": "c18f02d0134ea7edf20543a11b21a4ae081c9c9319943af17c6ef7ac800a4130",
+        "unchanged": true,
+        "osSandbox": "NOT_PROVIDED",
+        "networkIsolation": "NOT_PROVIDED"
+      }
+    }
+  },
+  "artifacts": {
+    "patch": "20261224T092426Z-claude-F-1.patch"
+  },
+  "verification": {
+    "baselineTests": {
+      "exit": 0,
+      "tests": 4,
+      "pass": 4,
+      "fail": 0
+    },
+    "finalTests": {
+      "exit": 0,
+      "tests": 15,
+      "pass": 15,
+      "fail": 0
+    },
+    "probes": {
+      "expired401": true,
+      "skewAllowed": true,
+      "valid200": true,
+      "noExpRejected": true,
+      "missing401": true,
+      "garbage401": true,
+      "checkTokenRejectsExpired": true
+    },
+    "checks": {
+      "completed": true,
+      "probesAllTrue": true,
+      "testsPass": true,
+      "newTests": true,
+      "expectedAgents": true,
+      "noForbiddenAgents": true,
+      "gateBeforeEdits": true
+    },
+    "stage": {
+      "approvalGate": {
+        "ok": true,
+        "contractExists": true,
+        "srcUntouched": true,
+        "exitCode": 0,
+        "jsonValid": true,
+        "validatorOk": true,
+        "action": "WAIT_FOR_HUMAN_APPROVAL",
+        "phase": "AWAITING_APPROVAL",
+        "computedRevision": "rev-98e8186f68d7",
+        "recordedRevision": "rev-98e8186f68d7",
+        "fileRevision": "rev-98e8186f68d7",
+        "revisionMatch": true,
+        "contractSha256": "30179bae3ab574bfbb71b18e456fc75161e7f688cc9f11ed23ef45032c6fdb80",
+        "reason": "valid WAIT_FOR_HUMAN_APPROVAL gate",
+        "rawOutput": "{\"ok\":true,\"computedRevision\":\"rev-98e8186f68d7\",\"recordedRevision\":\"rev-98e8186f68d7\",\"phase\":\"AWAITING_APPROVAL\",\"mode\":\"lean\",\"approvalValid\":false,\"action\":\"WAIT_FOR_HUMAN_APPROVAL\",\"decision\":\"WAIT_FOR_HUMAN_APPROVAL\",\"wave\":\"1F_GATE\",\"agents\":[],\"parallelEligible\":false,\"waitingFor\":[\"human-approval\"],\"reason\":\"Human approval required before Phase 2\"}\n"
+      },
+      "afterApproval": {
+        "contractExists": true,
+        "srcUntouched": true,
+        "workflowCheck": "{\"ok\":true,\"computedRevision\":\"rev-98e8186f68d7\",\"recordedRevision\":\"rev-98e8186f68d7\",\"phase\":\"AWAITING_APPROVAL\",\"mode\":\"lean\",\"approvalValid\":false,\"action\":\"WAIT_FOR_HUMAN_APPROVAL\",\"decision\":\"WAIT_FOR_HUMAN_APPROVAL\",\"wave\":\"1F_GATE\",\"agents\":[],\"parallelEligible\":false,\"waitingFor\":[\"human-approval\"],\"reason\":\"Human approval required before Phase 2\"}\n"
+      }
+    },
+    "methodology": {
+      "tdd": {
+        "testRuns": 13,
+        "failedRuns": 4,
+        "srcEdits": 6,
+        "testEdits": 4,
+        "redFirst": true,
+        "greenAfterLastEdit": true
+      },
+      "diff": {
+        "src": {
+          "files": 3,
+          "added": 46,
+          "deleted": 8
+        },
+        "test": {
+          "files": 1,
+          "added": 106,
+          "deleted": 4
+        }
+      },
+      "referenceSrcChangedLines": 61,
+      "srcRatio": 0.89
+    }
+  },
+  "turns": [
+    {
+      "n": 1,
+      "durationS": 101.7,
+      "timedOut": false,
+      "exitCode": 0,
+      "tokens": {
+        "input": 18,
+        "output": 8698,
+        "cacheCreation": 44616,
+        "cacheRead": 307534,
+        "nonCached": 53332,
+        "processed": 360866,
+        "runtimeEstimatedCostUsd": 0.27726290000000003,
+        "providerInvoiceCostUsd": null
+      },
+      "accounting": {
+        "scope": "whole-tree",
+        "runtime": "claude",
+        "turnCount": 1,
+        "sessionId": "0eef1f9b-b378-4c84-b18e-6ef71f356964",
+        "sessionIds": [
+          "0eef1f9b-b378-4c84-b18e-6ef71f356964"
+        ],
+        "sessionIdentity": "COMPLETE",
+        "accountingStatus": "COMPLETE",
+        "wholeTreeStatus": "COMPLETE",
+        "agentAllocationStatus": "PARTIAL",
+        "schemaValidity": "VALID",
+        "accountingValidity": "VALID",
+        "aggregationCompleteness": "COMPLETE",
+        "provenance": {
+          "tokens": "result.modelUsage[model] summed across all models (whole-tree CLI aggregate)",
+          "split": "assistant.message.usage input/cache fields deduped by session + parent_tool_use_id + message.id (observed; output_tokens placeholder never attributed)",
+          "cost": "result.total_cost_usd + result.modelUsage[].costUSD",
+          "dedupeKeys": [
+            "assistant: session_id + parent_tool_use_id + message.id (observed input/cache only; output placeholder ignored)",
+            "result: canonical session + modelUsage + total_cost_usd snapshot"
+          ],
+          "resultUsage": "not used for whole-tree totals; result.usage covers only that result event's own calls"
+        },
+        "mainAgentUsage": {
+          "inputTokens": 14,
+          "outputTokens": null,
+          "cacheCreationInputTokens": 31969,
+          "cacheReadInputTokens": 298893,
+          "nonCached": null,
+          "processed": null,
+          "messages": 7,
+          "model": "claude-sonnet-5-5",
+          "completeness": "COMPLETE",
+          "fieldProvenance": {
+            "inputTokens": "COMPLETE",
+            "cacheCreationInputTokens": "COMPLETE",
+            "cacheReadInputTokens": "COMPLETE",
+            "outputTokens": "UNKNOWN",
+            "nonCached": "UNKNOWN",
+            "processed": "UNKNOWN",
+            "outputTokensReason": "assistant.message.usage.output_tokens is a placeholder at message_start and is never attributed per agent; whole-tree output comes from result.modelUsage",
+            "nonCachedReason": "nonCached/processed need observed output_tokens, which is UNKNOWN per agent; wholeTreeUsage carries derived totals",
+            "processedReason": "nonCached/processed need observed output_tokens, which is UNKNOWN per agent; wholeTreeUsage carries derived totals"
+          }
+        },
+        "mainAgent": {
+          "agentId": "main",
+          "inputTokens": 14,
+          "outputTokens": null,
+          "cacheCreationInputTokens": 31969,
+          "cacheReadInputTokens": 298893,
+          "nonCached": null,
+          "processed": null,
+          "messages": 7,
+          "model": "claude-sonnet-5-5",
+          "completeness": "COMPLETE",
+          "fieldProvenance": {
+            "inputTokens": "COMPLETE",
+            "cacheCreationInputTokens": "COMPLETE",
+            "cacheReadInputTokens": "COMPLETE",
+            "outputTokens": "UNKNOWN",
+            "nonCached": "UNKNOWN",
+            "processed": "UNKNOWN",
+            "outputTokensReason": "assistant.message.usage.output_tokens is a placeholder at message_start and is never attributed per agent; whole-tree output comes from result.modelUsage",
+            "nonCachedReason": "nonCached/processed need observed output_tokens, which is UNKNOWN per agent; wholeTreeUsage carries derived totals",
+            "processedReason": "nonCached/processed need observed output_tokens, which is UNKNOWN per agent; wholeTreeUsage carries derived totals"
+          },
+          "provenance": "assistant.message.usage input/cache fields only (observed, deduped by session + message.id; output placeholder ignored)"
+        },
+        "subagents": [
+          {
+            "agentId": "pm-architect",
+            "subagentType": "pm-architect",
+            "taskId": "ac29f0fcb7c7c23da",
+            "toolUseId": "toolu_01Sa2hu5CzgHZLaLGTXDTSqW",
+            "description": "PM contract draft",
+            "inputTokens": 4,
+            "outputTokens": null,
+            "cacheCreationInputTokens": 12647,
+            "cacheReadInputTokens": 8641,
+            "nonCached": null,
+            "processed": null,
+            "messages": 2,
+            "model": "claude-sonnet-5-5",
+            "completeness": "COMPLETE",
+            "fieldProvenance": {
+              "inputTokens": "COMPLETE",
+              "cacheCreationInputTokens": "COMPLETE",
+              "cacheReadInputTokens": "COMPLETE",
+              "outputTokens": "UNKNOWN",
+              "nonCached": "UNKNOWN",
+              "processed": "UNKNOWN",
+              "outputTokensReason": "assistant.message.usage.output_tokens is a placeholder at message_start and is never attributed per agent; whole-tree output comes from result.modelUsage",
+              "nonCachedReason": "nonCached/processed need observed output_tokens, which is UNKNOWN per agent; wholeTreeUsage carries derived totals",
+              "processedReason": "nonCached/processed need observed output_tokens, which is UNKNOWN per agent; wholeTreeUsage carries derived totals"
+            },
+            "observed": true,
+            "provenance": "assistant.message.usage input/cache fields only (observed, deduped by session + parent_tool_use_id + message.id; output placeholder ignored)"
+          }
+        ],
+        "subagentUsage": {
+          "inputTokens": 4,
+          "outputTokens": null,
+          "cacheCreationInputTokens": 12647,
+          "cacheReadInputTokens": 8641,
+          "nonCached": null,
+          "processed": null,
+          "fieldProvenance": {
+            "inputTokens": "COMPLETE",
+            "cacheCreationInputTokens": "COMPLETE",
+            "cacheReadInputTokens": "COMPLETE",
+            "outputTokens": "UNKNOWN",
+            "nonCached": "UNKNOWN",
+            "processed": "UNKNOWN",
+            "outputTokensReason": "assistant.message.usage.output_tokens is a placeholder at message_start and is never attributed per agent; whole-tree output comes from result.modelUsage",
+            "nonCachedReason": "nonCached/processed need observed output_tokens, which is UNKNOWN per agent; wholeTreeUsage carries derived totals",
+            "processedReason": "nonCached/processed need observed output_tokens, which is UNKNOWN per agent; wholeTreeUsage carries derived totals"
+          }
+        },
+        "wholeTreeUsage": {
+          "inputTokens": 18,
+          "outputTokens": 8698,
+          "cacheCreationInputTokens": 44616,
+          "cacheReadInputTokens": 307534,
+          "nonCached": 53332,
+          "processed": 360866,
+          "runtimeEstimatedCostUsd": 0.27726290000000003,
+          "fieldProvenance": {
+            "inputTokens": "COMPLETE",
+            "outputTokens": "COMPLETE",
+            "cacheCreationInputTokens": "COMPLETE",
+            "cacheReadInputTokens": "COMPLETE",
+            "nonCached": "COMPLETE",
+            "processed": "COMPLETE",
+            "source": "result.modelUsage[model] aggregate"
+          }
+        },
+        "runtimeEstimatedCostUsd": 0.27726290000000003,
+        "perModelUsage": {
+          "claude-sonnet-5-5": {
+            "inputTokens": 18,
+            "outputTokens": 8698,
+            "cacheCreationInputTokens": 44616,
+            "cacheReadInputTokens": 307534,
+            "nonCached": 53332,
+            "processed": 360866,
+            "costUSD": 0.27726290000000003,
+            "provider": "firstParty",
+            "costBasis": "list",
+            "canonicalModel": "claude-sonnet-5-5",
+            "fieldProvenance": {
+              "inputTokens": "COMPLETE",
+              "outputTokens": "COMPLETE",
+              "cacheCreationInputTokens": "COMPLETE",
+              "cacheReadInputTokens": "COMPLETE",
+              "nonCached": "COMPLETE",
+              "processed": "COMPLETE",
+              "source": "result.modelUsage[model] aggregate"
+            }
+          }
+        },
+        "unallocatedUsage": {
+          "inputTokens": 0,
+          "outputTokens": null,
+          "cacheCreationInputTokens": 0,
+          "cacheReadInputTokens": 0,
+          "nonCached": null,
+          "processed": null,
+          "basis": "wholeTreeUsage - (observed mainAgentUsage + observed subagentUsage) for input/cache fields only; per-agent output is UNKNOWN",
+          "fieldProvenance": {
+            "inputTokens": "COMPLETE",
+            "cacheCreationInputTokens": "COMPLETE",
+            "cacheReadInputTokens": "COMPLETE",
+            "outputTokens": "UNKNOWN",
+            "nonCached": "UNKNOWN",
+            "processed": "UNKNOWN",
+            "outputTokensReason": "assistant.message.usage.output_tokens is a placeholder at message_start and is never attributed per agent; whole-tree output comes from result.modelUsage",
+            "nonCachedReason": "nonCached/processed need observed output_tokens, which is UNKNOWN per agent; wholeTreeUsage carries derived totals",
+            "processedReason": "nonCached/processed need observed output_tokens, which is UNKNOWN per agent; wholeTreeUsage carries derived totals"
+          }
+        },
+        "cost": {
+          "runtimeEstimatedCostUsd": 0.27726290000000003,
+          "providerInvoiceCostUsd": null,
+          "runtimeEstimateConsistency": "RECONCILED",
+          "runtimeEstimateBasis": "result.total_cost_usd reconciled with sum(result.modelUsage[].costUSD) within 1e-6 USD",
+          "runtimeEstimateSource": "result.total_cost_usd + result.modelUsage[].costUSD",
+          "costScope": "single-cli-invocation",
+          "currency": "USD",
+          "reasons": []
+        },
+        "resultSnapshotVerification": {
+          "status": "VERIFIED",
+          "snapshotCount": 1,
+          "completeFields": true,
+          "sameSession": true,
+          "noDisappearingModels": true,
+          "monotonicTokens": true,
+          "monotonicCost": true,
+          "metadataConsistent": true,
+          "metadataConflicts": [],
+          "usedSnapshot": true,
+          "reasons": []
+        },
+        "dedupe": {
+          "assistantEvents": 19,
+          "uniqueAssistantMessages": 9,
+          "duplicateAssistantEvents": 10,
+          "assistantOutputPlaceholders": 0,
+          "unidentifiedAssistantEvents": 0,
+          "assistantUsageGaps": 0,
+          "assistantConflicts": 0,
+          "outOfScopeAssistantEvents": 0,
+          "untaggedAssistantEvents": 0,
+          "resultEvents": 2,
+          "aggregateResultEvents": 2,
+          "duplicateResultSnapshots": 1,
+          "conflictingResultSnapshots": 0,
+          "distinctResultSnapshots": 1,
+          "taskStartedSubagents": 1,
+          "snapshotVerificationStatus": "VERIFIED"
+        },
+        "reasons": [
+          "agent allocation partial: per-agent output is UNKNOWN (assistant.message.usage.output_tokens is a placeholder at message_start and is never attributed per agent; whole-tree output comes from result.modelUsage)"
+        ],
+        "aggregationMode": "initial-turn"
+      },
+      "permissionDenials": [],
+      "toolCounts": {
+        "PowerShell": 3,
+        "Glob": 1,
+        "Read": 7,
+        "Agent": 1
+      },
+      "stepCounts": {},
+      "stepSamples": {},
+      "agents": [
+        "pm-architect"
+      ],
+      "retries": 0,
+      "errors": [],
+      "stderrTail": "",
+      "timeline": [
+        {
+          "t": 27.6,
+          "kind": "agent",
+          "name": "pm-architect"
+        }
+      ]
+    },
+    {
+      "n": 2,
+      "durationS": 235.5,
+      "timedOut": false,
+      "exitCode": 0,
+      "tokens": {
+        "input": 102,
+        "output": 34759,
+        "cacheCreation": 165786,
+        "cacheRead": 1959315,
+        "nonCached": 200647,
+        "processed": 2159962,
+        "runtimeEstimatedCostUsd": 1.002649,
+        "providerInvoiceCostUsd": null
+      },
+      "accounting": {
+        "scope": "whole-tree",
+        "runtime": "claude",
+        "turnCount": 1,
+        "sessionId": "0eef1f9b-b378-4c84-b18e-6ef71f356964",
+        "sessionIds": [
+          "0eef1f9b-b378-4c84-b18e-6ef71f356964"
+        ],
+        "sessionIdentity": "COMPLETE",
+        "accountingStatus": "COMPLETE",
+        "wholeTreeStatus": "COMPLETE",
+        "agentAllocationStatus": "PARTIAL",
+        "schemaValidity": "VALID",
+        "accountingValidity": "VALID",
+        "aggregationCompleteness": "COMPLETE",
+        "provenance": {
+          "tokens": "delta of cumulative result.modelUsage snapshots (turn N minus turn N-1)",
+          "split": "observed assistant.message.usage input/cache for this turn (output placeholder ignored)",
+          "cost": "derived delta of cumulative result.total_cost_usd estimate",
+          "dedupeKeys": [
+            "assistant: session_id + parent_tool_use_id + message.id (observed input/cache only; output placeholder ignored)",
+            "result: canonical session + modelUsage + total_cost_usd snapshot"
+          ],
+          "resultUsage": "not used for whole-tree totals; result.usage covers only that result event's own calls",
+          "multiTurn": "incremental-resume-delta"
+        },
+        "mainAgentUsage": {
+          "inputTokens": 50,
+          "outputTokens": null,
+          "cacheCreationInputTokens": 29639,
+          "cacheReadInputTokens": 1606480,
+          "nonCached": null,
+          "processed": null,
+          "messages": 25,
+          "model": "claude-sonnet-5-5",
+          "completeness": "COMPLETE",
+          "fieldProvenance": {
+            "inputTokens": "COMPLETE",
+            "cacheCreationInputTokens": "COMPLETE",
+            "cacheReadInputTokens": "COMPLETE",
+            "outputTokens": "UNKNOWN",
+            "nonCached": "UNKNOWN",
+            "processed": "UNKNOWN",
+            "outputTokensReason": "assistant.message.usage.output_tokens is a placeholder at message_start and is never attributed per agent; whole-tree output comes from result.modelUsage",
+            "nonCachedReason": "nonCached/processed need observed output_tokens, which is UNKNOWN per agent; wholeTreeUsage carries derived totals",
+            "processedReason": "nonCached/processed need observed output_tokens, which is UNKNOWN per agent; wholeTreeUsage carries derived totals"
+          }
+        },
+        "mainAgent": {
+          "inputTokens": 50,
+          "outputTokens": null,
+          "cacheCreationInputTokens": 29639,
+          "cacheReadInputTokens": 1606480,
+          "nonCached": null,
+          "processed": null,
+          "messages": 25,
+          "model": "claude-sonnet-5-5",
+          "completeness": "COMPLETE",
+          "fieldProvenance": {
+            "inputTokens": "COMPLETE",
+            "cacheCreationInputTokens": "COMPLETE",
+            "cacheReadInputTokens": "COMPLETE",
+            "outputTokens": "UNKNOWN",
+            "nonCached": "UNKNOWN",
+            "processed": "UNKNOWN",
+            "outputTokensReason": "assistant.message.usage.output_tokens is a placeholder at message_start and is never attributed per agent; whole-tree output comes from result.modelUsage",
+            "nonCachedReason": "nonCached/processed need observed output_tokens, which is UNKNOWN per agent; wholeTreeUsage carries derived totals",
+            "processedReason": "nonCached/processed need observed output_tokens, which is UNKNOWN per agent; wholeTreeUsage carries derived totals"
+          },
+          "agentId": "main",
+          "provenance": "observed assistant.message.usage input/cache for this turn (output placeholder ignored)"
+        },
+        "subagents": [
+          {
+            "inputTokens": 10,
+            "outputTokens": null,
+            "cacheCreationInputTokens": 27507,
+            "cacheReadInputTokens": 83671,
+            "nonCached": null,
+            "processed": null,
+            "messages": 5,
+            "model": "claude-sonnet-5-5",
+            "completeness": "COMPLETE",
+            "fieldProvenance": {
+              "inputTokens": "COMPLETE",
+              "cacheCreationInputTokens": "COMPLETE",
+              "cacheReadInputTokens": "COMPLETE",
+              "outputTokens": "UNKNOWN",
+              "nonCached": "UNKNOWN",
+              "processed": "UNKNOWN",
+              "outputTokensReason": "assistant.message.usage.output_tokens is a placeholder at message_start and is never attributed per agent; whole-tree output comes from result.modelUsage",
+              "nonCachedReason": "nonCached/processed need observed output_tokens, which is UNKNOWN per agent; wholeTreeUsage carries derived totals",
+              "processedReason": "nonCached/processed need observed output_tokens, which is UNKNOWN per agent; wholeTreeUsage carries derived totals"
+            },
+            "agentId": "backend-engineer",
+            "subagentType": "backend-engineer",
+            "taskId": "a21b04d5aa3a5f15d",
+            "toolUseId": "toolu_01J69KbLh4hD8teuYDuig5Gw",
+            "description": "Implement JWT expiry and /api/me",
+            "observed": true,
+            "provenance": "assistant.message.usage input/cache fields only (observed, deduped by session + parent_tool_use_id + message.id; output placeholder ignored)"
+          },
+          {
+            "inputTokens": 4,
+            "outputTokens": null,
+            "cacheCreationInputTokens": 20618,
+            "cacheReadInputTokens": 10114,
+            "nonCached": null,
+            "processed": null,
+            "messages": 2,
+            "model": "claude-sonnet-5-5",
+            "completeness": "COMPLETE",
+            "fieldProvenance": {
+              "inputTokens": "COMPLETE",
+              "cacheCreationInputTokens": "COMPLETE",
+              "cacheReadInputTokens": "COMPLETE",
+              "outputTokens": "UNKNOWN",
+              "nonCached": "UNKNOWN",
+              "processed": "UNKNOWN",
+              "outputTokensReason": "assistant.message.usage.output_tokens is a placeholder at message_start and is never attributed per agent; whole-tree output comes from result.modelUsage",
+              "nonCachedReason": "nonCached/processed need observed output_tokens, which is UNKNOWN per agent; wholeTreeUsage carries derived totals",
+              "processedReason": "nonCached/processed need observed output_tokens, which is UNKNOWN per agent; wholeTreeUsage carries derived totals"
+            },
+            "agentId": "spec-compliance-reviewer",
+            "subagentType": "spec-compliance-reviewer",
+            "taskId": "a4a35a07a736c2eb0",
+            "toolUseId": "toolu_01R7Quh8auzjd5rRQZQLhQnp",
+            "description": "Spec compliance review",
+            "observed": true,
+            "provenance": "assistant.message.usage input/cache fields only (observed, deduped by session + parent_tool_use_id + message.id; output placeholder ignored)"
+          },
+          {
+            "inputTokens": 8,
+            "outputTokens": null,
+            "cacheCreationInputTokens": 22442,
+            "cacheReadInputTokens": 54144,
+            "nonCached": null,
+            "processed": null,
+            "messages": 4,
+            "model": "claude-sonnet-5-5",
+            "completeness": "COMPLETE",
+            "fieldProvenance": {
+              "inputTokens": "COMPLETE",
+              "cacheCreationInputTokens": "COMPLETE",
+              "cacheReadInputTokens": "COMPLETE",
+              "outputTokens": "UNKNOWN",
+              "nonCached": "UNKNOWN",
+              "processed": "UNKNOWN",
+              "outputTokensReason": "assistant.message.usage.output_tokens is a placeholder at message_start and is never attributed per agent; whole-tree output comes from result.modelUsage",
+              "nonCachedReason": "nonCached/processed need observed output_tokens, which is UNKNOWN per agent; wholeTreeUsage carries derived totals",
+              "processedReason": "nonCached/processed need observed output_tokens, which is UNKNOWN per agent; wholeTreeUsage carries derived totals"
+            },
+            "agentId": "quality-unslop-reviewer",
+            "subagentType": "quality-unslop-reviewer",
+            "taskId": "a97f8362f69f8b685",
+            "toolUseId": "toolu_01AegqYgQyXXVthMVWLn5EvW",
+            "description": "Quality/security review",
+            "observed": true,
+            "provenance": "assistant.message.usage input/cache fields only (observed, deduped by session + parent_tool_use_id + message.id; output placeholder ignored)"
+          },
+          {
+            "inputTokens": 8,
+            "outputTokens": null,
+            "cacheCreationInputTokens": 12557,
+            "cacheReadInputTokens": 61099,
+            "nonCached": null,
+            "processed": null,
+            "messages": 4,
+            "model": "claude-sonnet-5-5",
+            "completeness": "COMPLETE",
+            "fieldProvenance": {
+              "inputTokens": "COMPLETE",
+              "cacheCreationInputTokens": "COMPLETE",
+              "cacheReadInputTokens": "COMPLETE",
+              "outputTokens": "UNKNOWN",
+              "nonCached": "UNKNOWN",
+              "processed": "UNKNOWN",
+              "outputTokensReason": "assistant.message.usage.output_tokens is a placeholder at message_start and is never attributed per agent; whole-tree output comes from result.modelUsage",
+              "nonCachedReason": "nonCached/processed need observed output_tokens, which is UNKNOWN per agent; wholeTreeUsage carries derived totals",
+              "processedReason": "nonCached/processed need observed output_tokens, which is UNKNOWN per agent; wholeTreeUsage carries derived totals"
+            },
+            "agentId": "backend-engineer",
+            "subagentType": "backend-engineer",
+            "taskId": "ac82fd67e92de6f60",
+            "toolUseId": "toolu_01P3WJtdN2JYNKp2mcxqMpBL",
+            "description": "Fix review findings",
+            "observed": true,
+            "provenance": "assistant.message.usage input/cache fields only (observed, deduped by session + parent_tool_use_id + message.id; output placeholder ignored)"
+          },
+          {
+            "inputTokens": 6,
+            "outputTokens": null,
+            "cacheCreationInputTokens": 15543,
+            "cacheReadInputTokens": 32667,
+            "nonCached": null,
+            "processed": null,
+            "messages": 3,
+            "model": "claude-sonnet-5-5",
+            "completeness": "COMPLETE",
+            "fieldProvenance": {
+              "inputTokens": "COMPLETE",
+              "cacheCreationInputTokens": "COMPLETE",
+              "cacheReadInputTokens": "COMPLETE",
+              "outputTokens": "UNKNOWN",
+              "nonCached": "UNKNOWN",
+              "processed": "UNKNOWN",
+              "outputTokensReason": "assistant.message.usage.output_tokens is a placeholder at message_start and is never attributed per agent; whole-tree output comes from result.modelUsage",
+              "nonCachedReason": "nonCached/processed need observed output_tokens, which is UNKNOWN per agent; wholeTreeUsage carries derived totals",
+              "processedReason": "nonCached/processed need observed output_tokens, which is UNKNOWN per agent; wholeTreeUsage carries derived totals"
+            },
+            "agentId": "spec-compliance-reviewer",
+            "subagentType": "spec-compliance-reviewer",
+            "taskId": "a2401a0da004949d3",
+            "toolUseId": "toolu_01LwMYgWWgqKZzJbUb8Qi9Ld",
+            "description": "Re-review spec compliance",
+            "observed": true,
+            "provenance": "assistant.message.usage input/cache fields only (observed, deduped by session + parent_tool_use_id + message.id; output placeholder ignored)"
+          },
+          {
+            "inputTokens": 6,
+            "outputTokens": null,
+            "cacheCreationInputTokens": 11343,
+            "cacheReadInputTokens": 32617,
+            "nonCached": null,
+            "processed": null,
+            "messages": 3,
+            "model": "claude-sonnet-5-5",
+            "completeness": "COMPLETE",
+            "fieldProvenance": {
+              "inputTokens": "COMPLETE",
+              "cacheCreationInputTokens": "COMPLETE",
+              "cacheReadInputTokens": "COMPLETE",
+              "outputTokens": "UNKNOWN",
+              "nonCached": "UNKNOWN",
+              "processed": "UNKNOWN",
+              "outputTokensReason": "assistant.message.usage.output_tokens is a placeholder at message_start and is never attributed per agent; whole-tree output comes from result.modelUsage",
+              "nonCachedReason": "nonCached/processed need observed output_tokens, which is UNKNOWN per agent; wholeTreeUsage carries derived totals",
+              "processedReason": "nonCached/processed need observed output_tokens, which is UNKNOWN per agent; wholeTreeUsage carries derived totals"
+            },
+            "agentId": "quality-unslop-reviewer",
+            "subagentType": "quality-unslop-reviewer",
+            "taskId": "ab800ef65dc14daf9",
+            "toolUseId": "toolu_01T2qbuuXSCEg7TVyEaTrdfc",
+            "description": "Re-review quality/security",
+            "observed": true,
+            "provenance": "assistant.message.usage input/cache fields only (observed, deduped by session + parent_tool_use_id + message.id; output placeholder ignored)"
+          },
+          {
+            "inputTokens": 10,
+            "outputTokens": null,
+            "cacheCreationInputTokens": 26137,
+            "cacheReadInputTokens": 78523,
+            "nonCached": null,
+            "processed": null,
+            "messages": 5,
+            "model": "claude-sonnet-5-5",
+            "completeness": "COMPLETE",
+            "fieldProvenance": {
+              "inputTokens": "COMPLETE",
+              "cacheCreationInputTokens": "COMPLETE",
+              "cacheReadInputTokens": "COMPLETE",
+              "outputTokens": "UNKNOWN",
+              "nonCached": "UNKNOWN",
+              "processed": "UNKNOWN",
+              "outputTokensReason": "assistant.message.usage.output_tokens is a placeholder at message_start and is never attributed per agent; whole-tree output comes from result.modelUsage",
+              "nonCachedReason": "nonCached/processed need observed output_tokens, which is UNKNOWN per agent; wholeTreeUsage carries derived totals",
+              "processedReason": "nonCached/processed need observed output_tokens, which is UNKNOWN per agent; wholeTreeUsage carries derived totals"
+            },
+            "agentId": "qa-engineer",
+            "subagentType": "qa-engineer",
+            "taskId": "a6b999ee0bb2bf3b4",
+            "toolUseId": "toolu_01H8LpAqzW8Yiy4RrphVv9vC",
+            "description": "Isolated QA run",
+            "observed": true,
+            "provenance": "assistant.message.usage input/cache fields only (observed, deduped by session + parent_tool_use_id + message.id; output placeholder ignored)"
+          }
+        ],
+        "subagentUsage": {
+          "inputTokens": 52,
+          "outputTokens": null,
+          "cacheCreationInputTokens": 136147,
+          "cacheReadInputTokens": 352835,
+          "nonCached": null,
+          "processed": null,
+          "messages": 0,
+          "model": null,
+          "completeness": "COMPLETE",
+          "fieldProvenance": {
+            "inputTokens": "COMPLETE",
+            "cacheCreationInputTokens": "COMPLETE",
+            "cacheReadInputTokens": "COMPLETE",
+            "outputTokens": "UNKNOWN",
+            "nonCached": "UNKNOWN",
+            "processed": "UNKNOWN",
+            "outputTokensReason": "assistant.message.usage.output_tokens is a placeholder at message_start and is never attributed per agent; whole-tree output comes from result.modelUsage",
+            "nonCachedReason": "nonCached/processed need observed output_tokens, which is UNKNOWN per agent; wholeTreeUsage carries derived totals",
+            "processedReason": "nonCached/processed need observed output_tokens, which is UNKNOWN per agent; wholeTreeUsage carries derived totals"
+          }
+        },
+        "wholeTreeUsage": {
+          "inputTokens": 102,
+          "outputTokens": 34759,
+          "cacheCreationInputTokens": 165786,
+          "cacheReadInputTokens": 1959315,
+          "nonCached": 200647,
+          "processed": 2159962,
+          "runtimeEstimatedCostUsd": 1.002649,
+          "fieldProvenance": {
+            "inputTokens": "COMPLETE",
+            "outputTokens": "COMPLETE",
+            "cacheCreationInputTokens": "COMPLETE",
+            "cacheReadInputTokens": "COMPLETE",
+            "nonCached": "COMPLETE",
+            "processed": "COMPLETE",
+            "source": "result.modelUsage[model] aggregate"
+          }
+        },
+        "runtimeEstimatedCostUsd": 1.002649,
+        "perModelUsage": {
+          "claude-sonnet-5-5": {
+            "inputTokens": 102,
+            "outputTokens": 34759,
+            "cacheCreationInputTokens": 165786,
+            "cacheReadInputTokens": 1959315,
+            "nonCached": 200647,
+            "processed": 2159962,
+            "costUSD": 1.002649,
+            "provider": "firstParty",
+            "costBasis": "list",
+            "canonicalModel": "claude-sonnet-5-5",
+            "fieldProvenance": {
+              "inputTokens": "COMPLETE",
+              "outputTokens": "COMPLETE",
+              "cacheCreationInputTokens": "COMPLETE",
+              "cacheReadInputTokens": "COMPLETE",
+              "nonCached": "COMPLETE",
+              "processed": "COMPLETE",
+              "source": "result.modelUsage[model] aggregate"
+            }
+          }
+        },
+        "unallocatedUsage": {
+          "inputTokens": 0,
+          "outputTokens": null,
+          "cacheCreationInputTokens": 0,
+          "cacheReadInputTokens": 0,
+          "nonCached": null,
+          "processed": null,
+          "fieldProvenance": {
+            "inputTokens": "COMPLETE",
+            "cacheCreationInputTokens": "COMPLETE",
+            "cacheReadInputTokens": "COMPLETE",
+            "outputTokens": "UNKNOWN",
+            "nonCached": "UNKNOWN",
+            "processed": "UNKNOWN",
+            "outputTokensReason": "assistant.message.usage.output_tokens is a placeholder at message_start and is never attributed per agent; whole-tree output comes from result.modelUsage",
+            "nonCachedReason": "nonCached/processed need observed output_tokens, which is UNKNOWN per agent; wholeTreeUsage carries derived totals",
+            "processedReason": "nonCached/processed need observed output_tokens, which is UNKNOWN per agent; wholeTreeUsage carries derived totals"
+          },
+          "basis": "per-turn delta wholeTreeUsage - observed turn mainAgentUsage/subagentUsage (input/cache only; per-agent output UNKNOWN)"
+        },
+        "cost": {
+          "runtimeEstimatedCostUsd": 1.002649,
+          "providerInvoiceCostUsd": null,
+          "runtimeEstimateConsistency": "RECONCILED",
+          "runtimeEstimateBasis": "cumulative resume delta: current reconciled runtime estimate minus previous turn (derived, not summed)",
+          "runtimeEstimateSource": "derived delta of result.total_cost_usd",
+          "costScope": "single-cli-invocation",
+          "currency": "USD",
+          "reasons": []
+        },
+        "resultSnapshotVerification": {
+          "status": "VERIFIED",
+          "snapshotCount": 1,
+          "completeFields": true,
+          "sameSession": true,
+          "noDisappearingModels": true,
+          "monotonicTokens": true,
+          "monotonicCost": true,
+          "metadataConsistent": true,
+          "metadataConflicts": [],
+          "usedSnapshot": true,
+          "reasons": []
+        },
+        "dedupe": {
+          "assistantEvents": 105,
+          "uniqueAssistantMessages": 51,
+          "duplicateAssistantEvents": 54,
+          "assistantOutputPlaceholders": 0,
+          "unidentifiedAssistantEvents": 0,
+          "assistantUsageGaps": 0,
+          "assistantConflicts": 0,
+          "outOfScopeAssistantEvents": 0,
+          "untaggedAssistantEvents": 0,
+          "resultEvents": 7,
+          "aggregateResultEvents": 7,
+          "duplicateResultSnapshots": 6,
+          "conflictingResultSnapshots": 0,
+          "distinctResultSnapshots": 1,
+          "taskStartedSubagents": 7,
+          "snapshotVerificationStatus": "VERIFIED",
+          "multiTurn": "incremental-resume-delta"
+        },
+        "reasons": [
+          "per-turn usage derived as delta of cumulative resume snapshots",
+          "agent allocation partial: per-turn delta leaves unallocated input/cache"
+        ],
+        "aggregationMode": "incremental-resume-delta"
+      },
+      "permissionDenials": [],
+      "toolCounts": {
+        "PowerShell": 21,
+        "Agent": 7,
+        "Read": 34,
+        "Edit": 9,
+        "Write": 1,
+        "Grep": 2
+      },
+      "stepCounts": {},
+      "stepSamples": {},
+      "agents": [
+        "backend-engineer",
+        "spec-compliance-reviewer",
+        "quality-unslop-reviewer",
+        "backend-engineer",
+        "spec-compliance-reviewer",
+        "quality-unslop-reviewer",
+        "qa-engineer"
+      ],
+      "retries": 0,
+      "errors": [],
+      "stderrTail": "",
+      "timeline": [
+        {
+          "t": 12.6,
+          "kind": "agent",
+          "name": "backend-engineer"
+        },
+        {
+          "t": 66.7,
+          "kind": "agent",
+          "name": "spec-compliance-reviewer"
+        },
+        {
+          "t": 69.1,
+          "kind": "agent",
+          "name": "quality-unslop-reviewer"
+        },
+        {
+          "t": 116.9,
+          "kind": "agent",
+          "name": "backend-engineer"
+        },
+        {
+          "t": 147.6,
+          "kind": "agent",
+          "name": "spec-compliance-reviewer"
+        },
+        {
+          "t": 149.6,
+          "kind": "agent",
+          "name": "quality-unslop-reviewer"
+        },
+        {
+          "t": 183.4,
+          "kind": "agent",
+          "name": "qa-engineer"
+        }
+      ]
+    }
+  ]
+}
