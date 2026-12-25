@@ -2,11 +2,19 @@
 
 All notable changes to `ship-feature` are documented in this file.
 
-> Note: Entries for `1.5.2` describe the baseline release candidate on `main`; `[Unreleased]` entries cover all subsequent hardening committed through `d517fdf` (no Git tag, npm publish, or GitHub Release has been created yet).
+> Note: Entries for `1.5.2` describe the baseline release candidate on `main`; `[Unreleased]` entries cover everything after it (no Git tag, npm publish, or GitHub Release has been created yet).
 
 ## [Unreleased]
 
-### TDD notes reach the reviewers (PR #6)
+### V5.10: evidence accuracy, honest handoff guarantees, runtime limits (branch `v510/evidence-accuracy`, CI result on its pull request)
+- **Fixed** the docs that called `--out` publication atomic everywhere. It is atomic only where the filesystem has hard links; elsewhere the file is created exclusively and written in place. Nothing is ever replaced either way, and the receipt is printed only after the file was read back. Behaviour is unchanged.
+- **Fixed** `SKILL.md`: the pack command now passes `--workspace .`, because the output location is checked only then. Two places that suggested a pack outside the documented case (several workers splitting a long contract) are gone; specialists get contract sections 1–5 by path.
+- **Changed** `timing --runtime`: an unusable transcript is `INVALID`, damaged or missing data is `PARTIAL` with `problems`, and `capabilities` states timing, tokens, cache tokens and cost separately. Missing or invalid token counts give `null`; they used to be left out of the sum without a word. Outside Claude Code it says why it is `NOT AVAILABLE`.
+- **Fixed** `contextPackBuilds`, which also counted commands that only mention `context-pack.js build`, such as a search. The recorded zeros are unaffected.
+- **Added** `contextPacks` to `timing --runtime`: packs built to a file, inline or failed, bytes printed, build time, identical rebuilds, and files unread, shared or read again. Read from the transcript; the workflow does nothing extra.
+- **Docs**: cache schema 5 everywhere it is described as current, a runtime matrix for Claude Code and Antigravity (`docs/operations-guide.md` §8), the handoff experiment as a method only (`benchmark/methodology.md` §7.7, `NOT RUN`), and the status of `main` in `docs/release-evidence.md` §0e.
+
+### TDD notes reach the reviewers (merged in #6, CI passed)
 - **Added** `workflow-check.js snapshot --note "<text>"` (repeatable), and `SKILL.md` now uses it. `--notes -` needs a pipe into `node`, which limited permissions deny, so in the recorded FULL runs the TDD summaries were left out of the review snapshot or took extra calls. `--notes <file>|-` still works.
 - **Added** the record of a second paid FULL run (`docs/release-evidence.md`, section 8b).
 
@@ -25,7 +33,7 @@ All notable changes to `ship-feature` are documented in this file.
 - **Added** `benchmark/local-cache/comparator-ab.js` (isolated V5.7 vs current comparator A/B) and `benchmark/local-cache/handoff.js` (bytes of inline vs file handoff). Token savings and model cost savings: NOT MEASURED.
 - **Docs**: `SKILL.md` and `references/context-pack.md` describe the pack file lifecycle; `docs/release-evidence.md` §0d is the status of this tree.
 
-### Fixes from one real FULL run (merged in #5, CI passed)
+### Fixes from one real FULL run (merged in #5; PR CI passed on all 7 jobs, macOS not run on `main`)
 - **Fixed** the `pm-architect` profile: it asked for routing rows for "nine agents" without naming them, so the PM invented `security-reviewer` and left out `researcher`. All nine names are now listed.
 - **Fixed** agents giving up on their shell: the shared rules now ask for one plain command per call, without `cd`, variables, or chains. In the recorded runs, sub-agent PowerShell commands that started with `cd` or `Set-Location` were denied 32 of 32 times under limited permissions; plain `npm`/`node` commands were allowed 24 of 24 times.
 - **Changed** QA: every project command goes through `qa-isolate.js run . --compact -- <command>`, and the orchestrator passes that exact command. Copies made by hand are no longer an option.

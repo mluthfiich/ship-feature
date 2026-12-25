@@ -153,6 +153,7 @@ function main(argv) {
     limitations: [
       'Bytes and milliseconds of local processes only; nothing here counts tokens or model cost.',
       'The reduction is of the orchestrator output channel, not of what an agent ultimately reads.',
+      'The baseline is an inline pack. The default workflow builds no pack and hands agents the contract path, which is not measured here.',
       'One host and one Node version; other platforms: NOT RUN.',
     ],
   };

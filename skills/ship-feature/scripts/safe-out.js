@@ -2,10 +2,14 @@
 // fingerprint --out/--out-dir. Zero dependencies; Node >= 18 on Windows, Linux and macOS.
 //
 // Guarantees: the destination never existed before (nothing is replaced, and a symlink
-// at the destination is refused); content is written to a private temp file in the same
-// directory and published with a hard link, so no reader sees a half-written file and a
-// racing creator loses with EEXIST instead of being overwritten; the file is read back
-// and its size and SHA-256 are checked before the caller gets a receipt.
+// at the destination is refused); a racing creator loses with EEXIST instead of being
+// overwritten; the file is read back and its size and SHA-256 are checked before the
+// caller gets a receipt.
+//
+// Publication is atomic only where the filesystem supports hard links: the content goes to
+// a private temp file in the same directory and is then linked to the destination. Elsewhere
+// the destination is created exclusively and written in place, so it is visible while still
+// incomplete. Readers must therefore take the path from the receipt, never watch for the file.
 'use strict';
 
 const crypto = require('node:crypto');
@@ -61,7 +65,7 @@ function createFile(dest, content) {
       fs.linkSync(temp, dest);
     } catch (error) {
       if (error.code === 'EEXIST') return fail('EEXIST', `Refusing to overwrite ${dest}: it already exists.`);
-      // shortcut: filesystems without hard links get an exclusive create (no replace, not atomic), upgrade if one matters.
+      // No hard links here: create exclusively and write in place. Never replaces anything, but is not atomic (see top).
       const fd = fs.openSync(dest, 'wx', 0o600);
       published = true; // from here on a failure must remove our own partial file
       try { fs.writeFileSync(fd, data); } finally { fs.closeSync(fd); }

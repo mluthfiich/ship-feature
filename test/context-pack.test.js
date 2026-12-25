@@ -1114,6 +1114,8 @@ test('context-pack.js build --out and --out-dir refuse a destination inside the 
     assert.match(out.stderr, /inside the workspace/);
   }
   assert.deepStrictEqual(fs.readdirSync(path.join(ws, 'docs')), []);
+  // Without --workspace the command cannot know the workspace; the reference says so.
+  assert.strictEqual(packOut(['--out', path.join(ws, 'docs', 'pack.md')]).status, 0);
 });
 
 test('context-pack.js build --out reports a write failure without a receipt and leaves no partial file', () => {

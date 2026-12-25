@@ -27,8 +27,8 @@ for (const project of fs.readdirSync(root).filter((p) => p.includes(filter))) {
     const entries = readEntries(main);
     const r = measureRun(entries, agents);
     const date = new Date(entries[0].at).toISOString().slice(0, 10);
-    if (r.status !== 'AVAILABLE') { skipped.push({ date, status: r.status, reason: r.reason || `unfinished: ${r.unfinishedAgents.join(', ')}` }); continue; }
-    const { gaps, limits, source, available, unfinishedAgents, ...rest } = r;
+    if (r.status !== 'AVAILABLE') { skipped.push({ date, status: r.status, reason: r.reason || r.problems.join('; ') }); continue; }
+    const { gaps, limits, source, available, unfinishedAgents, capabilities, problems, ...rest } = r;
     runs.push({
       date,
       ...rest,

@@ -689,7 +689,13 @@ test('skill and reference docs describe the create-only pack lifecycle and the s
   assert.match(reference, /must not exist/);
   assert.match(reference, /symbolic link at the destination is refused/);
   assert.match(reference, /checksum, not a signature/);
-  assert.match(reference, /`cacheSchemaVersion` 4 and read as `SCHEMA_MISMATCH` \(current: 5\)/);
+  // One current schema in the reference, and it is the one the code writes.
+  const cp = require('../skills/ship-feature/scripts/context-pack.js');
+  assert.ok(reference.includes(`\`CACHE_SCHEMA_VERSION\` is \`${cp.CACHE_SCHEMA_VERSION}\``));
+  assert.ok(reference.includes(`\`GENERATOR_VERSION\` is \`${cp.GENERATOR_VERSION}\``));
+  assert.ok(!/use schema `4`/.test(reference));
+  // Every pack command the skill shows names the workspace, or the output location is not checked.
+  for (const command of skill.match(/context-pack\.js build[^`]*/g)) assert.match(command, /--workspace/, command);
   const readme = fs.readFileSync(path.join(root, 'benchmark', 'local-cache', 'README.md'), 'utf8');
   assert.match(readme, /Token savings: NOT MEASURED\. Model cost savings: NOT MEASURED\./);
   assert.match(readme, /create-only/);
