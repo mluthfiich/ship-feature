@@ -22,10 +22,11 @@ const skipped = [];
 for (const project of fs.readdirSync(root).filter((p) => p.includes(filter))) {
   for (const file of fs.readdirSync(path.join(root, project)).filter((f) => f.endsWith('.jsonl'))) {
     const main = path.join(root, project, file);
-    const agents = readAgents(path.join(main.slice(0, -'.jsonl'.length), 'subagents'));
+    const stats = {};
+    const agents = readAgents(path.join(main.slice(0, -'.jsonl'.length), 'subagents'), stats);
     if (agents.length < Number(minAgents)) continue;
-    const entries = readEntries(main);
-    const r = measureRun(entries, agents);
+    const entries = readEntries(main, stats);
+    const r = measureRun(entries, agents, stats);
     const date = new Date(entries[0].at).toISOString().slice(0, 10);
     if (r.status !== 'AVAILABLE') { skipped.push({ date, status: r.status, reason: r.reason || r.problems.join('; ') }); continue; }
     const { gaps, limits, source, available, unfinishedAgents, capabilities, problems, ...rest } = r;
@@ -48,7 +49,8 @@ console.log(JSON.stringify({
   node: process.version,
   runsMeasured: runs.length,
   runsSkipped: skipped,
-  runsThatBuiltAPack: runs.filter((r) => r.contextPackBuilds > 0).length,
+  runsThatBuiltAPack: runs.filter((r) => r.contextPacks.toFile + r.contextPacks.inline > 0).length,
+  runsWithUnverifiedPackUse: runs.filter((r) => r.contextPacks.status !== 'AVAILABLE').length,
   medians: {
     workMs: median(runs.map((r) => r.wallClockMs - r.userWaitMs)),
     agentActiveMs: median(runs.map((r) => r.agentActiveMs)),
