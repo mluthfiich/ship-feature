@@ -50,7 +50,7 @@ test('SKILL.md frontmatter and size limits', () => {
 test('SKILL.md routes context efficiency without weakening safeguards', () => {
   const src = text(skillDir, 'SKILL.md');
   assert.match(src, /Context efficiency \(no guardrail weakening\)/);
-  assert.match(src, /one brief\/context pack per task or wave/);
+  assert.match(src, /one context pack per task or wave/);
   assert.match(src, /Route once per task/);
   assert.match(src, /run only affected targeted tests; run the full suite once at integration and once in isolated QA/);
   assert.match(src, /Never drop required reviewers, isolated QA, approval gates, security checks, or tests to reduce tokens/);

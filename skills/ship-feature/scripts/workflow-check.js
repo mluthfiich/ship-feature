@@ -5423,6 +5423,7 @@ function main(argv) {
       '  resume <workspaceDir> [--compact] Inspect docs/task-contract.md and print next resume action JSON',
       '  schedule <workspaceDir> [--compact|--explain] Print dependency-aware wave schedule JSON for current phase',
       '  timing <task-contract.md> [--compact] Compute actual agent durations and parallel overlap JSON',
+      '  timing --runtime [--compact]          Measure agent, orchestrator and user-wait time plus tokens from this session\'s Claude Code transcript',
       '  debt [dir] [--compact]           List shortcut:/ponytail: comment markers as a debt ledger JSON',
       '',
       INVOCATION_USAGE,
@@ -5823,6 +5824,14 @@ function main(argv) {
     }
     return 0;
   }
+  if (cmd === 'timing' && argv.includes('--runtime')) {
+    if (argv.slice(1).some((a) => a !== '--runtime' && a !== '--compact')) {
+      console.error('Usage: node workflow-check.js timing --runtime [--compact]');
+      return 1;
+    }
+    console.log(JSON.stringify(require('./runtime-metrics.js').runtimeTiming(), null, argv.includes('--compact') ? 0 : 2));
+    return 0;
+  }
   if (cmd === 'timing') {
     const timingUsage = 'Usage: node workflow-check.js timing <task-contract.md> [--compact]';
     const unknownFlag = argv.slice(1).find((a) => a.startsWith('-') && a !== '--compact');
@@ -5924,6 +5933,7 @@ module.exports = {
   computeResumeAction,
   buildCheckPayload,
   parseTimestampMs,
+  computeActiveUnionMs,
   sha256Short,
   atomicRenameCrossOs,
   parseTokenTelemetry,

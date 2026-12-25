@@ -516,7 +516,7 @@ test('context-pack v4 cache: schema/generator/input/markdown validation, atomic 
   const expectMiss = (reason, over = {}) => buildUntilStored(() => build(over), reason);
 
   const first = expectMiss('CACHE_NOT_FOUND');
-  assert.strictEqual(first.cacheSchemaVersion, 4);
+  assert.strictEqual(first.cacheSchemaVersion, 5);
   assert.strictEqual(first.cacheSchemaVersion, cp.CACHE_SCHEMA_VERSION);
   assert.strictEqual(first.generatorVersion, 'context-pack-v4');
   assert.strictEqual(first.generatorVersion, cp.GENERATOR_VERSION);
@@ -545,6 +545,9 @@ test('context-pack v4 cache: schema/generator/input/markdown validation, atomic 
 
   // Schema, generator implementation, and input binding mismatches
   tamper((entry) => ({ ...entry, cacheSchemaVersion: 3 }));
+  expectMiss('SCHEMA_MISMATCH');
+  // A schema-4 entry (written before entryDigest existed) is rejected, never migrated.
+  tamper((entry) => { const { entryDigest, ...old } = entry; return { ...old, cacheSchemaVersion: 4 }; });
   expectMiss('SCHEMA_MISMATCH');
   tamper((entry) => ({ ...entry, generatorVersion: 'context-pack-v3' }));
   expectMiss('GENERATOR_MISMATCH');
@@ -1015,33 +1018,174 @@ test('context-pack.js opt-in profiling: task graph validation time is reported',
   assert.ok(Number.isFinite(JSON.parse(out.stderr).phases.taskGraphValidationMs));
 });
 
-test('context-pack.js build --out writes the pack to a file and prints only a one-line receipt', () => {
-  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'sf-cp-out-'));
+function packOut(args) {
+  return spawnSync(process.execPath, [SCRIPT, 'build', '--role', 'backend', '--contract', path.join(FIXTURE_DIR, 'contract.md'), ...args], { encoding: 'utf8' });
+}
+function tmpRoot(prefix) {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), prefix));
   roots.push(dir);
+  return dir;
+}
+
+test('context-pack.js build --out creates the pack, prints one receipt that matches the file, and sets private permissions', () => {
+  const dir = tmpRoot('sf-cp-out-');
   const outFile = path.join(dir, 'packs', 'backend.md');
-  const args = [SCRIPT, 'build', '--role', 'backend', '--contract', path.join(FIXTURE_DIR, 'contract.md')];
-  const inline = spawnSync(process.execPath, args, { encoding: 'utf8' });
-  for (const round of ['create', 'refresh an existing pack']) {
-    const out = spawnSync(process.execPath, [...args, '--out', outFile], { encoding: 'utf8' });
-    assert.strictEqual(out.status, 0, `${round}: ${out.stderr}`);
-    assert.strictEqual(fs.readFileSync(outFile, 'utf8'), inline.stdout, round);
-    assert.strictEqual(out.stdout.trim().split('\n').length, 1);
-    const receipt = JSON.parse(out.stdout);
-    assert.deepStrictEqual(Object.keys(receipt), ['ok', 'role', 'out', 'bytes', 'sha256', 'budgetStatus', 'artifactStatus']);
-    assert.strictEqual(receipt.out, outFile);
-    assert.strictEqual(receipt.bytes, Buffer.byteLength(inline.stdout, 'utf8'));
+  const inline = packOut([]);
+  const out = packOut(['--out', outFile]);
+  assert.strictEqual(out.status, 0, out.stderr);
+  assert.strictEqual(fs.readFileSync(outFile, 'utf8'), inline.stdout);
+  assert.strictEqual(out.stdout.trim().split('\n').length, 1);
+  const receipt = JSON.parse(out.stdout);
+  assert.deepStrictEqual(Object.keys(receipt), ['ok', 'role', 'out', 'bytes', 'sha256', 'budgetStatus', 'artifactStatus', 'markdownDigest']);
+  assert.strictEqual(receipt.out, outFile);
+  assert.strictEqual(receipt.bytes, fs.statSync(outFile).size);
+  assert.strictEqual(receipt.bytes, Buffer.byteLength(inline.stdout, 'utf8'));
+  assert.strictEqual(receipt.markdownDigest, `sha256:${cp.sha256Hex(fs.readFileSync(outFile, 'utf8'))}`);
+  assert.strictEqual(receipt.sha256, receipt.markdownDigest.slice(7, 19));
+  assert.deepStrictEqual(fs.readdirSync(path.dirname(outFile)), ['backend.md'], 'no temp file is left behind');
+  if (process.platform !== 'win32') {
+    assert.strictEqual(fs.statSync(outFile).mode & 0o777, 0o600);
+    assert.strictEqual(fs.statSync(path.dirname(outFile)).mode & 0o777, 0o700);
   }
 });
 
-test('context-pack.js build --out refuses to replace a file that is not a context pack', () => {
-  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'sf-cp-out-guard-'));
-  roots.push(dir);
+test('context-pack.js build --out never replaces anything: contract, source, another pack, or a pack-looking file', () => {
+  const dir = tmpRoot('sf-cp-out-guard-');
   const contract = path.join(dir, 'task-contract.md');
   fs.copyFileSync(path.join(FIXTURE_DIR, 'contract.md'), contract);
-  const before = fs.readFileSync(contract, 'utf8');
-  const out = spawnSync(process.execPath, [SCRIPT, 'build', '--role', 'backend', '--contract', contract, '--out', contract], { encoding: 'utf8' });
+  const lookalike = path.join(dir, 'old-pack.md');
+  fs.writeFileSync(lookalike, '# Context pack: backend\nhand-written notes\n', 'utf8');
+  const again = path.join(dir, 'again.md');
+  assert.strictEqual(packOut(['--out', again]).status, 0);
+  const snapshot = (f) => fs.readFileSync(f, 'utf8');
+  for (const target of [contract, lookalike, again]) {
+    const before = snapshot(target);
+    const out = spawnSync(process.execPath, [SCRIPT, 'build', '--role', 'backend', '--contract', contract, '--out', target], { encoding: 'utf8' });
+    assert.strictEqual(out.status, 1, target);
+    assert.strictEqual(out.stdout, '');
+    assert.match(out.stderr, /Refusing to overwrite/);
+    assert.strictEqual(snapshot(target), before, 'content is unchanged');
+  }
+});
+
+test('context-pack.js build --out refuses a symlink destination, dangling or not, and leaves its target alone', (t) => {
+  const dir = tmpRoot('sf-cp-out-link-');
+  const victim = path.join(dir, 'victim.txt');
+  fs.writeFileSync(victim, 'keep me', 'utf8');
+  const link = path.join(dir, 'link.md');
+  const dangling = path.join(dir, 'dangling.md');
+  try {
+    fs.symlinkSync(victim, link);
+    fs.symlinkSync(path.join(dir, 'nowhere.txt'), dangling);
+  } catch (error) {
+    t.skip(`symlinks unavailable: ${error.code}`);
+    return;
+  }
+  for (const target of [link, dangling]) {
+    const out = packOut(['--out', target]);
+    assert.strictEqual(out.status, 1, target);
+    assert.match(out.stderr, /symbolic link/);
+  }
+  assert.strictEqual(fs.readFileSync(victim, 'utf8'), 'keep me');
+  assert.strictEqual(fs.existsSync(path.join(dir, 'nowhere.txt')), false, 'a dangling link is not followed to create its target');
+});
+
+test('context-pack.js build --out-dir creates a unique pack per call and --out with --out-dir is rejected', () => {
+  const dir = tmpRoot('sf-cp-outdir-');
+  const packs = path.join(dir, 'packs');
+  const first = JSON.parse(packOut(['--out-dir', packs]).stdout);
+  const second = JSON.parse(packOut(['--out-dir', packs]).stdout);
+  assert.notStrictEqual(first.out, second.out);
+  assert.strictEqual(path.dirname(first.out), packs);
+  assert.match(path.basename(first.out), /^context-pack-backend-[0-9a-f]{8}\.md$/);
+  assert.strictEqual(fs.readFileSync(first.out, 'utf8'), fs.readFileSync(second.out, 'utf8'));
+  assert.strictEqual(fs.readdirSync(packs).length, 2);
+  const both = packOut(['--out', path.join(dir, 'x.md'), '--out-dir', packs]);
+  assert.strictEqual(both.status, 1);
+  assert.match(both.stderr, /either --out/);
+});
+
+test('context-pack.js build --out and --out-dir refuse a destination inside the workspace', () => {
+  const ws = tmpRoot('sf-cp-out-ws-');
+  fs.mkdirSync(path.join(ws, 'docs'));
+  for (const args of [['--out', path.join(ws, 'docs', 'pack.md')], ['--out-dir', path.join(ws, 'docs')]]) {
+    const out = packOut(['--workspace', ws, ...args]);
+    assert.strictEqual(out.status, 1, args.join(' '));
+    assert.match(out.stderr, /inside the workspace/);
+  }
+  assert.deepStrictEqual(fs.readdirSync(path.join(ws, 'docs')), []);
+});
+
+test('context-pack.js build --out reports a write failure without a receipt and leaves no partial file', () => {
+  const dir = tmpRoot('sf-cp-out-fail-');
+  const blocker = path.join(dir, 'a-file');
+  fs.writeFileSync(blocker, 'x', 'utf8');
+  const out = packOut(['--out', path.join(blocker, 'pack.md')]);
   assert.strictEqual(out.status, 1);
   assert.strictEqual(out.stdout, '');
-  assert.match(out.stderr, /not a context pack/);
-  assert.strictEqual(fs.readFileSync(contract, 'utf8'), before);
+  assert.match(out.stderr, /Cannot (write|inspect)/);
+  assert.deepStrictEqual(fs.readdirSync(dir), ['a-file']);
+});
+
+test('context-pack.js build --out: two racing creators cannot both win the same path', async () => {
+  const dir = tmpRoot('sf-cp-out-race-');
+  const target = path.join(dir, 'race.md');
+  const run = () => new Promise((resolve) => {
+    const child = require('node:child_process').spawn(process.execPath, [SCRIPT, 'build', '--role', 'backend', '--contract', path.join(FIXTURE_DIR, 'contract.md'), '--out', target], { stdio: ['ignore', 'pipe', 'pipe'] });
+    let stdout = '';
+    child.stdout.on('data', (chunk) => { stdout += chunk; });
+    child.on('close', (status) => resolve({ status, stdout }));
+  });
+  const results = await Promise.all([run(), run(), run(), run()]);
+  assert.strictEqual(results.filter((r) => r.status === 0).length, 1, 'exactly one creator succeeds');
+  assert.deepStrictEqual(fs.readdirSync(dir), ['race.md']);
+  assert.strictEqual(fs.readFileSync(target, 'utf8'), packOut([]).stdout);
+});
+
+test('context-pack.js profiling: total duration is its own wall clock and early validation failures still emit a profile', () => {
+  const run = (extra, env = { SHIP_FEATURE_PROFILE: '1' }) => spawnSync(process.execPath, [SCRIPT, 'build', ...extra], { encoding: 'utf8', env: { ...process.env, ...env } });
+  const contract = path.join(FIXTURE_DIR, 'contract.md');
+  const ok = run(['--role', 'backend', '--contract', contract]);
+  const okProfile = JSON.parse(ok.stderr);
+  assert.strictEqual(okProfile.ok, true);
+  const phaseSum = Object.values(okProfile.phases).reduce((a, b) => a + b, 0);
+  assert.ok(okProfile.durationMs >= phaseSum - 0.01, 'wall time covers every phase');
+  const bad = [
+    ['unknown role', ['--role', 'nobody', '--contract', contract], 'UNKNOWN_ROLE'],
+    ['invalid mode', ['--role', 'backend', '--contract', contract, '--mode', 'bogus'], 'INVALID_MODE'],
+    ['missing AC', ['--role', 'backend', '--contract', contract, '--ac', 'AC-999'], 'AC_NOT_FOUND'],
+    ['bad task graph request', ['--role', 'backend', '--contract', contract, '--task', 'T99'], 'TASK_GRAPH_INVALID'],
+    ['bad artifact workspace', ['--role', 'backend', '--contract', contract, '--workspace', path.join(os.tmpdir(), 'sf-no-such-workspace-v59')], 'ARTIFACT_INVALID'],
+  ];
+  for (const [name, args, code] of bad) {
+    const res = run(args);
+    assert.strictEqual(res.status, 1, name);
+    const lines = res.stderr.trim().split('\n');
+    const profile = JSON.parse(lines[0]);
+    assert.strictEqual(profile.ok, false, name);
+    assert.strictEqual(profile.failure, code, name);
+    assert.ok(Number.isFinite(profile.durationMs) && profile.durationMs >= 0, name);
+    assert.ok(!res.stderr.split('\n')[0].includes('sf-no-such-workspace'), 'profile carries a code, not paths');
+    assert.strictEqual(res.stdout, '');
+  }
+  const bareContract = tmpRoot('sf-cp-prof-contract-');
+  const tiny = path.join(bareContract, 'c.md');
+  fs.writeFileSync(tiny, '# nothing\n', 'utf8');
+  assert.strictEqual(JSON.parse(run(['--role', 'backend', '--contract', tiny]).stderr.split('\n')[0]).failure, 'CONTRACT_INVALID');
+  const off = run(['--role', 'nobody', '--contract', contract], { SHIP_FEATURE_PROFILE: '' });
+  assert.strictEqual(off.stderr.trim().split('\n').length, 1, 'disabled: only the normal error line, no profile');
+  assert.ok(!off.stderr.includes('durationMs'));
+});
+
+test('context-pack.js profiling: cache hit, miss and write failure are reported', () => {
+  const dir = tmpRoot('sf-cp-prof-cache-');
+  const contract = path.join(FIXTURE_DIR, 'contract.md');
+  const run = (cacheDir) => JSON.parse(spawnSync(process.execPath, [SCRIPT, 'build', '--role', 'backend', '--contract', contract, '--cache-dir', cacheDir], { encoding: 'utf8', env: { ...process.env, SHIP_FEATURE_PROFILE: '1' } }).stderr);
+  const miss = run(dir);
+  assert.deepStrictEqual([miss.cache.hit, miss.cache.missReason, miss.cache.writeStatus], [false, 'CACHE_NOT_FOUND', 'WRITTEN']);
+  const hit = run(dir);
+  assert.deepStrictEqual([hit.cache.hit, hit.cache.writeStatus], [true, 'HIT']);
+  const blocker = path.join(dir, 'blocker');
+  fs.writeFileSync(blocker, 'x', 'utf8');
+  assert.strictEqual(run(path.join(blocker, 'cache')).cache.writeStatus, 'FAILED');
 });
