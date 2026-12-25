@@ -1,0 +1,2079 @@
+{
+  "schemaVersion": 1,
+  "source": "claude-code-transcript",
+  "minAgents": 4,
+  "node": "v24.22.1",
+  "runsMeasured": 21,
+  "runsSkipped": [],
+  "runsThatBuiltAPack": 0,
+  "medians": {
+    "workMs": 266659,
+    "agentActiveMs": 167638,
+    "orchestratorOnlyMs": 118644,
+    "orchestratorOnlyShare": 0.36324201953902485,
+    "handoffGapMs": 11125,
+    "orchestratorOutputTokens": 14495,
+    "agentOutputTokens": 28433,
+    "orchestratorCacheReadShare": 0.8816244159776583
+  },
+  "runs": [
+    {
+      "date": "2026-12-14",
+      "status": "AVAILABLE",
+      "wallClockMs": 1087145,
+      "agentActiveMs": 571970,
+      "userWaitMs": 0,
+      "orchestratorOnlyMs": 515175,
+      "sumAgentMs": 701562,
+      "contextPackBuilds": 0,
+      "orchestratorTokens": {
+        "responses": 48,
+        "input": 104,
+        "output": 103631,
+        "cacheRead": 7044395,
+        "cacheWrite": 233774
+      },
+      "agents": [
+        {
+          "agent": "researcher",
+          "activeMs": 138461,
+          "finished": true,
+          "tokens": {
+            "responses": 8,
+            "input": 16,
+            "output": 15252,
+            "cacheRead": 155804,
+            "cacheWrite": 33084
+          }
+        },
+        {
+          "agent": "pm-architect",
+          "activeMs": 216338,
+          "finished": true,
+          "tokens": {
+            "responses": 3,
+            "input": 6,
+            "output": 31385,
+            "cacheRead": 56391,
+            "cacheWrite": 58331
+          }
+        },
+        {
+          "agent": "ui-ux-designer",
+          "activeMs": 190285,
+          "finished": true,
+          "tokens": {
+            "responses": 3,
+            "input": 8,
+            "output": 28943,
+            "cacheRead": 7141,
+            "cacheWrite": 51684
+          }
+        },
+        {
+          "agent": "seo-specialist",
+          "activeMs": 156478,
+          "finished": true,
+          "tokens": {
+            "responses": 3,
+            "input": 6,
+            "output": 20795,
+            "cacheRead": 45676,
+            "cacheWrite": 39337
+          }
+        }
+      ],
+      "handoffGapsMs": [
+        186813,
+        60861,
+        130295
+      ]
+    },
+    {
+      "date": "2026-12-14",
+      "status": "AVAILABLE",
+      "wallClockMs": 1246430,
+      "agentActiveMs": 997716,
+      "userWaitMs": 0,
+      "orchestratorOnlyMs": 248714,
+      "sumAgentMs": 1509756,
+      "contextPackBuilds": 0,
+      "orchestratorTokens": {
+        "responses": 71,
+        "input": 158,
+        "output": 48811,
+        "cacheRead": 8825128,
+        "cacheWrite": 172584
+      },
+      "agents": [
+        {
+          "agent": "quality-unslop-reviewer",
+          "activeMs": 162683,
+          "finished": true,
+          "tokens": {
+            "responses": 3,
+            "input": 6,
+            "output": 21422,
+            "cacheRead": 54251,
+            "cacheWrite": 75449
+          }
+        },
+        {
+          "agent": "frontend-engineer",
+          "activeMs": 521250,
+          "finished": true,
+          "tokens": {
+            "responses": 24,
+            "input": 50,
+            "output": 49159,
+            "cacheRead": 1782312,
+            "cacheWrite": 201968
+          }
+        },
+        {
+          "agent": "spec-compliance-reviewer",
+          "activeMs": 203091,
+          "finished": true,
+          "tokens": {
+            "responses": 5,
+            "input": 10,
+            "output": 27681,
+            "cacheRead": 178762,
+            "cacheWrite": 100232
+          }
+        },
+        {
+          "agent": "backend-engineer",
+          "activeMs": 449606,
+          "finished": true,
+          "tokens": {
+            "responses": 22,
+            "input": 48,
+            "output": 35535,
+            "cacheRead": 1073491,
+            "cacheWrite": 151244
+          }
+        },
+        {
+          "agent": "qa-engineer",
+          "activeMs": 173126,
+          "finished": true,
+          "tokens": {
+            "responses": 20,
+            "input": 40,
+            "output": 23308,
+            "cacheRead": 965072,
+            "cacheWrite": 69169
+          }
+        }
+      ],
+      "handoffGapsMs": [
+        16519,
+        48600,
+        48578,
+        70088
+      ]
+    },
+    {
+      "date": "2026-12-17",
+      "status": "AVAILABLE",
+      "wallClockMs": 197627,
+      "agentActiveMs": 140852,
+      "userWaitMs": 2005,
+      "orchestratorOnlyMs": 54770,
+      "sumAgentMs": 160346,
+      "contextPackBuilds": 0,
+      "orchestratorTokens": {
+        "responses": 18,
+        "input": 36,
+        "output": 7578,
+        "cacheRead": 912693,
+        "cacheWrite": 48652
+      },
+      "agents": [
+        {
+          "agent": "quality-unslop-reviewer",
+          "activeMs": 30411,
+          "finished": true,
+          "tokens": {
+            "responses": 3,
+            "input": 6,
+            "output": 3933,
+            "cacheRead": 24044,
+            "cacheWrite": 14084
+          }
+        },
+        {
+          "agent": "backend-engineer",
+          "activeMs": 15882,
+          "finished": true,
+          "tokens": {
+            "responses": 4,
+            "input": 8,
+            "output": 2213,
+            "cacheRead": 36468,
+            "cacheWrite": 7201
+          }
+        },
+        {
+          "agent": "pm-architect",
+          "activeMs": 33153,
+          "finished": true,
+          "tokens": {
+            "responses": 2,
+            "input": 4,
+            "output": 4735,
+            "cacheRead": 7649,
+            "cacheWrite": 10669
+          }
+        },
+        {
+          "agent": "backend-engineer",
+          "activeMs": 26216,
+          "finished": true,
+          "tokens": {
+            "responses": 4,
+            "input": 8,
+            "output": 4349,
+            "cacheRead": 37465,
+            "cacheWrite": 9072
+          }
+        },
+        {
+          "agent": "qa-engineer",
+          "activeMs": 33889,
+          "finished": true,
+          "tokens": {
+            "responses": 7,
+            "input": 14,
+            "output": 4809,
+            "cacheRead": 76283,
+            "cacheWrite": 20375
+          }
+        },
+        {
+          "agent": "spec-compliance-reviewer",
+          "activeMs": 20795,
+          "finished": true,
+          "tokens": {
+            "responses": 3,
+            "input": 6,
+            "output": 2655,
+            "cacheRead": 21492,
+            "cacheWrite": 11469
+          }
+        }
+      ],
+      "handoffGapsMs": [
+        8423,
+        5329,
+        5054,
+        7592
+      ]
+    },
+    {
+      "date": "2026-12-17",
+      "status": "AVAILABLE",
+      "wallClockMs": 200191,
+      "agentActiveMs": 127922,
+      "userWaitMs": 1841,
+      "orchestratorOnlyMs": 70428,
+      "sumAgentMs": 151237,
+      "contextPackBuilds": 0,
+      "orchestratorTokens": {
+        "responses": 21,
+        "input": 42,
+        "output": 9260,
+        "cacheRead": 1118728,
+        "cacheWrite": 50319
+      },
+      "agents": [
+        {
+          "agent": "qa-engineer",
+          "activeMs": 19044,
+          "finished": true,
+          "tokens": {
+            "responses": 4,
+            "input": 8,
+            "output": 2611,
+            "cacheRead": 34212,
+            "cacheWrite": 7232
+          }
+        },
+        {
+          "agent": "pm-architect",
+          "activeMs": 29657,
+          "finished": true,
+          "tokens": {
+            "responses": 2,
+            "input": 4,
+            "output": 4246,
+            "cacheRead": 13404,
+            "cacheWrite": 4813
+          }
+        },
+        {
+          "agent": "backend-engineer",
+          "activeMs": 30779,
+          "finished": true,
+          "tokens": {
+            "responses": 4,
+            "input": 8,
+            "output": 5110,
+            "cacheRead": 39428,
+            "cacheWrite": 10591
+          }
+        },
+        {
+          "agent": "quality-unslop-reviewer",
+          "activeMs": 23315,
+          "finished": true,
+          "tokens": {
+            "responses": 2,
+            "input": 4,
+            "output": 3124,
+            "cacheRead": 12467,
+            "cacheWrite": 7346
+          }
+        },
+        {
+          "agent": "backend-engineer",
+          "activeMs": 21968,
+          "finished": true,
+          "tokens": {
+            "responses": 7,
+            "input": 14,
+            "output": 2838,
+            "cacheRead": 80671,
+            "cacheWrite": 9281
+          }
+        },
+        {
+          "agent": "spec-compliance-reviewer",
+          "activeMs": 26474,
+          "finished": true,
+          "tokens": {
+            "responses": 2,
+            "input": 4,
+            "output": 3628,
+            "cacheRead": 11904,
+            "cacheWrite": 8764
+          }
+        }
+      ],
+      "handoffGapsMs": [
+        19204,
+        6588,
+        7157,
+        12904
+      ]
+    },
+    {
+      "date": "2026-12-17",
+      "status": "AVAILABLE",
+      "wallClockMs": 217531,
+      "agentActiveMs": 144625,
+      "userWaitMs": 1902,
+      "orchestratorOnlyMs": 71004,
+      "sumAgentMs": 175134,
+      "contextPackBuilds": 0,
+      "orchestratorTokens": {
+        "responses": 20,
+        "input": 40,
+        "output": 9942,
+        "cacheRead": 1060598,
+        "cacheWrite": 52243
+      },
+      "agents": [
+        {
+          "agent": "backend-engineer",
+          "activeMs": 43750,
+          "finished": true,
+          "tokens": {
+            "responses": 6,
+            "input": 14,
+            "output": 7478,
+            "cacheRead": 71732,
+            "cacheWrite": 20290
+          }
+        },
+        {
+          "agent": "pm-architect",
+          "activeMs": 39704,
+          "finished": true,
+          "tokens": {
+            "responses": 2,
+            "input": 4,
+            "output": 5842,
+            "cacheRead": 7690,
+            "cacheWrite": 10718
+          }
+        },
+        {
+          "agent": "spec-compliance-reviewer",
+          "activeMs": 33007,
+          "finished": true,
+          "tokens": {
+            "responses": 2,
+            "input": 4,
+            "output": 4557,
+            "cacheRead": 9351,
+            "cacheWrite": 12460
+          }
+        },
+        {
+          "agent": "quality-unslop-reviewer",
+          "activeMs": 31236,
+          "finished": true,
+          "tokens": {
+            "responses": 2,
+            "input": 4,
+            "output": 3964,
+            "cacheRead": 9632,
+            "cacheWrite": 10311
+          }
+        },
+        {
+          "agent": "qa-engineer",
+          "activeMs": 27437,
+          "finished": true,
+          "tokens": {
+            "responses": 5,
+            "input": 10,
+            "output": 3938,
+            "cacheRead": 47429,
+            "cacheWrite": 15208
+          }
+        }
+      ],
+      "handoffGapsMs": [
+        25410,
+        9295,
+        5048,
+        9260
+      ]
+    },
+    {
+      "date": "2026-12-17",
+      "status": "AVAILABLE",
+      "wallClockMs": 218905,
+      "agentActiveMs": 142937,
+      "userWaitMs": 1845,
+      "orchestratorOnlyMs": 74123,
+      "sumAgentMs": 191813,
+      "contextPackBuilds": 0,
+      "orchestratorTokens": {
+        "responses": 24,
+        "input": 48,
+        "output": 11207,
+        "cacheRead": 1353083,
+        "cacheWrite": 56239
+      },
+      "agents": [
+        {
+          "agent": "pm-architect",
+          "activeMs": 37779,
+          "finished": true,
+          "tokens": {
+            "responses": 2,
+            "input": 4,
+            "output": 5550,
+            "cacheRead": 13563,
+            "cacheWrite": 4785
+          }
+        },
+        {
+          "agent": "quality-unslop-reviewer",
+          "activeMs": 29426,
+          "finished": true,
+          "tokens": {
+            "responses": 2,
+            "input": 4,
+            "output": 4153,
+            "cacheRead": 12446,
+            "cacheWrite": 10238
+          }
+        },
+        {
+          "agent": "spec-compliance-reviewer",
+          "activeMs": 30230,
+          "finished": true,
+          "tokens": {
+            "responses": 2,
+            "input": 4,
+            "output": 4113,
+            "cacheRead": 11819,
+            "cacheWrite": 10216
+          }
+        },
+        {
+          "agent": "quality-unslop-reviewer",
+          "activeMs": 21108,
+          "finished": true,
+          "tokens": {
+            "responses": 2,
+            "input": 4,
+            "output": 2729,
+            "cacheRead": 12454,
+            "cacheWrite": 6864
+          }
+        },
+        {
+          "agent": "qa-engineer",
+          "activeMs": 27917,
+          "finished": true,
+          "tokens": {
+            "responses": 5,
+            "input": 10,
+            "output": 4217,
+            "cacheRead": 53256,
+            "cacheWrite": 11704
+          }
+        },
+        {
+          "agent": "backend-engineer",
+          "activeMs": 45353,
+          "finished": true,
+          "tokens": {
+            "responses": 7,
+            "input": 16,
+            "output": 7135,
+            "cacheRead": 99894,
+            "cacheWrite": 15166
+          }
+        }
+      ],
+      "handoffGapsMs": [
+        25774,
+        6906,
+        5289,
+        12700
+      ]
+    },
+    {
+      "date": "2026-12-17",
+      "status": "AVAILABLE",
+      "wallClockMs": 225523,
+      "agentActiveMs": 142492,
+      "userWaitMs": 1916,
+      "orchestratorOnlyMs": 81115,
+      "sumAgentMs": 168555,
+      "contextPackBuilds": 0,
+      "orchestratorTokens": {
+        "responses": 22,
+        "input": 44,
+        "output": 11553,
+        "cacheRead": 1214377,
+        "cacheWrite": 52984
+      },
+      "agents": [
+        {
+          "agent": "backend-engineer",
+          "activeMs": 21628,
+          "finished": true,
+          "tokens": {
+            "responses": 5,
+            "input": 10,
+            "output": 2943,
+            "cacheRead": 55013,
+            "cacheWrite": 9932
+          }
+        },
+        {
+          "agent": "qa-engineer",
+          "activeMs": 16251,
+          "finished": true,
+          "tokens": {
+            "responses": 3,
+            "input": 6,
+            "output": 2476,
+            "cacheRead": 25320,
+            "cacheWrite": 9397
+          }
+        },
+        {
+          "agent": "quality-unslop-reviewer",
+          "activeMs": 37046,
+          "finished": true,
+          "tokens": {
+            "responses": 3,
+            "input": 6,
+            "output": 5045,
+            "cacheRead": 29003,
+            "cacheWrite": 13399
+          }
+        },
+        {
+          "agent": "spec-compliance-reviewer",
+          "activeMs": 28792,
+          "finished": true,
+          "tokens": {
+            "responses": 2,
+            "input": 4,
+            "output": 3930,
+            "cacheRead": 11886,
+            "cacheWrite": 14269
+          }
+        },
+        {
+          "agent": "backend-engineer",
+          "activeMs": 29121,
+          "finished": true,
+          "tokens": {
+            "responses": 4,
+            "input": 8,
+            "output": 5039,
+            "cacheRead": 42822,
+            "cacheWrite": 12098
+          }
+        },
+        {
+          "agent": "pm-architect",
+          "activeMs": 35717,
+          "finished": true,
+          "tokens": {
+            "responses": 2,
+            "input": 4,
+            "output": 5187,
+            "cacheRead": 13651,
+            "cacheWrite": 4877
+          }
+        }
+      ],
+      "handoffGapsMs": [
+        25791,
+        8592,
+        6753,
+        13125
+      ]
+    },
+    {
+      "date": "2026-12-17",
+      "status": "AVAILABLE",
+      "wallClockMs": 244962,
+      "agentActiveMs": 165268,
+      "userWaitMs": 2732,
+      "orchestratorOnlyMs": 76962,
+      "sumAgentMs": 190033,
+      "contextPackBuilds": 0,
+      "orchestratorTokens": {
+        "responses": 20,
+        "input": 40,
+        "output": 11025,
+        "cacheRead": 1094590,
+        "cacheWrite": 54432
+      },
+      "agents": [
+        {
+          "agent": "quality-unslop-reviewer",
+          "activeMs": 33589,
+          "finished": true,
+          "tokens": {
+            "responses": 3,
+            "input": 6,
+            "output": 4277,
+            "cacheRead": 29269,
+            "cacheWrite": 15059
+          }
+        },
+        {
+          "agent": "spec-compliance-reviewer",
+          "activeMs": 27619,
+          "finished": true,
+          "tokens": {
+            "responses": 2,
+            "input": 4,
+            "output": 3850,
+            "cacheRead": 11829,
+            "cacheWrite": 14189
+          }
+        },
+        {
+          "agent": "backend-engineer",
+          "activeMs": 19142,
+          "finished": true,
+          "tokens": {
+            "responses": 3,
+            "input": 6,
+            "output": 3055,
+            "cacheRead": 25556,
+            "cacheWrite": 9427
+          }
+        },
+        {
+          "agent": "pm-architect",
+          "activeMs": 46976,
+          "finished": true,
+          "tokens": {
+            "responses": 2,
+            "input": 4,
+            "output": 6874,
+            "cacheRead": 13612,
+            "cacheWrite": 7431
+          }
+        },
+        {
+          "agent": "qa-engineer",
+          "activeMs": 33315,
+          "finished": true,
+          "tokens": {
+            "responses": 7,
+            "input": 14,
+            "output": 4861,
+            "cacheRead": 85252,
+            "cacheWrite": 14971
+          }
+        },
+        {
+          "agent": "backend-engineer",
+          "activeMs": 29392,
+          "finished": true,
+          "tokens": {
+            "responses": 4,
+            "input": 8,
+            "output": 4972,
+            "cacheRead": 42587,
+            "cacheWrite": 11606
+          }
+        }
+      ],
+      "handoffGapsMs": [
+        27525,
+        8945,
+        6520,
+        11588
+      ]
+    },
+    {
+      "date": "2026-12-17",
+      "status": "AVAILABLE",
+      "wallClockMs": 253097,
+      "agentActiveMs": 165770,
+      "userWaitMs": 1782,
+      "orchestratorOnlyMs": 85545,
+      "sumAgentMs": 202205,
+      "contextPackBuilds": 0,
+      "orchestratorTokens": {
+        "responses": 25,
+        "input": 50,
+        "output": 12708,
+        "cacheRead": 1461483,
+        "cacheWrite": 57034
+      },
+      "agents": [
+        {
+          "agent": "qa-engineer",
+          "activeMs": 21861,
+          "finished": true,
+          "tokens": {
+            "responses": 3,
+            "input": 6,
+            "output": 3311,
+            "cacheRead": 24963,
+            "cacheWrite": 9632
+          }
+        },
+        {
+          "agent": "pm-architect",
+          "activeMs": 39218,
+          "finished": true,
+          "tokens": {
+            "responses": 2,
+            "input": 4,
+            "output": 5755,
+            "cacheRead": 10268,
+            "cacheWrite": 8084
+          }
+        },
+        {
+          "agent": "quality-unslop-reviewer",
+          "activeMs": 51028,
+          "finished": true,
+          "tokens": {
+            "responses": 5,
+            "input": 12,
+            "output": 6629,
+            "cacheRead": 67782,
+            "cacheWrite": 19570
+          }
+        },
+        {
+          "agent": "backend-engineer",
+          "activeMs": 49590,
+          "finished": true,
+          "tokens": {
+            "responses": 9,
+            "input": 20,
+            "output": 7503,
+            "cacheRead": 128231,
+            "cacheWrite": 15593
+          }
+        },
+        {
+          "agent": "spec-compliance-reviewer",
+          "activeMs": 40508,
+          "finished": true,
+          "tokens": {
+            "responses": 4,
+            "input": 10,
+            "output": 5659,
+            "cacheRead": 49628,
+            "cacheWrite": 24217
+          }
+        }
+      ],
+      "handoffGapsMs": [
+        24613,
+        9472,
+        4915,
+        6366,
+        10015
+      ]
+    },
+    {
+      "date": "2026-12-17",
+      "status": "AVAILABLE",
+      "wallClockMs": 254884,
+      "agentActiveMs": 167746,
+      "userWaitMs": 1977,
+      "orchestratorOnlyMs": 85161,
+      "sumAgentMs": 211964,
+      "contextPackBuilds": 0,
+      "orchestratorTokens": {
+        "responses": 24,
+        "input": 48,
+        "output": 12280,
+        "cacheRead": 1379083,
+        "cacheWrite": 59161
+      },
+      "agents": [
+        {
+          "agent": "quality-unslop-reviewer",
+          "activeMs": 21417,
+          "finished": true,
+          "tokens": {
+            "responses": 2,
+            "input": 4,
+            "output": 2817,
+            "cacheRead": 12436,
+            "cacheWrite": 10947
+          }
+        },
+        {
+          "agent": "backend-engineer",
+          "activeMs": 57768,
+          "finished": true,
+          "tokens": {
+            "responses": 9,
+            "input": 20,
+            "output": 9021,
+            "cacheRead": 140680,
+            "cacheWrite": 17078
+          }
+        },
+        {
+          "agent": "pm-architect",
+          "activeMs": 31481,
+          "finished": true,
+          "tokens": {
+            "responses": 2,
+            "input": 4,
+            "output": 4474,
+            "cacheRead": 13568,
+            "cacheWrite": 4974
+          }
+        },
+        {
+          "agent": "spec-compliance-reviewer",
+          "activeMs": 28700,
+          "finished": true,
+          "tokens": {
+            "responses": 2,
+            "input": 4,
+            "output": 3866,
+            "cacheRead": 11828,
+            "cacheWrite": 12823
+          }
+        },
+        {
+          "agent": "spec-compliance-reviewer",
+          "activeMs": 18123,
+          "finished": true,
+          "tokens": {
+            "responses": 2,
+            "input": 4,
+            "output": 2587,
+            "cacheRead": 11826,
+            "cacheWrite": 11483
+          }
+        },
+        {
+          "agent": "qa-engineer",
+          "activeMs": 20508,
+          "finished": true,
+          "tokens": {
+            "responses": 4,
+            "input": 8,
+            "output": 2926,
+            "cacheRead": 34207,
+            "cacheWrite": 8461
+          }
+        },
+        {
+          "agent": "quality-unslop-reviewer",
+          "activeMs": 33967,
+          "finished": true,
+          "tokens": {
+            "responses": 3,
+            "input": 6,
+            "output": 4073,
+            "cacheRead": 27137,
+            "cacheWrite": 12708
+          }
+        }
+      ],
+      "handoffGapsMs": [
+        25798,
+        8396,
+        4318,
+        9185,
+        10696
+      ]
+    },
+    {
+      "date": "2026-12-17",
+      "status": "AVAILABLE",
+      "wallClockMs": 265248,
+      "agentActiveMs": 167638,
+      "userWaitMs": 1980,
+      "orchestratorOnlyMs": 95630,
+      "sumAgentMs": 206670,
+      "contextPackBuilds": 0,
+      "orchestratorTokens": {
+        "responses": 27,
+        "input": 54,
+        "output": 13186,
+        "cacheRead": 1524966,
+        "cacheWrite": 58273
+      },
+      "agents": [
+        {
+          "agent": "qa-engineer",
+          "activeMs": 40952,
+          "finished": true,
+          "tokens": {
+            "responses": 8,
+            "input": 16,
+            "output": 5402,
+            "cacheRead": 97779,
+            "cacheWrite": 17222
+          }
+        },
+        {
+          "agent": "backend-engineer",
+          "activeMs": 44755,
+          "finished": true,
+          "tokens": {
+            "responses": 7,
+            "input": 14,
+            "output": 7354,
+            "cacheRead": 102652,
+            "cacheWrite": 15376
+          }
+        },
+        {
+          "agent": "quality-unslop-reviewer",
+          "activeMs": 26781,
+          "finished": true,
+          "tokens": {
+            "responses": 3,
+            "input": 6,
+            "output": 3411,
+            "cacheRead": 30640,
+            "cacheWrite": 16057
+          }
+        },
+        {
+          "agent": "quality-unslop-reviewer",
+          "activeMs": 15461,
+          "finished": true,
+          "tokens": {
+            "responses": 3,
+            "input": 6,
+            "output": 1967,
+            "cacheRead": 30577,
+            "cacheWrite": 13819
+          }
+        },
+        {
+          "agent": "pm-architect",
+          "activeMs": 36412,
+          "finished": true,
+          "tokens": {
+            "responses": 3,
+            "input": 6,
+            "output": 5025,
+            "cacheRead": 23856,
+            "cacheWrite": 5647
+          }
+        },
+        {
+          "agent": "spec-compliance-reviewer",
+          "activeMs": 26235,
+          "finished": true,
+          "tokens": {
+            "responses": 2,
+            "input": 4,
+            "output": 3548,
+            "cacheRead": 11853,
+            "cacheWrite": 15479
+          }
+        },
+        {
+          "agent": "backend-engineer",
+          "activeMs": 16074,
+          "finished": true,
+          "tokens": {
+            "responses": 4,
+            "input": 8,
+            "output": 2230,
+            "cacheRead": 41525,
+            "cacheWrite": 10007
+          }
+        }
+      ],
+      "handoffGapsMs": [
+        39882,
+        8669,
+        6529,
+        13490
+      ]
+    },
+    {
+      "date": "2026-12-17",
+      "status": "AVAILABLE",
+      "wallClockMs": 268386,
+      "agentActiveMs": 170032,
+      "userWaitMs": 1727,
+      "orchestratorOnlyMs": 96627,
+      "sumAgentMs": 185002,
+      "contextPackBuilds": 0,
+      "orchestratorTokens": {
+        "responses": 25,
+        "input": 50,
+        "output": 12454,
+        "cacheRead": 1428971,
+        "cacheWrite": 56807
+      },
+      "agents": [
+        {
+          "agent": "spec-compliance-reviewer",
+          "activeMs": 20261,
+          "finished": true,
+          "tokens": {
+            "responses": 2,
+            "input": 4,
+            "output": 2738,
+            "cacheRead": 11878,
+            "cacheWrite": 12982
+          }
+        },
+        {
+          "agent": "spec-compliance-reviewer",
+          "activeMs": 17704,
+          "finished": true,
+          "tokens": {
+            "responses": 2,
+            "input": 4,
+            "output": 2482,
+            "cacheRead": 9318,
+            "cacheWrite": 14482
+          }
+        },
+        {
+          "agent": "backend-engineer",
+          "activeMs": 28522,
+          "finished": true,
+          "tokens": {
+            "responses": 3,
+            "input": 6,
+            "output": 4874,
+            "cacheRead": 20155,
+            "cacheWrite": 17223
+          }
+        },
+        {
+          "agent": "pm-architect",
+          "activeMs": 43260,
+          "finished": true,
+          "tokens": {
+            "responses": 2,
+            "input": 4,
+            "output": 6486,
+            "cacheRead": 7730,
+            "cacheWrite": 11018
+          }
+        },
+        {
+          "agent": "qa-engineer",
+          "activeMs": 15956,
+          "finished": true,
+          "tokens": {
+            "responses": 3,
+            "input": 6,
+            "output": 2213,
+            "cacheRead": 17631,
+            "cacheWrite": 12341
+          }
+        },
+        {
+          "agent": "backend-engineer",
+          "activeMs": 23020,
+          "finished": true,
+          "tokens": {
+            "responses": 4,
+            "input": 8,
+            "output": 3510,
+            "cacheRead": 41575,
+            "cacheWrite": 10860
+          }
+        },
+        {
+          "agent": "quality-unslop-reviewer",
+          "activeMs": 36279,
+          "finished": true,
+          "tokens": {
+            "responses": 3,
+            "input": 6,
+            "output": 4762,
+            "cacheRead": 20049,
+            "cacheWrite": 14498
+          }
+        }
+      ],
+      "handoffGapsMs": [
+        26555,
+        8342,
+        5895,
+        12147,
+        12844
+      ]
+    },
+    {
+      "date": "2026-12-17",
+      "status": "AVAILABLE",
+      "wallClockMs": 373639,
+      "agentActiveMs": 180477,
+      "userWaitMs": 2336,
+      "orchestratorOnlyMs": 190826,
+      "sumAgentMs": 205658,
+      "contextPackBuilds": 0,
+      "orchestratorTokens": {
+        "responses": 50,
+        "input": 114,
+        "output": 31284,
+        "cacheRead": 4103753,
+        "cacheWrite": 108174
+      },
+      "agents": [
+        {
+          "agent": "quality-unslop-reviewer",
+          "activeMs": 63236,
+          "finished": true,
+          "tokens": {
+            "responses": 3,
+            "input": 6,
+            "output": 8536,
+            "cacheRead": 23558,
+            "cacheWrite": 21711
+          }
+        },
+        {
+          "agent": "qa-engineer",
+          "activeMs": 32432,
+          "finished": true,
+          "tokens": {
+            "responses": 6,
+            "input": 12,
+            "output": 4300,
+            "cacheRead": 68941,
+            "cacheWrite": 18056
+          }
+        },
+        {
+          "agent": "backend-engineer",
+          "activeMs": 11980,
+          "finished": true,
+          "tokens": {
+            "responses": 4,
+            "input": 8,
+            "output": 1516,
+            "cacheRead": 35838,
+            "cacheWrite": 6847
+          }
+        },
+        {
+          "agent": "pm-architect",
+          "activeMs": 39394,
+          "finished": true,
+          "tokens": {
+            "responses": 2,
+            "input": 4,
+            "output": 5832,
+            "cacheRead": 8085,
+            "cacheWrite": 10290
+          }
+        },
+        {
+          "agent": "backend-engineer",
+          "activeMs": 29438,
+          "finished": true,
+          "tokens": {
+            "responses": 8,
+            "input": 16,
+            "output": 4133,
+            "cacheRead": 106574,
+            "cacheWrite": 12658
+          }
+        },
+        {
+          "agent": "spec-compliance-reviewer",
+          "activeMs": 29178,
+          "finished": true,
+          "tokens": {
+            "responses": 2,
+            "input": 4,
+            "output": 4116,
+            "cacheRead": 9782,
+            "cacheWrite": 12880
+          }
+        }
+      ],
+      "handoffGapsMs": [
+        88891,
+        29398,
+        19364,
+        16322
+      ]
+    },
+    {
+      "date": "2026-12-17",
+      "status": "AVAILABLE",
+      "wallClockMs": 423240,
+      "agentActiveMs": 228743,
+      "userWaitMs": 2148,
+      "orchestratorOnlyMs": 192349,
+      "sumAgentMs": 251126,
+      "contextPackBuilds": 0,
+      "orchestratorTokens": {
+        "responses": 45,
+        "input": 90,
+        "output": 24599,
+        "cacheRead": 3081098,
+        "cacheWrite": 83000
+      },
+      "agents": [
+        {
+          "agent": "qa-engineer",
+          "activeMs": 29943,
+          "finished": true,
+          "tokens": {
+            "responses": 5,
+            "input": 10,
+            "output": 4519,
+            "cacheRead": 50728,
+            "cacheWrite": 19004
+          }
+        },
+        {
+          "agent": "quality-unslop-reviewer",
+          "activeMs": 45238,
+          "finished": true,
+          "tokens": {
+            "responses": 2,
+            "input": 4,
+            "output": 5973,
+            "cacheRead": 12548,
+            "cacheWrite": 17803
+          }
+        },
+        {
+          "agent": "spec-compliance-reviewer",
+          "activeMs": 24811,
+          "finished": true,
+          "tokens": {
+            "responses": 2,
+            "input": 4,
+            "output": 3322,
+            "cacheRead": 9400,
+            "cacheWrite": 19014
+          }
+        },
+        {
+          "agent": "backend-engineer",
+          "activeMs": 24318,
+          "finished": true,
+          "tokens": {
+            "responses": 5,
+            "input": 10,
+            "output": 3224,
+            "cacheRead": 56770,
+            "cacheWrite": 10390
+          }
+        },
+        {
+          "agent": "backend-engineer",
+          "activeMs": 36409,
+          "finished": true,
+          "tokens": {
+            "responses": 5,
+            "input": 10,
+            "output": 6156,
+            "cacheRead": 61946,
+            "cacheWrite": 13419
+          }
+        },
+        {
+          "agent": "quality-unslop-reviewer",
+          "activeMs": 39390,
+          "finished": true,
+          "tokens": {
+            "responses": 2,
+            "input": 4,
+            "output": 5053,
+            "cacheRead": 12551,
+            "cacheWrite": 14284
+          }
+        },
+        {
+          "agent": "pm-architect",
+          "activeMs": 51017,
+          "finished": true,
+          "tokens": {
+            "responses": 2,
+            "input": 4,
+            "output": 7314,
+            "cacheRead": 13880,
+            "cacheWrite": 5185
+          }
+        }
+      ],
+      "handoffGapsMs": [
+        86065,
+        11328,
+        9326,
+        30416,
+        11125
+      ]
+    },
+    {
+      "date": "2026-12-18",
+      "status": "AVAILABLE",
+      "wallClockMs": 271942,
+      "agentActiveMs": 143772,
+      "userWaitMs": 1805,
+      "orchestratorOnlyMs": 126365,
+      "sumAgentMs": 160415,
+      "contextPackBuilds": 0,
+      "orchestratorTokens": {
+        "responses": 32,
+        "input": 64,
+        "output": 17178,
+        "cacheRead": 2098684,
+        "cacheWrite": 68068
+      },
+      "agents": [
+        {
+          "agent": "qa-engineer",
+          "activeMs": 10096,
+          "finished": true,
+          "tokens": {
+            "responses": 3,
+            "input": 6,
+            "output": 1207,
+            "cacheRead": 28598,
+            "cacheWrite": 5805
+          }
+        },
+        {
+          "agent": "backend-engineer",
+          "activeMs": 16600,
+          "finished": true,
+          "tokens": {
+            "responses": 4,
+            "input": 8,
+            "output": 2270,
+            "cacheRead": 47418,
+            "cacheWrite": 9473
+          }
+        },
+        {
+          "agent": "spec-compliance-reviewer",
+          "activeMs": 18943,
+          "finished": true,
+          "tokens": {
+            "responses": 2,
+            "input": 4,
+            "output": 2796,
+            "cacheRead": 12358,
+            "cacheWrite": 11357
+          }
+        },
+        {
+          "agent": "quality-unslop-reviewer",
+          "activeMs": 19056,
+          "finished": true,
+          "tokens": {
+            "responses": 2,
+            "input": 4,
+            "output": 2567,
+            "cacheRead": 13743,
+            "cacheWrite": 7810
+          }
+        },
+        {
+          "agent": "backend-engineer",
+          "activeMs": 54892,
+          "finished": true,
+          "tokens": {
+            "responses": 9,
+            "input": 18,
+            "output": 9101,
+            "cacheRead": 169013,
+            "cacheWrite": 19981
+          }
+        },
+        {
+          "agent": "pm-architect",
+          "activeMs": 40828,
+          "finished": true,
+          "tokens": {
+            "responses": 2,
+            "input": 4,
+            "output": 6036,
+            "cacheRead": 10660,
+            "cacheWrite": 8473
+          }
+        }
+      ],
+      "handoffGapsMs": [
+        49858,
+        8844,
+        7877,
+        19849
+      ]
+    },
+    {
+      "date": "2026-12-18",
+      "status": "AVAILABLE",
+      "wallClockMs": 319467,
+      "agentActiveMs": 175570,
+      "userWaitMs": 2032,
+      "orchestratorOnlyMs": 141865,
+      "sumAgentMs": 205482,
+      "contextPackBuilds": 0,
+      "orchestratorTokens": {
+        "responses": 41,
+        "input": 82,
+        "output": 18582,
+        "cacheRead": 2691333,
+        "cacheWrite": 68341
+      },
+      "agents": [
+        {
+          "agent": "spec-compliance-reviewer",
+          "activeMs": 31601,
+          "finished": true,
+          "tokens": {
+            "responses": 2,
+            "input": 4,
+            "output": 4193,
+            "cacheRead": 12332,
+            "cacheWrite": 10967
+          }
+        },
+        {
+          "agent": "pm-architect",
+          "activeMs": 43410,
+          "finished": true,
+          "tokens": {
+            "responses": 2,
+            "input": 4,
+            "output": 6371,
+            "cacheRead": 14196,
+            "cacheWrite": 4855
+          }
+        },
+        {
+          "agent": "qa-engineer",
+          "activeMs": 7987,
+          "finished": true,
+          "tokens": {
+            "responses": 2,
+            "input": 4,
+            "output": 1000,
+            "cacheRead": 9007,
+            "cacheWrite": 10529
+          }
+        },
+        {
+          "agent": "quality-unslop-reviewer",
+          "activeMs": 36823,
+          "finished": true,
+          "tokens": {
+            "responses": 3,
+            "input": 6,
+            "output": 4856,
+            "cacheRead": 27286,
+            "cacheWrite": 13098
+          }
+        },
+        {
+          "agent": "quality-unslop-reviewer",
+          "activeMs": 18405,
+          "finished": true,
+          "tokens": {
+            "responses": 3,
+            "input": 6,
+            "output": 2364,
+            "cacheRead": 27226,
+            "cacheWrite": 8645
+          }
+        },
+        {
+          "agent": "backend-engineer",
+          "activeMs": 67256,
+          "finished": true,
+          "tokens": {
+            "responses": 13,
+            "input": 28,
+            "output": 10809,
+            "cacheRead": 249800,
+            "cacheWrite": 20605
+          }
+        }
+      ],
+      "handoffGapsMs": [
+        72553,
+        7234,
+        5218,
+        5832,
+        12847
+      ]
+    },
+    {
+      "date": "2026-12-18",
+      "status": "AVAILABLE",
+      "wallClockMs": 341606,
+      "agentActiveMs": 177698,
+      "userWaitMs": 1877,
+      "orchestratorOnlyMs": 162031,
+      "sumAgentMs": 199725,
+      "contextPackBuilds": 0,
+      "orchestratorTokens": {
+        "responses": 37,
+        "input": 74,
+        "output": 18449,
+        "cacheRead": 2482158,
+        "cacheWrite": 69465
+      },
+      "agents": [
+        {
+          "agent": "spec-compliance-reviewer",
+          "activeMs": 23294,
+          "finished": true,
+          "tokens": {
+            "responses": 3,
+            "input": 6,
+            "output": 3276,
+            "cacheRead": 20352,
+            "cacheWrite": 13969
+          }
+        },
+        {
+          "agent": "qa-engineer",
+          "activeMs": 10466,
+          "finished": true,
+          "tokens": {
+            "responses": 2,
+            "input": 4,
+            "output": 1065,
+            "cacheRead": 8930,
+            "cacheWrite": 10453
+          }
+        },
+        {
+          "agent": "backend-engineer",
+          "activeMs": 75946,
+          "finished": true,
+          "tokens": {
+            "responses": 13,
+            "input": 28,
+            "output": 11625,
+            "cacheRead": 262837,
+            "cacheWrite": 23977
+          }
+        },
+        {
+          "agent": "quality-unslop-reviewer",
+          "activeMs": 31580,
+          "finished": true,
+          "tokens": {
+            "responses": 2,
+            "input": 4,
+            "output": 4456,
+            "cacheRead": 10193,
+            "cacheWrite": 14669
+          }
+        },
+        {
+          "agent": "pm-architect",
+          "activeMs": 38788,
+          "finished": true,
+          "tokens": {
+            "responses": 2,
+            "input": 4,
+            "output": 5829,
+            "cacheRead": 8251,
+            "cacheWrite": 10876
+          }
+        },
+        {
+          "agent": "quality-unslop-reviewer",
+          "activeMs": 19651,
+          "finished": true,
+          "tokens": {
+            "responses": 2,
+            "input": 4,
+            "output": 2291,
+            "cacheRead": 13685,
+            "cacheWrite": 7924
+          }
+        }
+      ],
+      "handoffGapsMs": [
+        89094,
+        9695,
+        4986,
+        5893,
+        13723
+      ]
+    },
+    {
+      "date": "2026-12-18",
+      "status": "AVAILABLE",
+      "wallClockMs": 402590,
+      "agentActiveMs": 159584,
+      "userWaitMs": 2094,
+      "orchestratorOnlyMs": 240912,
+      "sumAgentMs": 189811,
+      "contextPackBuilds": 0,
+      "orchestratorTokens": {
+        "responses": 52,
+        "input": 104,
+        "output": 28400,
+        "cacheRead": 3855972,
+        "cacheWrite": 85981
+      },
+      "agents": [
+        {
+          "agent": "backend-engineer",
+          "activeMs": 76053,
+          "finished": true,
+          "tokens": {
+            "responses": 8,
+            "input": 20,
+            "output": 12388,
+            "cacheRead": 150989,
+            "cacheWrite": 21633
+          }
+        },
+        {
+          "agent": "quality-unslop-reviewer",
+          "activeMs": 36975,
+          "finished": true,
+          "tokens": {
+            "responses": 3,
+            "input": 6,
+            "output": 4723,
+            "cacheRead": 32051,
+            "cacheWrite": 15013
+          }
+        },
+        {
+          "agent": "pm-architect",
+          "activeMs": 35629,
+          "finished": true,
+          "tokens": {
+            "responses": 2,
+            "input": 4,
+            "output": 5312,
+            "cacheRead": 10793,
+            "cacheWrite": 8560
+          }
+        },
+        {
+          "agent": "qa-engineer",
+          "activeMs": 8050,
+          "finished": true,
+          "tokens": {
+            "responses": 2,
+            "input": 4,
+            "output": 1021,
+            "cacheRead": 9044,
+            "cacheWrite": 10181
+          }
+        },
+        {
+          "agent": "spec-compliance-reviewer",
+          "activeMs": 33104,
+          "finished": true,
+          "tokens": {
+            "responses": 2,
+            "input": 4,
+            "output": 4601,
+            "cacheRead": 9661,
+            "cacheWrite": 14580
+          }
+        }
+      ],
+      "handoffGapsMs": [
+        102763,
+        7495,
+        10983,
+        4807,
+        25086
+      ]
+    },
+    {
+      "date": "2026-12-18",
+      "status": "AVAILABLE",
+      "wallClockMs": 436239,
+      "agentActiveMs": 270278,
+      "userWaitMs": 1813,
+      "orchestratorOnlyMs": 164148,
+      "sumAgentMs": 305828,
+      "contextPackBuilds": 0,
+      "orchestratorTokens": {
+        "responses": 45,
+        "input": 90,
+        "output": 18830,
+        "cacheRead": 2955240,
+        "cacheWrite": 79512
+      },
+      "agents": [
+        {
+          "agent": "spec-compliance-reviewer",
+          "activeMs": 38018,
+          "finished": true,
+          "tokens": {
+            "responses": 2,
+            "input": 4,
+            "output": 4874,
+            "cacheRead": 9644,
+            "cacheWrite": 14190
+          }
+        },
+        {
+          "agent": "backend-engineer",
+          "activeMs": 21057,
+          "finished": true,
+          "tokens": {
+            "responses": 3,
+            "input": 6,
+            "output": 3661,
+            "cacheRead": 32619,
+            "cacheWrite": 10857
+          }
+        },
+        {
+          "agent": "pm-architect",
+          "activeMs": 41203,
+          "finished": true,
+          "tokens": {
+            "responses": 2,
+            "input": 4,
+            "output": 6173,
+            "cacheRead": 10631,
+            "cacheWrite": 10831
+          }
+        },
+        {
+          "agent": "quality-unslop-reviewer",
+          "activeMs": 63947,
+          "finished": true,
+          "tokens": {
+            "responses": 3,
+            "input": 6,
+            "output": 8445,
+            "cacheRead": 27875,
+            "cacheWrite": 20059
+          }
+        },
+        {
+          "agent": "backend-engineer",
+          "activeMs": 37622,
+          "finished": true,
+          "tokens": {
+            "responses": 5,
+            "input": 10,
+            "output": 6460,
+            "cacheRead": 74805,
+            "cacheWrite": 15480
+          }
+        },
+        {
+          "agent": "qa-engineer",
+          "activeMs": 16792,
+          "finished": true,
+          "tokens": {
+            "responses": 4,
+            "input": 8,
+            "output": 2286,
+            "cacheRead": 36499,
+            "cacheWrite": 15103
+          }
+        },
+        {
+          "agent": "backend-engineer",
+          "activeMs": 39537,
+          "finished": true,
+          "tokens": {
+            "responses": 10,
+            "input": 20,
+            "output": 4608,
+            "cacheRead": 166268,
+            "cacheWrite": 14380
+          }
+        },
+        {
+          "agent": "quality-unslop-reviewer",
+          "activeMs": 47652,
+          "finished": true,
+          "tokens": {
+            "responses": 3,
+            "input": 6,
+            "output": 6307,
+            "cacheRead": 32200,
+            "cacheWrite": 17757
+          }
+        }
+      ],
+      "handoffGapsMs": [
+        76210,
+        6596,
+        13877,
+        7727,
+        12214,
+        6008
+      ]
+    },
+    {
+      "date": "2026-12-20",
+      "status": "AVAILABLE",
+      "wallClockMs": 266925,
+      "agentActiveMs": 146464,
+      "userWaitMs": 1817,
+      "orchestratorOnlyMs": 118644,
+      "sumAgentMs": 173816,
+      "contextPackBuilds": 0,
+      "orchestratorTokens": {
+        "responses": 33,
+        "input": 66,
+        "output": 14495,
+        "cacheRead": 1942036,
+        "cacheWrite": 81632
+      },
+      "agents": [
+        {
+          "agent": "backend-engineer",
+          "activeMs": 54860,
+          "finished": true,
+          "tokens": {
+            "responses": 10,
+            "input": 22,
+            "output": 8674,
+            "cacheRead": 152309,
+            "cacheWrite": 24147
+          }
+        },
+        {
+          "agent": "quality-unslop-reviewer",
+          "activeMs": 34110,
+          "finished": true,
+          "tokens": {
+            "responses": 3,
+            "input": 6,
+            "output": 4607,
+            "cacheRead": 29691,
+            "cacheWrite": 19079
+          }
+        },
+        {
+          "agent": "qa-engineer",
+          "activeMs": 15425,
+          "finished": true,
+          "tokens": {
+            "responses": 3,
+            "input": 6,
+            "output": 2316,
+            "cacheRead": 20174,
+            "cacheWrite": 15276
+          }
+        },
+        {
+          "agent": "pm-architect",
+          "activeMs": 39112,
+          "finished": true,
+          "tokens": {
+            "responses": 2,
+            "input": 4,
+            "output": 5786,
+            "cacheRead": 8215,
+            "cacheWrite": 11607
+          }
+        },
+        {
+          "agent": "spec-compliance-reviewer",
+          "activeMs": 30309,
+          "finished": true,
+          "tokens": {
+            "responses": 2,
+            "input": 4,
+            "output": 4345,
+            "cacheRead": 9708,
+            "cacheWrite": 15205
+          }
+        }
+      ],
+      "handoffGapsMs": [
+        61605,
+        10090,
+        4907,
+        12755
+      ]
+    },
+    {
+      "date": "2026-12-20",
+      "status": "AVAILABLE",
+      "wallClockMs": 377859,
+      "agentActiveMs": 200633,
+      "userWaitMs": 1997,
+      "orchestratorOnlyMs": 175229,
+      "sumAgentMs": 223359,
+      "contextPackBuilds": 0,
+      "orchestratorTokens": {
+        "responses": 47,
+        "input": 94,
+        "output": 24190,
+        "cacheRead": 3456128,
+        "cacheWrite": 105010
+      },
+      "agents": [
+        {
+          "agent": "pm-architect",
+          "activeMs": 37649,
+          "finished": true,
+          "tokens": {
+            "responses": 2,
+            "input": 4,
+            "output": 5589,
+            "cacheRead": 8287,
+            "cacheWrite": 11099
+          }
+        },
+        {
+          "agent": "backend-engineer",
+          "activeMs": 50808,
+          "finished": true,
+          "tokens": {
+            "responses": 4,
+            "input": 8,
+            "output": 9317,
+            "cacheRead": 44345,
+            "cacheWrite": 24171
+          }
+        },
+        {
+          "agent": "quality-unslop-reviewer",
+          "activeMs": 26438,
+          "finished": true,
+          "tokens": {
+            "responses": 2,
+            "input": 4,
+            "output": 3584,
+            "cacheRead": 14321,
+            "cacheWrite": 9246
+          }
+        },
+        {
+          "agent": "qa-engineer",
+          "activeMs": 6510,
+          "finished": true,
+          "tokens": {
+            "responses": 2,
+            "input": 4,
+            "output": 739,
+            "cacheRead": 9053,
+            "cacheWrite": 10217
+          }
+        },
+        {
+          "agent": "quality-unslop-reviewer",
+          "activeMs": 41257,
+          "finished": true,
+          "tokens": {
+            "responses": 4,
+            "input": 8,
+            "output": 5644,
+            "cacheRead": 44145,
+            "cacheWrite": 19840
+          }
+        },
+        {
+          "agent": "spec-compliance-reviewer",
+          "activeMs": 21790,
+          "finished": true,
+          "tokens": {
+            "responses": 4,
+            "input": 8,
+            "output": 2909,
+            "cacheRead": 37908,
+            "cacheWrite": 14961
+          }
+        },
+        {
+          "agent": "backend-engineer",
+          "activeMs": 26726,
+          "finished": true,
+          "tokens": {
+            "responses": 5,
+            "input": 10,
+            "output": 4303,
+            "cacheRead": 66732,
+            "cacheWrite": 11671
+          }
+        },
+        {
+          "agent": "backend-engineer",
+          "activeMs": 12181,
+          "finished": true,
+          "tokens": {
+            "responses": 3,
+            "input": 6,
+            "output": 1821,
+            "cacheRead": 32528,
+            "cacheWrite": 8732
+          }
+        }
+      ],
+      "handoffGapsMs": [
+        99466,
+        13007,
+        7950,
+        26844,
+        5017
+      ]
+    }
+  ]
+}

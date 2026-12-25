@@ -670,7 +670,8 @@ test('release evidence describes the current tree: real HEAD chain, honest CI, c
   assert.match(section, /`3dd9da5` \*\*V5\.7\*\* \(not `81e8666`/);
   assert.match(section, /`80920b6`, run `51554503853`: \*\*6\/7 `success`\*\*/);
   assert.ok(!/80920b6[^\n|]{0,80}7\/7/.test(section.replace(/`453881d`[^\n]*/g, '')), 'no 7/7 claimed for 80920b6');
-  assert.match(section, /CI for V5\.9 \| \*\*`NOT RUN`\.\*\*/);
+  assert.match(section, /CI for V5\.9 \| `78d76f8`, run `51707440538`: \*\*7\/7 `success`\*\*/);
+  assert.match(section, /None of the 21 recorded runs in the next row built a pack/);
   assert.match(section, /KEEP_CACHE_AS_DEPRECATED_COMPATIBILITY_ONLY/);
   assert.match(section, /cumulative\*\*, so it must not be added to turn 1 again/);
   for (const label of ['Token savings: NOT MEASURED', 'Model cost savings: NOT MEASURED', 'Agent orchestration latency: NOT AVAILABLE FROM RUNTIME']) assert.ok(section.includes(label), label);

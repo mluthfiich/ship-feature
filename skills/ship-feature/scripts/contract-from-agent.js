@@ -26,15 +26,22 @@ const usage = (message) => new StateError('USAGE', `${message} ${USAGE}`);
 
 // ---- the agent's answer ----
 
-function findTranscript(agentId) {
+// First file named <session id><suffix> among the host's projects, or null.
+function findInSession(suffix) {
   const session = process.env.CLAUDE_CODE_SESSION_ID || '';
   const projects = path.join(process.env.CLAUDE_CONFIG_DIR || path.join(os.homedir(), '.claude'), 'projects');
   if (/^[\w-]+$/.test(session) && fs.existsSync(projects)) {
     for (const project of fs.readdirSync(projects)) {
-      const file = path.join(projects, project, session, 'subagents', `agent-${agentId}.jsonl`);
+      const file = path.join(projects, project, `${session}${suffix}`);
       if (fs.existsSync(file)) return file;
     }
   }
+  return null;
+}
+
+function findTranscript(agentId) {
+  const file = findInSession(path.join(path.sep, 'subagents', `agent-${agentId}.jsonl`));
+  if (file) return file;
   throw new StateError('NO_TRANSCRIPT', `No transcript of agent "${agentId}" in this session. Write docs/task-contract.md by hand and copy the agent's sections unchanged.`);
 }
 
@@ -199,4 +206,4 @@ function main(args) {
   }
 }
 
-module.exports = { USAGE, CONTRACT_HEADINGS, saveContract, main };
+module.exports = { USAGE, CONTRACT_HEADINGS, findInSession, saveContract, main };

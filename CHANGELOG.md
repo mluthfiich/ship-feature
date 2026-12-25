@@ -6,7 +6,8 @@ All notable changes to `ship-feature` are documented in this file.
 
 ## [Unreleased]
 
-### V5.9: reproducible cache ROI, create-only handoff files (working tree, not committed, CI not run)
+### V5.9: reproducible cache ROI, create-only handoff files (PR #7, not merged)
+- **Added** `workflow-check.js timing --runtime`: agent, orchestrator-only and user-wait time, the gap before each agent, and tokens per agent, read from the Claude Code session transcript. No estimates; other hosts get `NOT AVAILABLE`. `benchmark/runtime-timing/` applies it to 21 recorded runs.
 - **Changed** `context-pack.js build --out` and `qa-isolate.js fingerprint --out`: they only create new files. An existing file (a contract, source, another pack, unrelated JSON that merely has `workspaceRoot`/`entries`) or a symlink at the destination is refused, never replaced. Packs are written to a private temp file and published atomically; the receipt's `bytes` and digest come from reading the file back. Re-running with the same `--out` path now fails; use the new `--out-dir <dir>` for a uniquely named file per call. Both refuse a destination inside the workspace.
 - **Changed** the context-pack cache schema to 5 (entries carry `entryDigest`, a checksum, not a signature). Schema-4 entries read as `SCHEMA_MISMATCH` and are rebuilt; there is no migration.
 - **Changed** profiling (`SHIP_FEATURE_PROFILE=1`): `durationMs` is the wall time of the whole call, not the sum of phases, and early validation failures (role, mode, contract, AC, artifact, task graph) also emit a profile with a fixed failure code. No contract text or paths in it. Disabled profiling is still a plain call.
