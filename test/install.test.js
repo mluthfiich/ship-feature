@@ -21,6 +21,8 @@ const skillFiles = [
   'scripts/contract-from-agent.js',
   'scripts/qa-isolate.js',
   'scripts/review-snapshot.js',
+  'scripts/runtime-metrics.js',
+  'scripts/safe-out.js',
   'scripts/workflow-state.js',
   'scripts/workflow-check.js',
   'scripts/package.json',

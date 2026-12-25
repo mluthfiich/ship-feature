@@ -300,6 +300,11 @@ test('lifecycle: an implementation without a valid terminal event never yields H
     assert.ok(r.trust.provenance !== 'HOST_OBSERVED' || r.evidenceStatus === 'STALE', label);
     assert.match([...r.evidenceReasons, ...(r.trust.limitation ? [r.trust.limitation] : [])].join('\n'), pattern, label);
   }
+  // The same implementer resumed for a fix: accepted when each start has its own end and the reviews follow the last one.
+  const resumed = [...impl(), finished('impl', 'STATUS: COMPLETED'), ...impl(), finished('impl', 'STATUS: COMPLETED')];
+  assert.equal((await outcome(t, { lines: [...resumed, ...reviewersAndQa] })).r.fullyAcceptedTaskStatus, 'ACCEPTED');
+  const early = await outcome(t, { lines: [...resumed.slice(0, 2), ...reviewersAndQa, ...resumed.slice(2)] });
+  assert.equal(early.r.evidenceStatus, 'STALE', 'reviews from before the resumed fix are stale');
   // Every implementer finishes before reviewers and QA start: accepted.
   const both = await outcome(t, { lines: [started('be', 'backend-engineer'), started('fe', 'frontend-engineer'), finished('fe', 'STATUS: COMPLETED'), finished('be', 'STATUS: COMPLETED'), ...reviewersAndQa] });
   assert.equal(both.r.fullyAcceptedTaskStatus, 'ACCEPTED');

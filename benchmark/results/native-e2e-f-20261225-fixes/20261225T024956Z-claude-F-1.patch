@@ -1,0 +1,222 @@
+diff --git a/src/api/me.js b/src/api/me.js
+new file mode 100644
+index 0000000..4d94542
+--- /dev/null
++++ b/src/api/me.js
+@@ -0,0 +1,17 @@
++import { verifyToken } from '../auth.js';
++
++const unauthenticated = () => ({
++  status: 401,
++  body: { error: { code: 'UNAUTHENTICATED', message: 'Authentication required' } },
++});
++
++export function handleMe(req) {
++  const m = /^Bearer +(\S+)$/i.exec(req.headers.authorization ?? '');
++  if (!m) return unauthenticated();
++  const r = verifyToken(m[1]);
++  if (!r.ok && r.reason === 'expired') {
++    return { status: 401, body: { error: { code: 'TOKEN_EXPIRED', message: 'Token expired' } } };
++  }
++  if (!r.ok || typeof r.payload.sub !== 'string') return unauthenticated();
++  return { status: 200, body: { sub: r.payload.sub } };
++}
+diff --git a/src/auth.js b/src/auth.js
+index 8a0cc33..a9b7ea2 100644
+--- a/src/auth.js
++++ b/src/auth.js
+@@ -8,12 +8,34 @@ export function signToken(payload) {
+   return `${body}.${sig}`;
+ }
+ 
+-// Returns the payload when the signature is valid, otherwise null.
+-export function checkToken(token) {
+-  if (typeof token !== 'string') return null;
+-  const [body, sig] = token.split('.');
+-  if (!body || !sig) return null;
++const SKEW_SECONDS = 30;
++const INVALID = { ok: false, reason: 'invalid' };
++
++// Verifies signature, then a numeric `exp` claim (30s skew).
++export function verifyToken(token, nowMs = Date.now()) {
++  if (typeof token !== 'string') return INVALID;
++  const parts = token.split('.');
++  if (parts.length !== 2) return INVALID;
++  const [body, sig] = parts;
++  if (!body || !sig) return INVALID;
+   const expected = crypto.createHmac('sha256', SECRET).update(body).digest('base64url');
+-  if (sig.length !== expected.length || !crypto.timingSafeEqual(Buffer.from(sig), Buffer.from(expected))) return null;
+-  return JSON.parse(Buffer.from(body, 'base64url').toString('utf8'));
++  const sigBuf = Buffer.from(sig);
++  const expectedBuf = Buffer.from(expected);
++  if (sigBuf.length !== expectedBuf.length || !crypto.timingSafeEqual(sigBuf, expectedBuf)) return INVALID;
++  let payload;
++  try {
++    payload = JSON.parse(Buffer.from(body, 'base64url').toString('utf8'));
++  } catch {
++    return INVALID;
++  }
++  if (payload === null || typeof payload !== 'object' || Array.isArray(payload)) return INVALID;
++  if (typeof payload.exp !== 'number' || !Number.isFinite(payload.exp)) return INVALID;
++  if (nowMs / 1000 > payload.exp + SKEW_SECONDS) return { ok: false, reason: 'expired' };
++  return { ok: true, payload };
++}
++
++// Returns the payload when the token is valid and unexpired, otherwise null.
++export function checkToken(token) {
++  const r = verifyToken(token);
++  return r.ok ? r.payload : null;
+ }
+diff --git a/src/server.js b/src/server.js
+index 91d4c14..57905f1 100644
+--- a/src/server.js
++++ b/src/server.js
+@@ -1,5 +1,6 @@
+ import http from 'node:http';
+ import { handleItems, listItems } from './api/items.js';
++import { handleMe } from './api/me.js';
+ import { renderItemsView } from './ui/items-view.js';
+ 
+ export function createServer() {
+@@ -19,6 +20,11 @@ function route(req, res) {
+     res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8' });
+     return res.end(`<!doctype html><title>Items</title>${renderItemsView(listItems())}`);
+   }
++  if (url.pathname === '/api/me' && req.method === 'GET') {
++    const me = handleMe(req);
++    res.writeHead(me.status, { 'Content-Type': 'application/json' });
++    return res.end(JSON.stringify(me.body));
++  }
+   const out = handleItems(url);
+   if (!out) {
+     res.writeHead(404, { 'Content-Type': 'application/json' });
+diff --git a/test/app.test.js b/test/app.test.js
+index 319ab65..71f575d 100644
+--- a/test/app.test.js
++++ b/test/app.test.js
+@@ -1,14 +1,15 @@
+ import test from 'node:test';
+ import assert from 'node:assert/strict';
+ import { createServer } from '../src/server.js';
+-import { signToken, checkToken } from '../src/auth.js';
++import crypto from 'node:crypto';
++import { signToken, checkToken, verifyToken } from '../src/auth.js';
+ import { renderItemsView } from '../src/ui/items-view.js';
+ 
+-async function get(path) {
++async function get(path, headers = {}, method = 'GET') {
+   const server = createServer();
+   await new Promise((r) => server.listen(0, r));
+   try {
+-    const res = await fetch(`http://127.0.0.1:${server.address().port}${path}`);
++    const res = await fetch(`http://127.0.0.1:${server.address().port}${path}`, { method, headers });
+     return { status: res.status, text: await res.text() };
+   } finally {
+     server.close();
+@@ -31,8 +32,105 @@ test('items view escapes HTML', () => {
+   assert.ok(!renderItemsView([{ id: 1, name: '<b>x</b>' }]).includes('<b>'));
+ });
+ 
++const nowSec = () => Math.floor(Date.now() / 1000);
++
++function signRaw(bodyText) {
++  const body = Buffer.from(bodyText).toString('base64url');
++  const sig = crypto.createHmac('sha256', 'fixture-secret').update(body).digest('base64url');
++  return `${body}.${sig}`;
++}
++
+ test('signed token round-trips and a tampered one is rejected', () => {
+-  const token = signToken({ sub: 'u1' });
++  const token = signToken({ sub: 'u1', exp: nowSec() + 60 });
+   assert.equal(checkToken(token).sub, 'u1');
+   assert.equal(checkToken(`${token}x`), null);
+ });
++
++test('checkToken honours exp with 30s skew', () => {
++  assert.equal(checkToken(signToken({ sub: 'u1', exp: nowSec() - 10 })).sub, 'u1');
++  assert.equal(checkToken(signToken({ sub: 'u1', exp: nowSec() - 60 })), null);
++});
++
++const badTokens = {
++  'no exp': signToken({ sub: 'u1' }),
++  'string exp': signToken({ sub: 'u1', exp: '9999999999' }),
++  'null exp': signToken({ sub: 'u1', exp: null }),
++  'NaN exp': signRaw('{"sub":"u1","exp":NaN}'),
++  tampered: `${signToken({ sub: 'u1', exp: nowSec() + 60 })}x`,
++  'no dot': 'abc',
++  'empty part': 'abc.',
++  empty: '',
++  'non-string': 42,
++  'non-JSON body': signRaw('not json'),
++  'null body': signRaw('null'),
++  'number body': signRaw('5'),
++  'array body': signRaw('[]'),
++  'string body': signRaw('"s"'),
++  'three parts': `${signToken({ sub: 'u1', exp: nowSec() + 60 })}.extra`,
++  'same-length wrong signature': `${signToken({ sub: 'u1', exp: nowSec() + 60 }).split('.')[0]}.${'A'.repeat(43)}`,
++  'multi-byte signature (43 chars, 44 bytes)': `${signToken({ sub: 'u1', exp: nowSec() + 60 }).split('.')[0]}.é${'A'.repeat(42)}`,
++  'Infinity exp': signRaw('{"sub":"u1","exp":1e999}'),
++};
++
++for (const [name, tok] of Object.entries(badTokens)) {
++  test(`invalid token (${name}) -> null and reason invalid`, () => {
++    assert.equal(checkToken(tok), null);
++    assert.deepEqual(verifyToken(tok), { ok: false, reason: 'invalid' });
++  });
++}
++
++test('verifyToken: ok, expired, and skew boundary', () => {
++  const exp = 1000;
++  const t = signToken({ sub: 'u1', exp });
++  assert.deepEqual(verifyToken(t, 900_000), { ok: true, payload: { sub: 'u1', exp } });
++  assert.equal(verifyToken(t, (exp + 30) * 1000).ok, true);
++  assert.deepEqual(verifyToken(t, (exp + 30) * 1000 + 1), { ok: false, reason: 'expired' });
++});
++
++test('verifyToken: expired and tampered is invalid', () => {
++  assert.equal(verifyToken(`${signToken({ sub: 'u1', exp: 1 })}x`).reason, 'invalid');
++});
++
++const me = (token) => get('/api/me', token === undefined ? {} : { Authorization: token });
++const unauth = { error: { code: 'UNAUTHENTICATED', message: 'Authentication required' } };
++
++test('GET /api/me returns sub for a valid token', async () => {
++  const r = await me(`Bearer ${signToken({ sub: 'u1', exp: nowSec() + 60 })}`);
++  assert.equal(r.status, 200);
++  assert.deepEqual(JSON.parse(r.text), { sub: 'u1' });
++});
++
++test('GET /api/me returns TOKEN_EXPIRED for an expired token', async () => {
++  const r = await me(`Bearer ${signToken({ sub: 'u1', exp: nowSec() - 60 })}`);
++  assert.equal(r.status, 401);
++  assert.deepEqual(JSON.parse(r.text), { error: { code: 'TOKEN_EXPIRED', message: 'Token expired' } });
++});
++
++const good = () => signToken({ sub: 'u1', exp: nowSec() + 60 });
++const meCases = {
++  'no header': undefined,
++  basic: 'Basic abc',
++  'bearer no token': 'Bearer',
++  'bad signature': `Bearer ${good()}x`,
++  malformed: 'Bearer abc',
++  'no exp': `Bearer ${signToken({ sub: 'u1' })}`,
++  'no sub': `Bearer ${signToken({ exp: nowSec() + 60 })}`,
++  'two tokens': `Bearer ${good()} extra`,
++  'multi-byte signature': `Bearer ${good().split('.')[0]}.é${'A'.repeat(42)}`,
++};
++for (const [name, header] of Object.entries(meCases)) {
++  test(`GET /api/me (${name}) -> 401 UNAUTHENTICATED`, async () => {
++    const r = await me(header);
++    assert.equal(r.status, 401);
++    assert.deepEqual(JSON.parse(r.text), unauth);
++  });
++}
++
++test('GET /api/me accepts lowercase bearer scheme', async () => {
++  assert.equal((await me(`bearer ${good()}`)).status, 200);
++});
++
++test('POST /api/me falls through to 404', async () => {
++  const r = await get('/api/me', {}, 'POST');
++  assert.equal(r.status, 404);
++});

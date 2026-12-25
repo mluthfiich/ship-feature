@@ -26,15 +26,22 @@ const usage = (message) => new StateError('USAGE', `${message} ${USAGE}`);
 
 // ---- the agent's answer ----
 
-function findTranscript(agentId) {
+// First file named <session id><suffix> among the host's projects, or null.
+function findInSession(suffix) {
   const session = process.env.CLAUDE_CODE_SESSION_ID || '';
   const projects = path.join(process.env.CLAUDE_CONFIG_DIR || path.join(os.homedir(), '.claude'), 'projects');
   if (/^[\w-]+$/.test(session) && fs.existsSync(projects)) {
     for (const project of fs.readdirSync(projects)) {
-      const file = path.join(projects, project, session, 'subagents', `agent-${agentId}.jsonl`);
+      const file = path.join(projects, project, `${session}${suffix}`);
       if (fs.existsSync(file)) return file;
     }
   }
+  return null;
+}
+
+function findTranscript(agentId) {
+  const file = findInSession(path.join(path.sep, 'subagents', `agent-${agentId}.jsonl`));
+  if (file) return file;
   throw new StateError('NO_TRANSCRIPT', `No transcript of agent "${agentId}" in this session. Write docs/task-contract.md by hand and copy the agent's sections unchanged.`);
 }
 
@@ -174,7 +181,12 @@ function saveContract(args) {
   if (oldState === null) {
     const text = `${document}### Workflow State\n\n${seedState(document, readRouting(rest, contract.split('\n'), o.routing), pm, o)}\n`;
     writeWorkflowDoc(o.workspaceDir, 'task-contract.md', text);
-    return { written: true, bytes: Buffer.byteLength(text), ...wf.buildCheckPayload(o.workspaceDir, { compact: true }) };
+    const taskRows = wf.parseContractDependencies(document).tasks.length;
+    return {
+      written: true, bytes: Buffer.byteLength(text), taskRows,
+      ...(taskRows === 0 ? { warning: 'Section 12 has no "Task graph:" rows, so no task is tracked. Ask pm-architect to add them before the approval gate.' } : {}),
+      ...wf.buildCheckPayload(o.workspaceDir, { compact: true }),
+    };
   }
   // A later PM answer: only the body changes. The same agent keeps its row; another one is pass 2 when that pass is planned.
   const has = (name, test) => oldState.agents.some((a) => a.name === name && test(a));
@@ -199,4 +211,4 @@ function main(args) {
   }
 }
 
-module.exports = { USAGE, CONTRACT_HEADINGS, saveContract, main };
+module.exports = { USAGE, CONTRACT_HEADINGS, findInSession, saveContract, main };

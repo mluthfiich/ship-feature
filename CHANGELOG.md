@@ -6,9 +6,24 @@ All notable changes to `ship-feature` are documented in this file.
 
 ## [Unreleased]
 
-### TDD notes reach the reviewers (branch, CI not run)
+### TDD notes reach the reviewers (PR #6)
 - **Added** `workflow-check.js snapshot --note "<text>"` (repeatable), and `SKILL.md` now uses it. `--notes -` needs a pipe into `node`, which limited permissions deny, so in the recorded FULL runs the TDD summaries were left out of the review snapshot or took extra calls. `--notes <file>|-` still works.
 - **Added** the record of a second paid FULL run (`docs/release-evidence.md`, section 8b).
+
+### V5.9: reproducible cache ROI, create-only handoff files (merged in #7, CI passed)
+- **Added** `workflow-check.js timing --runtime`: agent, orchestrator-only and user-wait time, the gap before each agent, and tokens per agent, read from the Claude Code session transcript. No estimates; other hosts get `NOT AVAILABLE`. `benchmark/runtime-timing/` applies it to 21 recorded runs.
+- **Fixed**, after three paid FULL runs (`benchmark/results/native-e2e-f-20261225/`: 2 `PASS`, 1 `FAIL`); three more runs with the fixes all passed (`native-e2e-f-20261225-fixes/`):
+  - The PM and the spec reviewer must now protect what existing exported functions return. In one run `checkToken` went from `null` to an object for a bad token, which would let a forged token through any old `if (checkToken(t))` check, and all reviews passed it.
+  - The PM profile now gives the `Task graph:` row format, and `contract` reports `taskRows` with a warning at 0. The task list had been empty in all three runs.
+  - `FULL` hands agents the contract path. Context packs are only for several workers splitting a long contract; `SKILL.md` and the agent profiles no longer contradict each other.
+  - `qa-isolate.js fingerprint . --temp` needs no path, so no shell variable that permission rules deny.
+  - The native benchmark runner accepts an implementer that is resumed after it finished. A second start before the first one ended is still invalid, and reviews from before the resumed fix are still `STALE`.
+- **Changed** `context-pack.js build --out` and `qa-isolate.js fingerprint --out`: they only create new files. An existing file (a contract, source, another pack, unrelated JSON that merely has `workspaceRoot`/`entries`) or a symlink at the destination is refused, never replaced. Packs are written to a private temp file and published atomically; the receipt's `bytes` and digest come from reading the file back. Re-running with the same `--out` path now fails; use the new `--out-dir <dir>` for a uniquely named file per call. Both refuse a destination inside the workspace.
+- **Changed** the context-pack cache schema to 5 (entries carry `entryDigest`, a checksum, not a signature). Schema-4 entries read as `SCHEMA_MISMATCH` and are rebuilt; there is no migration.
+- **Changed** profiling (`SHIP_FEATURE_PROFILE=1`): `durationMs` is the wall time of the whole call, not the sum of phases, and early validation failures (role, mode, contract, AC, artifact, task graph) also emit a profile with a fixed failure code. No contract text or paths in it. Disabled profiling is still a plain call.
+- **Changed** the local cache benchmark (schema 3): every CLI run, including the cold one, is validated the same way (exit 0, JSON, `ok`, expected cache state, artifact `VERIFIED`, digest and UTF-8 byte count, equivalence with the in-process pack); invalid pairs stay in the raw JSON and out of every statistic; the CLI uses the same contract path as the in-process call (it had printed a temp path, so the two packs differed); verdicts are per role and aggregated, with a MAD-based noise band so a noisy host reads `INCONCLUSIVE`; provenance lists staged, unstaged and untracked files; result files are create-only.
+- **Added** `benchmark/local-cache/comparator-ab.js` (isolated V5.7 vs current comparator A/B) and `benchmark/local-cache/handoff.js` (bytes of inline vs file handoff). Token savings and model cost savings: NOT MEASURED.
+- **Docs**: `SKILL.md` and `references/context-pack.md` describe the pack file lifecycle; `docs/release-evidence.md` §0d is the status of this tree.
 
 ### Fixes from one real FULL run (merged in #5, CI passed)
 - **Fixed** the `pm-architect` profile: it asked for routing rows for "nine agents" without naming them, so the PM invented `security-reviewer` and left out `researcher`. All nine names are now listed.
