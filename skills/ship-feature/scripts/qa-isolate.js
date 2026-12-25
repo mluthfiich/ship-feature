@@ -889,9 +889,9 @@ async function main(argv) {
   if (!cmd || cmd === '-h' || cmd === '--help') {
     console.log([
       'Usage: node qa-isolate.js <command> [args]',
-      '  fingerprint <workspaceDir> [--out <file> | --out-dir <dir>]  Print JSON workspace fingerprint (ignores orchestrator docs files);',
-      '                                             --out creates a new file (never replaces one), --out-dir a uniquely named one,',
-      '                                             both outside the workspace, and print a one-line receipt',
+      '  fingerprint <workspaceDir> [--temp | --out <file> | --out-dir <dir>]  Print JSON workspace fingerprint (ignores orchestrator docs files);',
+      '                                             --out creates a new file (never replaces one), --out-dir a uniquely named one, --temp one in a new private temp folder,',
+      '                                             all outside the workspace, and print a one-line receipt',
       '  verify <before.json> <after.json>          Compare two fingerprints (exit 1 on drift)',
       '  prepare <workspaceDir>                     Create disposable copy and print JSON info',
       '  cleanup <copyDir>                          Safely remove a disposable QA copy',
@@ -901,8 +901,9 @@ async function main(argv) {
   }
 
   if (cmd === 'fingerprint') {
-    const [workspaceDir, flag, outValue, ...extra] = rest;
-    if (!workspaceDir) { console.error('Usage: fingerprint <workspaceDir> [--out <file> | --out-dir <dir>]'); return 1; }
+    const temp = rest[1] === '--temp';
+    const [workspaceDir, flag, outValue, ...extra] = temp ? [rest[0], '--out-dir', path.join(os.tmpdir(), `ship-feature-fp-${crypto.randomUUID()}`), ...rest.slice(2)] : rest;
+    if (!workspaceDir) { console.error('Usage: fingerprint <workspaceDir> [--temp | --out <file> | --out-dir <dir>]'); return 1; }
     if (flag !== undefined && flag !== '--out' && flag !== '--out-dir') { console.error(`Unknown option for fingerprint: ${flag}`); return 1; }
     if (flag !== undefined && (!outValue || outValue.startsWith('--'))) { console.error(`Missing value for ${flag}`); return 1; }
     if (extra.length > 0) { console.error(`Unexpected extra argument for fingerprint: ${extra[0]}`); return 1; }

@@ -181,7 +181,12 @@ function saveContract(args) {
   if (oldState === null) {
     const text = `${document}### Workflow State\n\n${seedState(document, readRouting(rest, contract.split('\n'), o.routing), pm, o)}\n`;
     writeWorkflowDoc(o.workspaceDir, 'task-contract.md', text);
-    return { written: true, bytes: Buffer.byteLength(text), ...wf.buildCheckPayload(o.workspaceDir, { compact: true }) };
+    const taskRows = wf.parseContractDependencies(document).tasks.length;
+    return {
+      written: true, bytes: Buffer.byteLength(text), taskRows,
+      ...(taskRows === 0 ? { warning: 'Section 12 has no "Task graph:" rows, so no task is tracked. Ask pm-architect to add them before the approval gate.' } : {}),
+      ...wf.buildCheckPayload(o.workspaceDir, { compact: true }),
+    };
   }
   // A later PM answer: only the body changes. The same agent keeps its row; another one is pass 2 when that pass is planned.
   const has = (name, test) => oldState.agents.some((a) => a.name === name && test(a));

@@ -1229,7 +1229,7 @@ const sha256Hex = (buf) => crypto.createHash('sha256').update(buf).digest('hex')
 // Real stream-json fields: system/task_started {task_id, run_id, tool_use_id, subagent_type, session_id} and
 // system/task_notification {task_id, status, summary}. If a notification also carries tool_use_id/run_id (not confirmed in a real run), they must
 // equal the start event's; absent ids are never required or invented. The session id is the shared parent session.
-// A lifecycle that cannot be trusted (start without task_id, repeated start, mismatched or repeated terminal event) is recorded in
+// A lifecycle that cannot be trusted (start without task_id, a second start before the first one ended, mismatched or repeated terminal event) is recorded in
 // lifecycleErrors, and such an invocation is never treated as completed.
 function extractSubagentInvocations(rawLines) {
   const byTask = new Map();
@@ -1245,7 +1245,8 @@ function extractSubagentInvocations(rawLines) {
       if (!inv.taskId) inv.lifecycleErrors.push('task_started has no task_id');
       else {
         const prior = byTask.get(inv.taskId);
-        if (prior) for (const i of [prior, inv]) i.lifecycleErrors.push(`task ${inv.taskId} was started more than once`);
+        // A resumed agent keeps its task id: a second start is valid only after the first one ended.
+        if (prior && prior.endSeq === null) for (const i of [prior, inv]) i.lifecycleErrors.push(`task ${inv.taskId} was started more than once`);
         byTask.set(inv.taskId, inv);
       }
       out.push(inv);

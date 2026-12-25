@@ -113,7 +113,7 @@ test('PM and architect must justify new layers and avoid speculative extensibili
 });
 
 test('orchestrator delegates the canonical rules by reference, just-in-time', () => {
-  assert.match(SKILL, /--refs references\/ponytail-rules\.md/, 'workers receive the rules path, not a copy');
+  assert.match(SKILL, /Give each worker the contract path, its task ids, its paths, and `references\/ponytail-rules\.md`/, 'workers receive the rules path, not a copy');
   assert.match(SKILL, /Load references \*\*just-in-time\*\*/);
   assert.match(SKILL, /references\/ponytail-rules\.md` \(simplicity/);
   assert.doesNotMatch(SKILL, /Necessity First/, 'rules are referenced, never duplicated into SKILL.md');

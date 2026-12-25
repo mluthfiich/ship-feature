@@ -88,6 +88,22 @@ test('the contract is saved word for word and the state is seeded from the routi
   assert.ok(!r.stdout.includes('Detail 3.'), 'only a receipt is printed');
 });
 
+test('task rows come from the Task graph block the PM profile prescribes, and a contract without one is reported', () => {
+  const profile = fs.readFileSync(path.join(__dirname, '..', 'skills', 'ship-feature', 'references', 'agent-roles.md'), 'utf8');
+  const example = /`(- T1 \| backend-engineer \|[^`]+)`/.exec(profile)[1];
+  const s = setup(textRun(PM_TEXT.replace(/(## 12\. Atomic tasks\n+)/, `$1Task graph:\n${example}\n\n`)));
+  const r = s.run();
+  assert.equal(r.status, 0, r.stdout);
+  assert.equal(r.json.taskRows, 1);
+  assert.equal(r.json.warning, undefined);
+  assert.match(r.text, /Tasks:\n- T1 \| backend-engineer \| NOT_STARTED \| src\/a\.js, test\/a\.test\.js/);
+  assert.equal(s.state('--phase', 'AWAITING_APPROVAL').action, 'WAIT_FOR_HUMAN_APPROVAL');
+  assert.equal(s.state('--task', 'T1 | COMPLETED').written, true, 'a seeded task can be closed by id');
+  const bare = setup(textRun(PM_TEXT)).run().json;
+  assert.equal(bare.taskRows, 0);
+  assert.match(bare.warning, /Task graph/);
+});
+
 test('the saved contract goes straight to a valid approval gate', () => {
   const s = setup(textRun(PM_TEXT));
   s.run();

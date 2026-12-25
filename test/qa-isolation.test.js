@@ -901,3 +901,21 @@ test('safe-out: a workspace folder named ..x is inside, and the no-hard-link fal
   assert.strictEqual(safeOut.createFile(path.join(base, 'fallback', 'b.txt'), 'partial').code, 'ENOSPC');
   assert.deepStrictEqual(fs.readdirSync(path.join(base, 'fallback')), ['a.txt']);
 });
+
+test('qa-isolate.js fingerprint --temp needs no path: each call writes one file in its own private temp folder', (t) => {
+  const ws = fs.mkdtempSync(path.join(os.tmpdir(), 'sf-fp-ws-'));
+  t.after(() => fs.rmSync(ws, { recursive: true, force: true }));
+  fs.writeFileSync(path.join(ws, 'a.txt'), 'a');
+  const [first, second] = [1, 2].map(() => {
+    const r = runQa('fingerprint', ws, '--temp');
+    assert.strictEqual(r.status, 0, r.stderr);
+    const { out } = JSON.parse(r.stdout);
+    t.after(() => fs.rmSync(path.dirname(out), { recursive: true, force: true }));
+    return out;
+  });
+  assert.notStrictEqual(path.dirname(first), path.dirname(second));
+  assert.ok(!first.startsWith(fs.realpathSync(ws)));
+  if (process.platform !== 'win32') assert.strictEqual(fs.statSync(path.dirname(first)).mode & 0o777, 0o700);
+  assert.strictEqual(runQa('verify', first, second).status, 0);
+  assert.match(runQa('fingerprint', ws, '--temp', 'x').stderr, /Unexpected extra argument/);
+});
