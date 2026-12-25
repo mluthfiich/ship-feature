@@ -12,6 +12,7 @@ const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
 const { spawn, spawnSync } = require('node:child_process');
+const safeOut = require('./safe-out.js');
 
 const COPY_PREFIX = 'ship-feature-qa-';
 const LOG_PREFIX = 'ship-feature-qa-logs-';
@@ -864,32 +865,18 @@ function runIsolated(workspaceDir, command, args = [], opts = {}) {
   });
 }
 
-function nearestExisting(p) {
-  let current = path.resolve(p);
-  while (!fs.existsSync(current) && path.dirname(current) !== current) current = path.dirname(current);
-  return realOrResolved(current);
-}
-
-// The file must sit outside the workspace, or writing it would itself be drift, and it may
-// only replace an earlier fingerprint.
-function writeFingerprintFile(outFile, workspaceDir, result) {
-  if (isSameOrInside(realOrResolved(workspaceDir), nearestExisting(outFile))) {
-    return `--out must be outside the workspace: ${outFile}`;
+// The file must sit outside the workspace, or writing it would itself be drift. It is
+// create-only: an earlier fingerprint (the "before" one) is never replaced while verify
+// still needs it, and unrelated JSON is never touched.
+function writeFingerprintFile({ out, outDir }, workspaceDir, result) {
+  const target = path.resolve(out || outDir);
+  if (safeOut.isSameOrInside(safeOut.realOrResolved(workspaceDir), safeOut.nearestExisting(target))) {
+    return { ok: false, error: `--out must be outside the workspace: ${target}` };
   }
-  try {
-    if (fs.existsSync(outFile)) {
-      let previous = null;
-      try { previous = JSON.parse(fs.readFileSync(outFile, 'utf8')); } catch { /* handled below */ }
-      if (!previous || !previous.workspaceRoot || !previous.entries) {
-        return `Refusing to overwrite ${outFile}: it is not a workspace fingerprint.`;
-      }
-    }
-    fs.mkdirSync(path.dirname(outFile), { recursive: true });
-    fs.writeFileSync(outFile, `${JSON.stringify(result, null, 2)}\n`, 'utf8');
-    return null;
-  } catch (error) {
-    return `Cannot write ${outFile}: ${error.code || error.message}`;
-  }
+  const text = `${JSON.stringify(result, null, 2)}\n`;
+  return out
+    ? safeOut.createFile(target, text)
+    : safeOut.createUniqueFile(target, 'fingerprint', 'workspace', '.json', text);
 }
 
 function parseCli(argv) {
@@ -902,8 +889,9 @@ async function main(argv) {
   if (!cmd || cmd === '-h' || cmd === '--help') {
     console.log([
       'Usage: node qa-isolate.js <command> [args]',
-      '  fingerprint <workspaceDir> [--out <file>]  Print JSON workspace fingerprint (ignores orchestrator docs files);',
-      '                                             --out writes it outside the workspace and prints a one-line receipt',
+      '  fingerprint <workspaceDir> [--out <file> | --out-dir <dir>]  Print JSON workspace fingerprint (ignores orchestrator docs files);',
+      '                                             --out creates a new file (never replaces one), --out-dir a uniquely named one,',
+      '                                             both outside the workspace, and print a one-line receipt',
       '  verify <before.json> <after.json>          Compare two fingerprints (exit 1 on drift)',
       '  prepare <workspaceDir>                     Create disposable copy and print JSON info',
       '  cleanup <copyDir>                          Safely remove a disposable QA copy',
@@ -914,19 +902,19 @@ async function main(argv) {
 
   if (cmd === 'fingerprint') {
     const [workspaceDir, flag, outValue, ...extra] = rest;
-    if (!workspaceDir) { console.error('Usage: fingerprint <workspaceDir> [--out <file>]'); return 1; }
-    if (flag !== undefined && flag !== '--out') { console.error(`Unknown option for fingerprint: ${flag}`); return 1; }
-    if (flag === '--out' && (!outValue || outValue.startsWith('--'))) { console.error('Missing value for --out'); return 1; }
+    if (!workspaceDir) { console.error('Usage: fingerprint <workspaceDir> [--out <file> | --out-dir <dir>]'); return 1; }
+    if (flag !== undefined && flag !== '--out' && flag !== '--out-dir') { console.error(`Unknown option for fingerprint: ${flag}`); return 1; }
+    if (flag !== undefined && (!outValue || outValue.startsWith('--'))) { console.error(`Missing value for ${flag}`); return 1; }
     if (extra.length > 0) { console.error(`Unexpected extra argument for fingerprint: ${extra[0]}`); return 1; }
     const result = fingerprint(workspaceDir);
     if (!outValue) {
       console.log(JSON.stringify(result, null, 2));
       return 0;
     }
-    const out = path.resolve(outValue);
-    const problem = writeFingerprintFile(out, workspaceDir, result);
-    if (problem) { console.error(problem); return 1; }
-    console.log(JSON.stringify({ ok: true, out, fileCount: result.fileCount }));
+    const written = writeFingerprintFile(flag === '--out' ? { out: outValue } : { outDir: outValue }, workspaceDir, result);
+    if (!written.ok) { console.error(written.error); return 1; }
+    // bytes and sha256 describe the file as written and read back.
+    console.log(JSON.stringify({ ok: true, out: written.file, fileCount: result.fileCount, bytes: written.bytes, sha256: written.sha256 }));
     return 0;
   }
   if (cmd === 'verify') {

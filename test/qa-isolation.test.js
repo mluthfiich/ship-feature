@@ -1,6 +1,7 @@
 const { test, after } = require('node:test');
 const assert = require('node:assert');
 const { spawnSync } = require('node:child_process');
+const crypto = require('node:crypto');
 const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
@@ -774,38 +775,129 @@ test('qa-isolate reports honest disposable_workspace_isolation boundaries withou
   assert.match(res.isolation.limitationNote, /untrusted repositories/i);
 });
 
-test('qa-isolate.js fingerprint --out writes files that verify accepts and prints only a one-line receipt', () => {
-  const qaCli = path.join(__dirname, '..', 'skills', 'ship-feature', 'scripts', 'qa-isolate.js');
+const QA_CLI = path.join(__dirname, '..', 'skills', 'ship-feature', 'scripts', 'qa-isolate.js');
+const runQa = (...args) => spawnSync(process.execPath, [QA_CLI, ...args], { encoding: 'utf8' });
+
+test('qa-isolate.js fingerprint --out writes new files that verify accepts and prints one receipt matching the file', () => {
   const { base, ws } = makeWorkspace();
-  const run = (...args) => spawnSync(process.execPath, [qaCli, ...args], { encoding: 'utf8' });
   const [before, after] = ['before.json', 'after.json'].map((name) => path.join(base, 'fp', name));
-  const out = run('fingerprint', ws, '--out', before);
+  const out = runQa('fingerprint', ws, '--out', before);
   assert.strictEqual(out.status, 0, out.stderr);
   assert.strictEqual(out.stdout.trim().split('\n').length, 1);
-  assert.deepStrictEqual(JSON.parse(out.stdout), { ok: true, out: before, fileCount: 2 });
-  assert.strictEqual(run('fingerprint', ws, '--out', after).status, 0);
-  assert.strictEqual(run('verify', before, after).status, 0);
+  const receipt = JSON.parse(out.stdout);
+  const onDisk = fs.readFileSync(before);
+  assert.deepStrictEqual(receipt, {
+    ok: true, out: before, fileCount: 2, bytes: onDisk.length, sha256: crypto.createHash('sha256').update(onDisk).digest('hex'),
+  });
+  if (process.platform !== 'win32') assert.strictEqual(fs.statSync(before).mode & 0o777, 0o600);
+  assert.strictEqual(runQa('fingerprint', ws, '--out', after).status, 0);
+  assert.strictEqual(runQa('verify', before, after).status, 0);
   fs.writeFileSync(path.join(ws, 'src', 'app.js'), 'tampered\n');
-  assert.strictEqual(run('fingerprint', ws, '--out', after).status, 0);
-  assert.strictEqual(run('verify', before, after).status, 1, 'drift is still detected');
+  const drifted = path.join(base, 'fp', 'after-drift.json');
+  assert.strictEqual(runQa('fingerprint', ws, '--out', drifted).status, 0);
+  assert.strictEqual(runQa('verify', before, drifted).status, 1, 'drift is still detected');
+  assert.deepStrictEqual(fs.readdirSync(path.dirname(before)).sort(), ['after-drift.json', 'after.json', 'before.json'], 'no temp file is left behind');
 });
 
-test('qa-isolate.js fingerprint --out fails closed on a target inside the workspace or bad arguments', () => {
-  const qaCli = path.join(__dirname, '..', 'skills', 'ship-feature', 'scripts', 'qa-isolate.js');
+test('qa-isolate.js fingerprint --out never replaces a file: unrelated JSON, an earlier fingerprint, or a lookalike', () => {
   const { base, ws } = makeWorkspace();
-  const foreign = path.join(base, 'notes.json');
-  fs.writeFileSync(foreign, '{"mine":true}', 'utf8');
+  const unrelated = path.join(base, 'notes.json');
+  fs.writeFileSync(unrelated, '{"mine":true}', 'utf8');
+  const lookalike = path.join(base, 'lookalike.json');
+  fs.writeFileSync(lookalike, JSON.stringify({ workspaceRoot: 'x', entries: [], mine: true }), 'utf8');
+  const before = path.join(base, 'before.json');
+  assert.strictEqual(runQa('fingerprint', ws, '--out', before).status, 0);
+  const beforeText = fs.readFileSync(before, 'utf8');
+  for (const target of [unrelated, lookalike, before]) {
+    const snapshot = fs.readFileSync(target, 'utf8');
+    const res = runQa('fingerprint', ws, '--out', target);
+    assert.strictEqual(res.status, 1, target);
+    assert.strictEqual(res.stdout, '');
+    assert.match(res.stderr, /Refusing to overwrite/);
+    assert.strictEqual(fs.readFileSync(target, 'utf8'), snapshot);
+  }
+  assert.strictEqual(fs.readFileSync(before, 'utf8'), beforeText, 'the before fingerprint survives a second run until verification is done');
+});
+
+test('qa-isolate.js fingerprint --out refuses symlink destinations and leaves their targets alone', (t) => {
+  const { base, ws } = makeWorkspace();
+  const victim = path.join(base, 'victim.json');
+  fs.writeFileSync(victim, '{"keep":1}', 'utf8');
+  const link = path.join(base, 'link.json');
+  const dangling = path.join(base, 'dangling.json');
+  try {
+    fs.symlinkSync(victim, link);
+    fs.symlinkSync(path.join(base, 'nowhere.json'), dangling);
+  } catch (error) {
+    t.skip(`symlinks unavailable: ${error.code}`);
+    return;
+  }
+  for (const target of [link, dangling]) {
+    const res = runQa('fingerprint', ws, '--out', target);
+    assert.strictEqual(res.status, 1, target);
+    assert.match(res.stderr, /symbolic link/);
+  }
+  assert.strictEqual(fs.readFileSync(victim, 'utf8'), '{"keep":1}');
+  assert.strictEqual(fs.existsSync(path.join(base, 'nowhere.json')), false);
+});
+
+test('qa-isolate.js fingerprint --out and --out-dir stay outside the workspace and fail closed on bad arguments or write errors', () => {
+  const { base, ws } = makeWorkspace();
+  const blocker = path.join(base, 'a-file');
+  fs.writeFileSync(blocker, 'x', 'utf8');
   for (const [args, pattern] of [
     [[ws, '--out', path.join(ws, 'fp.json')], /outside the workspace/],
-    [[ws, '--out', foreign], /not a workspace fingerprint/],
+    [[ws, '--out-dir', path.join(ws, 'new-dir')], /outside the workspace/],
     [[ws, '--out'], /Missing value for --out/],
+    [[ws, '--out-dir'], /Missing value for --out-dir/],
     [[ws, '--bogus'], /Unknown option for fingerprint/],
+    [[ws, '--out', path.join(base, 'a.json'), 'extra'], /Unexpected extra argument/],
+    [[ws, '--out', path.join(blocker, 'fp.json')], /Cannot (write|inspect)/],
   ]) {
-    const res = spawnSync(process.execPath, [qaCli, 'fingerprint', ...args], { encoding: 'utf8' });
+    const res = runQa('fingerprint', ...args);
     assert.strictEqual(res.status, 1, args.join(' '));
     assert.strictEqual(res.stdout, '');
     assert.match(res.stderr, pattern);
   }
-  assert.strictEqual(fs.existsSync(path.join(ws, 'fp.json')), false);
-  assert.strictEqual(fs.readFileSync(foreign, 'utf8'), '{"mine":true}');
+  assert.deepStrictEqual(fs.readdirSync(ws).sort(), ['src', 'untracked-note.txt'], 'the workspace gained no file');
+  assert.strictEqual(fs.existsSync(path.join(ws, 'new-dir')), false);
+  assert.strictEqual(fs.existsSync(path.join(base, 'a.json')), false);
+});
+
+test('qa-isolate.js fingerprint --out-dir creates a unique file each time, verify accepts them, and cleanup removes only those', () => {
+  const { base, ws } = makeWorkspace();
+  const dir = path.join(base, 'fps');
+  const first = JSON.parse(runQa('fingerprint', ws, '--out-dir', dir).stdout);
+  const second = JSON.parse(runQa('fingerprint', ws, '--out-dir', dir).stdout);
+  assert.notStrictEqual(first.out, second.out);
+  assert.match(path.basename(first.out), /^fingerprint-workspace-[0-9a-f]{8}\.json$/);
+  assert.strictEqual(runQa('verify', first.out, second.out).status, 0);
+  const bystander = path.join(dir, 'user-file.txt');
+  fs.writeFileSync(bystander, 'not ours', 'utf8');
+  for (const own of [first.out, second.out]) fs.unlinkSync(own);
+  assert.deepStrictEqual(fs.readdirSync(dir), ['user-file.txt'], 'only the two own files were removed');
+});
+
+test('safe-out: a workspace folder named ..x is inside, and the no-hard-link fallback never replaces or leaves a partial file', (t) => {
+  const safeOut = require('../skills/ship-feature/scripts/safe-out.js');
+  const { base, ws } = makeWorkspace();
+  fs.mkdirSync(path.join(ws, '..packs'));
+  const res = runQa('fingerprint', ws, '--out-dir', path.join(ws, '..packs'));
+  assert.strictEqual(res.status, 1);
+  assert.match(res.stderr, /outside the workspace/);
+  assert.deepStrictEqual(fs.readdirSync(path.join(ws, '..packs')), []);
+
+  t.mock.method(fs, 'linkSync', () => { throw Object.assign(new Error('no links'), { code: 'EPERM' }); });
+  const dest = path.join(base, 'fallback', 'a.txt');
+  assert.strictEqual(safeOut.createFile(dest, 'one').ok, true);
+  assert.strictEqual(safeOut.createFile(dest, 'two').code, 'EEXIST');
+  assert.strictEqual(fs.readFileSync(dest, 'utf8'), 'one');
+
+  const realWrite = fs.writeFileSync;
+  t.mock.method(fs, 'writeFileSync', (target, ...rest) => {
+    if (typeof target === 'number') { fs.writeSync(target, 'par'); throw Object.assign(new Error('disk full'), { code: 'ENOSPC' }); }
+    return realWrite(target, ...rest);
+  });
+  assert.strictEqual(safeOut.createFile(path.join(base, 'fallback', 'b.txt'), 'partial').code, 'ENOSPC');
+  assert.deepStrictEqual(fs.readdirSync(path.join(base, 'fallback')), ['a.txt']);
 });

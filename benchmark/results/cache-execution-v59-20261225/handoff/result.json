@@ -1,0 +1,339 @@
+{
+  "schemaVersion": 1,
+  "benchmark": "context-handoff-efficiency",
+  "generatedAt": "2026-12-25T01:44:24.216Z",
+  "command": "node benchmark/local-cache/handoff.js --out-dir benchmark/results/cache-execution-v59-20261225/handoff",
+  "source": {
+    "headCommit": "80920b64b75f3d52fe3f4ccbb581dfc17c6a7ef3",
+    "branch": "v59/cache-handoff",
+    "workingTreeDirty": true,
+    "stagedFiles": [],
+    "unstagedFiles": [
+      "CHANGELOG.md",
+      "benchmark/local-cache/README.md",
+      "benchmark/local-cache/run.js",
+      "skills/ship-feature/SKILL.md",
+      "skills/ship-feature/references/context-pack.md",
+      "skills/ship-feature/scripts/context-pack.js",
+      "skills/ship-feature/scripts/qa-isolate.js",
+      "test/context-pack.test.js",
+      "test/install.test.js",
+      "test/local-cache-benchmark.test.js",
+      "test/manifests.test.js",
+      "test/qa-isolation.test.js"
+    ],
+    "untrackedFiles": [
+      "benchmark/local-cache/comparator-ab.js",
+      "benchmark/local-cache/handoff.js",
+      "skills/ship-feature/scripts/safe-out.js"
+    ],
+    "sourceDiffSha256": "38af92ab48445560057b3fedc045648f08816a4f52a3a3e3020650c19972ca49",
+    "untrackedSha256": "d88f96d0ce3e6a71a6a07bf2380d91f2ae32157f587fd97faf7743844947065a",
+    "benchmarkRunnerSha256": "7e6c1e1614bff83aced29b7080ebb5e92622d2326b37031c7fe67f09c55edff0",
+    "generatorSha256": "sha256:a5f04aed621725d29acfbaba2beba50915a314ff7f8bc529aa47955917463c79",
+    "label": "DIRTY_WORKTREE_RUN",
+    "excludedFromIdentity": "benchmark/results/"
+  },
+  "environment": {
+    "node": "v24.22.1",
+    "platform": "darwin",
+    "arch": "arm64",
+    "osRelease": "27.3.0",
+    "cpuModel": "Apple M4",
+    "cpuCount": 10,
+    "totalMemoryBytes": 17179869184
+  },
+  "labels": {
+    "tokenSavings": "Token savings: NOT MEASURED",
+    "modelCostSavings": "Model cost savings: NOT MEASURED",
+    "agentOrchestrationLatency": "Agent orchestration latency: NOT AVAILABLE FROM RUNTIME"
+  },
+  "rows": [
+    {
+      "fixture": "small",
+      "role": "backend",
+      "markdownBytes": 2254,
+      "inlineStdoutBytes": 2254,
+      "receiptStdoutBytes": 325,
+      "fileBytes": 2254,
+      "receiptMatchesFile": true,
+      "generationMsInline": 30.2,
+      "generationMsToFile": 30.567,
+      "outputChannelBytesSaved": 1929,
+      "outputChannelReductionPercent": 85.581
+    },
+    {
+      "fixture": "small",
+      "role": "frontend",
+      "markdownBytes": 2108,
+      "inlineStdoutBytes": 2108,
+      "receiptStdoutBytes": 327,
+      "fileBytes": 2108,
+      "receiptMatchesFile": true,
+      "generationMsInline": 29.984,
+      "generationMsToFile": 29.178,
+      "outputChannelBytesSaved": 1781,
+      "outputChannelReductionPercent": 84.488
+    },
+    {
+      "fixture": "small",
+      "role": "reviewer",
+      "markdownBytes": 2291,
+      "inlineStdoutBytes": 2291,
+      "receiptStdoutBytes": 327,
+      "fileBytes": 2291,
+      "receiptMatchesFile": true,
+      "generationMsInline": 29.236,
+      "generationMsToFile": 28.64,
+      "outputChannelBytesSaved": 1964,
+      "outputChannelReductionPercent": 85.727
+    },
+    {
+      "fixture": "small",
+      "role": "qa",
+      "markdownBytes": 1898,
+      "inlineStdoutBytes": 1898,
+      "receiptStdoutBytes": 315,
+      "fileBytes": 1898,
+      "receiptMatchesFile": true,
+      "generationMsInline": 28.685,
+      "generationMsToFile": 30.131,
+      "outputChannelBytesSaved": 1583,
+      "outputChannelReductionPercent": 83.404
+    },
+    {
+      "fixture": "small",
+      "role": "specialist",
+      "markdownBytes": 1648,
+      "inlineStdoutBytes": 1648,
+      "receiptStdoutBytes": 331,
+      "fileBytes": 1648,
+      "receiptMatchesFile": true,
+      "generationMsInline": 28.266,
+      "generationMsToFile": 29.082,
+      "outputChannelBytesSaved": 1317,
+      "outputChannelReductionPercent": 79.915
+    },
+    {
+      "fixture": "typical",
+      "role": "backend",
+      "markdownBytes": 4375,
+      "inlineStdoutBytes": 4375,
+      "receiptStdoutBytes": 327,
+      "fileBytes": 4375,
+      "receiptMatchesFile": true,
+      "generationMsInline": 28.173,
+      "generationMsToFile": 29.564,
+      "outputChannelBytesSaved": 4048,
+      "outputChannelReductionPercent": 92.526
+    },
+    {
+      "fixture": "typical",
+      "role": "frontend",
+      "markdownBytes": 4275,
+      "inlineStdoutBytes": 4275,
+      "receiptStdoutBytes": 329,
+      "fileBytes": 4275,
+      "receiptMatchesFile": true,
+      "generationMsInline": 30.499,
+      "generationMsToFile": 31.663,
+      "outputChannelBytesSaved": 3946,
+      "outputChannelReductionPercent": 92.304
+    },
+    {
+      "fixture": "typical",
+      "role": "reviewer",
+      "markdownBytes": 4835,
+      "inlineStdoutBytes": 4835,
+      "receiptStdoutBytes": 329,
+      "fileBytes": 4835,
+      "receiptMatchesFile": true,
+      "generationMsInline": 29.64,
+      "generationMsToFile": 29.547,
+      "outputChannelBytesSaved": 4506,
+      "outputChannelReductionPercent": 93.195
+    },
+    {
+      "fixture": "typical",
+      "role": "qa",
+      "markdownBytes": 3705,
+      "inlineStdoutBytes": 3705,
+      "receiptStdoutBytes": 317,
+      "fileBytes": 3705,
+      "receiptMatchesFile": true,
+      "generationMsInline": 28.123,
+      "generationMsToFile": 28.723,
+      "outputChannelBytesSaved": 3388,
+      "outputChannelReductionPercent": 91.444
+    },
+    {
+      "fixture": "typical",
+      "role": "specialist",
+      "markdownBytes": 2460,
+      "inlineStdoutBytes": 2460,
+      "receiptStdoutBytes": 333,
+      "fileBytes": 2460,
+      "receiptMatchesFile": true,
+      "generationMsInline": 29.268,
+      "generationMsToFile": 28.989,
+      "outputChannelBytesSaved": 2127,
+      "outputChannelReductionPercent": 86.463
+    },
+    {
+      "fixture": "large",
+      "role": "backend",
+      "markdownBytes": 5563,
+      "inlineStdoutBytes": 5563,
+      "receiptStdoutBytes": 325,
+      "fileBytes": 5563,
+      "receiptMatchesFile": true,
+      "generationMsInline": 29.921,
+      "generationMsToFile": 30.963,
+      "outputChannelBytesSaved": 5238,
+      "outputChannelReductionPercent": 94.158
+    },
+    {
+      "fixture": "large",
+      "role": "frontend",
+      "markdownBytes": 5412,
+      "inlineStdoutBytes": 5412,
+      "receiptStdoutBytes": 327,
+      "fileBytes": 5412,
+      "receiptMatchesFile": true,
+      "generationMsInline": 29.412,
+      "generationMsToFile": 30.243,
+      "outputChannelBytesSaved": 5085,
+      "outputChannelReductionPercent": 93.958
+    },
+    {
+      "fixture": "large",
+      "role": "reviewer",
+      "markdownBytes": 6565,
+      "inlineStdoutBytes": 6565,
+      "receiptStdoutBytes": 327,
+      "fileBytes": 6565,
+      "receiptMatchesFile": true,
+      "generationMsInline": 28.659,
+      "generationMsToFile": 29.759,
+      "outputChannelBytesSaved": 6238,
+      "outputChannelReductionPercent": 95.019
+    },
+    {
+      "fixture": "large",
+      "role": "qa",
+      "markdownBytes": 4169,
+      "inlineStdoutBytes": 4169,
+      "receiptStdoutBytes": 315,
+      "fileBytes": 4169,
+      "receiptMatchesFile": true,
+      "generationMsInline": 27.922,
+      "generationMsToFile": 29.784,
+      "outputChannelBytesSaved": 3854,
+      "outputChannelReductionPercent": 92.444
+    },
+    {
+      "fixture": "large",
+      "role": "specialist",
+      "markdownBytes": 3318,
+      "inlineStdoutBytes": 3318,
+      "receiptStdoutBytes": 331,
+      "fileBytes": 3318,
+      "receiptMatchesFile": true,
+      "generationMsInline": 28.732,
+      "generationMsToFile": 29.491,
+      "outputChannelBytesSaved": 2987,
+      "outputChannelReductionPercent": 90.024
+    }
+  ],
+  "fingerprints": [
+    {
+      "fixture": "small",
+      "inlineStdoutBytes": 715,
+      "receiptStdoutBytes": 244,
+      "fileBytes": 715,
+      "receiptMatchesFile": true,
+      "generationMsInline": 27.476,
+      "generationMsToFile": 29.157
+    },
+    {
+      "fixture": "typical",
+      "inlineStdoutBytes": 719,
+      "receiptStdoutBytes": 246,
+      "fileBytes": 719,
+      "receiptMatchesFile": true,
+      "generationMsInline": 26.806,
+      "generationMsToFile": 27.434
+    },
+    {
+      "fixture": "large",
+      "inlineStdoutBytes": 717,
+      "receiptStdoutBytes": 244,
+      "fileBytes": 717,
+      "receiptMatchesFile": true,
+      "generationMsInline": 26.069,
+      "generationMsToFile": 28.693
+    }
+  ],
+  "totals": {
+    "packs": 15,
+    "inlineStdoutBytes": 54876,
+    "receiptStdoutBytes": 4885
+  },
+  "waveModel": {
+    "description": "one wave of 3 agents sharing one pack for the typical fixture, per role",
+    "agents": 3,
+    "packInvocationsInline": 1,
+    "packInvocationsViaFile": 1,
+    "packRebuildsAvoidedByCache": 0,
+    "orchestratorOutputBytesInline": [
+      {
+        "role": "backend",
+        "bytes": 4375
+      },
+      {
+        "role": "frontend",
+        "bytes": 4275
+      },
+      {
+        "role": "reviewer",
+        "bytes": 4835
+      },
+      {
+        "role": "qa",
+        "bytes": 3705
+      },
+      {
+        "role": "specialist",
+        "bytes": 2460
+      }
+    ],
+    "orchestratorOutputBytesViaFile": [
+      {
+        "role": "backend",
+        "bytes": 327
+      },
+      {
+        "role": "frontend",
+        "bytes": 329
+      },
+      {
+        "role": "reviewer",
+        "bytes": 329
+      },
+      {
+        "role": "qa",
+        "bytes": 317
+      },
+      {
+        "role": "specialist",
+        "bytes": 333
+      }
+    ],
+    "note": "Inline, the pack text passes through the orchestrator once and is then copied into each agent prompt; via a file the orchestrator sees only the receipt and each agent reads the file. Whether agents re-read costs model tokens is not measured here."
+  },
+  "limitations": [
+    "Bytes and milliseconds of local processes only; nothing here counts tokens or model cost.",
+    "The reduction is of the orchestrator output channel, not of what an agent ultimately reads.",
+    "One host and one Node version; other platforms: NOT RUN."
+  ]
+}

@@ -8,6 +8,7 @@
 const crypto = require('node:crypto');
 const fs = require('node:fs');
 const path = require('node:path');
+const safeOut = require('./safe-out.js');
 
 const ROLE_SECTIONS = {
   backend: [1, 2, 3, 4, 5, 6, 7, 8, 10, 11, 12, 13, 14],
@@ -34,7 +35,8 @@ const DEFAULT_ROLE_MAX_BYTES = {
   qa: 16000,
   specialist: 12000,
 };
-const CACHE_SCHEMA_VERSION = 4;
+// 5: entries carry entryDigest. Schema-4 entries read as SCHEMA_MISMATCH and are rebuilt; there is no migration.
+const CACHE_SCHEMA_VERSION = 5;
 const GENERATOR_VERSION = 'context-pack-v4';
 const VALID_ARTIFACT_KINDS = new Set(['research-report', 'ui-ux-spec', 'seo-spec']);
 const VALID_ARTIFACT_STATUSES = new Set(['NOT_STARTED', 'IN_PROGRESS', 'COMPLETED', 'BLOCKED', 'NOT_APPLICABLE', 'FAILED', 'INTERRUPTED']);
@@ -74,7 +76,8 @@ const USAGE = [
   '  --compact             Elide NOT_APPLICABLE/None sections, normalize blank lines, and filter Task graph to role tasks',
   '  --max-bytes <N>       Soft byte budget; defaults to role budget and reports budgetExceeded/budgetStatus in --json output',
   '  --cache-dir <dir>     Deprecated: revision-keyed pack cache kept for compatibility; it does not make builds faster',
-  '  --out <file>          Write the pack to <file> and print a one-line JSON receipt instead of the pack',
+  '  --out <file>          Create <file> (it must not exist) and print a one-line JSON receipt instead of the pack',
+  '  --out-dir <dir>       Create a uniquely named pack file in <dir> and print the same receipt',
   '  --json                Emit structured JSON with markdown, UTF-8 bytes, bytesSaved, budgetBytes, cacheHit, and sha256',
   'Prints a markdown context pack to stdout by default. Workers, reviewers, and QA',
   'keep sections 10 and 13 for AC traceability; specialist packs include sections 1-5.',
@@ -96,21 +99,28 @@ function profilePhase(name, fn) {
   const result = fn();
   return { result, ms: performance.now() - start };
 }
-function emitProfile(entry, phases) {
-  if (!PROFILE_ENABLED) return;
-  const durationMs = Object.values(phases).reduce((sum, v) => sum + v, 0);
+// Wall time of the whole call, measured on its own: phases cover only the steps that ran,
+// so their sum is not the total. Failures report only a fixed code, never contract text or paths.
+function emitProfile(result, phases, durationMs) {
+  const failed = !result || result.ok !== true;
   process.stderr.write(JSON.stringify({
     schemaVersion: 1,
     command: 'context-pack-build',
+    ok: !failed,
+    ...(failed ? { failure: failureCode(result) } : {}),
     durationMs: Math.round(durationMs * 1000) / 1000,
     phases: Object.fromEntries(Object.entries(phases).map(([k, v]) => [k, Math.round(v * 1000) / 1000])),
     cache: {
-      enabled: entry.cacheEnabled,
-      hit: entry.cacheHit,
-      missReason: entry.cacheMissReason,
-      writeStatus: entry.cacheWriteStatus,
+      enabled: Boolean(result && result.cacheEnabled),
+      hit: Boolean(result && result.cacheHit),
+      missReason: result ? result.cacheMissReason || null : null,
+      writeStatus: result ? result.cacheWriteStatus || null : null,
     },
   }) + '\n');
+}
+
+function failureCode(result) {
+  return (result && result.code) || (result && result.error ? 'INVALID' : 'EXCEPTION');
 }
 
 // Bind cache entries to the exact generator implementation, so an output-semantics
@@ -898,7 +908,7 @@ function writeCacheEntryAtomic(cacheFile, entry) {
   }
 }
 
-function buildContextPack({
+function buildContextPackImpl({
   role,
   contractText,
   contractPath = 'docs/task-contract.md',
@@ -912,17 +922,16 @@ function buildContextPack({
   compact = undefined,
   maxBytes = 0,
   cacheDir = '',
-}) {
+}, phases) {
   const resolvedRole = normalizeRole(role);
   if (!resolvedRole) {
-    return { ok: false, error: `Unknown role "${role || ''}". Use ${ROLES.join(', ')}.` };
+    return { ok: false, code: 'UNKNOWN_ROLE', error: `Unknown role "${role || ''}". Use ${ROLES.join(', ')}.` };
   }
   role = resolvedRole;
-  const phases = {};
   if (mode !== '' && mode !== undefined && mode !== null) {
     const normArgMode = String(mode).trim().toLowerCase();
     if (!VALID_MODES.has(normArgMode)) {
-      return { ok: false, error: `Invalid mode "${mode}". Use lean, standard, or full.` };
+      return { ok: false, code: 'INVALID_MODE', error: `Invalid mode "${mode}". Use lean, standard, or full.` };
     }
   }
   const dedupedPaths = listOption(paths);
@@ -934,12 +943,12 @@ function buildContextPack({
   const sections = sectionsResult.result;
   phases.contractParsingMs = sectionsResult.ms;
   if (sections.size < 15) {
-    return { ok: false, error: `Contract must have 15 numbered sections; found ${sections.size}.` };
+    return { ok: false, code: 'CONTRACT_INVALID', error: `Contract must have 15 numbered sections; found ${sections.size}.` };
   }
   const wanted = ROLE_SECTIONS[role];
   const missing = wanted.filter((number) => !sections.has(number));
   if (missing.length > 0) {
-    return { ok: false, error: `Contract is missing section(s) ${missing.join(', ')} required for role ${role}.` };
+    return { ok: false, code: 'CONTRACT_INVALID', error: `Contract is missing section(s) ${missing.join(', ')} required for role ${role}.` };
   }
 
   const stateResult = profilePhase('stateSummaryMs', () => stateSummary(contractText));
@@ -947,7 +956,7 @@ function buildContextPack({
   phases.stateSummaryMs = stateResult.ms;
   const rawContractMode = state.Mode ? state.Mode.split(/[\s|]+/)[0].trim().toLowerCase() : '';
   if (!mode && rawContractMode && !VALID_MODES.has(rawContractMode)) {
-    return { ok: false, error: `Invalid contract Mode "${state.Mode}". Use lean, standard, or full.` };
+    return { ok: false, code: 'INVALID_MODE', error: `Invalid contract Mode "${state.Mode}". Use lean, standard, or full.` };
   }
   const effectiveMode = String(mode || rawContractMode || 'standard').trim().toLowerCase();
   const useCompact = compact === true ? true : (compact === false ? false : effectiveMode === 'lean');
@@ -962,7 +971,7 @@ function buildContextPack({
   const focusIds = [...new Set(listOption(focus).map((id) => id.toUpperCase()))];
   const missingFocus = focusIds.filter((id) => !criteria.has(id));
   if (missingFocus.length > 0) {
-    return { ok: false, error: `Focus acceptance criteria not found in contract sections 10 and 13: ${missingFocus.join(', ')}` };
+    return { ok: false, code: 'AC_NOT_FOUND', error: `Focus acceptance criteria not found in contract sections 10 and 13: ${missingFocus.join(', ')}` };
   }
 
   // Fail-closed artifact verification happens before any cache lookup, so an invalid
@@ -970,7 +979,7 @@ function buildContextPack({
   const reuseInfoResult = profilePhase('artifactValidationMs', () => extractReusableArtifacts(contractText, workspaceDir));
   const reuseInfo = reuseInfoResult.result;
   phases.artifactValidationMs = reuseInfoResult.ms;
-  if (!reuseInfo.ok) return { ok: false, error: reuseInfo.error };
+  if (!reuseInfo.ok) return { ok: false, code: 'ARTIFACT_INVALID', error: reuseInfo.error };
 
   // Validate the task graph whenever section 12 contains task rows/header, even
   // without --task (compact backend/frontend filtering also depends on it).
@@ -980,9 +989,9 @@ function buildContextPack({
     const graphResult = profilePhase('taskGraphValidationMs', () => parseTaskGraphSection(section12.body));
     parsedGraph = graphResult.result;
     phases.taskGraphValidationMs = graphResult.ms;
-    if (!parsedGraph.ok) return { ok: false, error: parsedGraph.error };
+    if (!parsedGraph.ok) return { ok: false, code: 'TASK_GRAPH_INVALID', error: parsedGraph.error };
   } else if (requestedTasks.length > 0) {
-    return { ok: false, error: 'TASK_GRAPH_INVALID: --task requested but contract section 12 is missing. No context filtering was applied.' };
+    return { ok: false, code: 'TASK_GRAPH_INVALID', error: 'TASK_GRAPH_INVALID: --task requested but contract section 12 is missing. No context filtering was applied.' };
   }
 
   let taskFilterResult = null;
@@ -991,7 +1000,7 @@ function buildContextPack({
     const filterResult = profilePhase('taskGraphFilterMs', () => filterTaskGraphForRole(section12.body, role, requestedTasks, parsedGraph));
     taskFilterResult = filterResult.result;
     phases.taskGraphFilterMs = filterResult.ms;
-    if (!taskFilterResult.ok) return { ok: false, error: taskFilterResult.error };
+    if (!taskFilterResult.ok) return { ok: false, code: 'TASK_GRAPH_INVALID', error: taskFilterResult.error };
   }
   const effectivePaths = dedupedPaths.length > 0
     ? dedupedPaths
@@ -1045,7 +1054,6 @@ function buildContextPack({
           markdownDigest: cacheRead.entry.markdownDigest,
           cacheWriteStatus: 'HIT',
         };
-        emitProfile(hitEntry, phases);
         return hitEntry;
       }
       cacheMissReason = cacheRead.reason;
@@ -1097,7 +1105,7 @@ function buildContextPack({
         output.push(compactWhitespace(fullBody));
       }
     } else if (number === 12 && wantsTaskGraphFilter) {
-      if (!taskFilterResult) return { ok: false, error: 'TASK_GRAPH_INVALID: task graph filtering unavailable.' };
+      if (!taskFilterResult) return { ok: false, code: 'TASK_GRAPH_INVALID', error: 'TASK_GRAPH_INVALID: task graph filtering unavailable.' };
       output.push(useCompact ? compactWhitespace(taskFilterResult.text) : taskFilterResult.text);
     } else if (number === 13 && adaptiveAcIds.length > 0 && (requestedTasks.length > 0 || useCompact)) {
       const filteredAc = filterAcceptanceCriteria(fullBody, adaptiveAcIds, contractPath);
@@ -1199,7 +1207,22 @@ function buildContextPack({
       result.cacheWriteStatus = writeStatus;
     }
   }
-  emitProfile(result, phases);
+  return result;
+}
+
+// Disabled profiling is a plain call: no timer, no extra object work.
+function buildContextPack(args) {
+  if (!PROFILE_ENABLED) return buildContextPackImpl(args, {});
+  const phases = {};
+  const start = performance.now();
+  let result;
+  try {
+    result = buildContextPackImpl(args, phases);
+  } catch (error) {
+    emitProfile(null, phases, performance.now() - start);
+    throw error;
+  }
+  emitProfile(result, phases, performance.now() - start);
   return result;
 }
 
@@ -1222,6 +1245,7 @@ function parseArgs(argv) {
     maxBytes: 0,
     cacheDir: '',
     out: '',
+    outDir: '',
     json: false,
   };
   for (let index = 0; index < rest.length; index += 1) {
@@ -1243,6 +1267,7 @@ function parseArgs(argv) {
     else if (token === '--max-bytes' && value) { options.maxBytes = Number(value); index += 1; }
     else if (token === '--cache-dir' && value) { options.cacheDir = value; index += 1; }
     else if (token === '--out' && value) { options.out = value; index += 1; }
+    else if (token === '--out-dir' && value) { options.outDir = value; index += 1; }
     else if (token === '--json') { options.json = true; }
     else if (token === '-h' || token === '--help') { options.help = true; }
     else { options.unknown = token; break; }
@@ -1250,18 +1275,17 @@ function parseArgs(argv) {
   return options;
 }
 
-// Only ever replaces an earlier pack, so a mistyped --out cannot overwrite the contract or source.
-function writePackFile(outFile, markdown) {
-  if (fs.existsSync(outFile) && !(fs.statSync(outFile).isFile() && fs.readFileSync(outFile, 'utf8').startsWith('# Context pack: '))) {
-    return `Refusing to overwrite ${outFile}: it is not a context pack.`;
+// Create-only: a pack never replaces anything, so a mistyped --out cannot hit the contract,
+// source or another document, and a file one agent is reading is never rewritten under it.
+// A destination inside the workspace is refused for the same reason the QA fingerprint is.
+function writePackFile({ out, outDir, role, markdown, workspaceDir }) {
+  const target = out ? path.resolve(out) : path.resolve(outDir);
+  if (workspaceDir && safeOut.isSameOrInside(safeOut.realOrResolved(workspaceDir), safeOut.nearestExisting(target))) {
+    return { ok: false, error: `Refusing ${target}: it is inside the workspace.` };
   }
-  try {
-    fs.mkdirSync(path.dirname(outFile), { recursive: true });
-    fs.writeFileSync(outFile, markdown, 'utf8');
-    return null;
-  } catch (error) {
-    return `Cannot write ${outFile}: ${error.code || error.message}`;
-  }
+  return out
+    ? safeOut.createFile(target, markdown)
+    : safeOut.createUniqueFile(target, 'context-pack', role, '.md', markdown);
 }
 
 const VALID_DAILY_PROFILES = new Set(['QUICK', 'COORDINATED', 'FULL']);
@@ -1395,6 +1419,10 @@ function main(argv) {
     console.error('Invalid --max-bytes value.');
     return 1;
   }
+  if (options.out && options.outDir) {
+    console.error('Use either --out <file> or --out-dir <dir>, not both.');
+    return 1;
+  }
   const contractFull = path.resolve(options.contract);
   if (!fs.existsSync(contractFull)) {
     console.error(`Contract not found: ${options.contract}`);
@@ -1419,15 +1447,15 @@ function main(argv) {
     console.error(result.error);
     return 1;
   }
-  if (options.out) {
-    const out = path.resolve(options.out);
-    const problem = writePackFile(out, result.markdown);
-    if (problem) {
-      console.error(problem);
+  if (options.out || options.outDir) {
+    const written = writePackFile({ out: options.out, outDir: options.outDir, role: result.role, markdown: result.markdown, workspaceDir: options.workspaceDir });
+    if (!written.ok) {
+      console.error(written.error);
       return 1;
     }
-    const { role, bytes, sha256, budgetStatus, artifactStatus } = result;
-    console.log(JSON.stringify({ ok: true, role, out, bytes, sha256, budgetStatus, artifactStatus }));
+    const { role, budgetStatus, artifactStatus } = result;
+    // bytes and sha256 describe the file as written and read back, not the in-memory pack.
+    console.log(JSON.stringify({ ok: true, role, out: written.file, bytes: written.bytes, sha256: written.sha256.slice(0, 12), budgetStatus, artifactStatus, markdownDigest: `sha256:${written.sha256}` }));
   } else if (options.json) {
     console.log(JSON.stringify(result, null, 2));
   } else {
