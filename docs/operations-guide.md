@@ -164,6 +164,8 @@ User project files and `docs/task-contract.md` are never deleted automatically.
 | Antigravity, inside a session | `NOT AVAILABLE` | `NOT AVAILABLE`: the [hooks page](https://antigravity.google/docs/hooks) documents where `transcript.jsonl` is and a `modelName` field, but no token field | `NOT AVAILABLE` | `NOT AVAILABLE` |
 | Antigravity CLI, headless (`agy -p --output-format json` or `stream-json`) | Run and step duration ([documented](https://antigravity.google/docs/cli/headless), recorded in this repository); time per agent not verified | Input, output, thinking and total (documented, recorded); split per agent not verified | Read only; whether it is part of the input is `UNVERIFIED` (one recorded run has more cache reads than input) | `NOT AVAILABLE`: no such field |
 
+On Claude Code, `contextPacks` counts only what the transcript proves. `status: PARTIAL` means that some command may have built a pack (`unknown`) or some agent may have read one (`filesReadUnverified`), so a 0 next to it does not mean "none". On the Antigravity CLI, steps are not agents: usage per step is never reported as usage per agent.
+
 No Antigravity transcript parser is shipped, because the content of that file is not documented. The official pages were read on 2026-12-25; the recorded Antigravity runs are from CLI 1.5.32 and 1.6.0. Token counts are never derived from bytes, characters or prompt length.
 
 ---

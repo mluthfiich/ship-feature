@@ -74,7 +74,7 @@ test('timing --runtime: splits a run into agent, orchestrator and user-wait time
   assert.deepEqual(j.gaps.map((g) => [g.after, g.before, g.orchestratorMs, g.userWaitMs]), [
     [null, 'pm-architect', 3000, 0], ['pm-architect', 'backend-engineer', 5000, 60000], ['frontend-engineer', null, 5000, 0],
   ]);
-  assert.equal(j.contextPackBuilds, 1);
+  assert.deepEqual([j.contextPackBuilds, j.contextPacks.unknown], [0, 1], 'a build without a result is unknown, not a build');
   assert.deepEqual(j.orchestratorTokens, { responses: 5, input: 5, output: 25, cacheRead: 500, cacheWrite: 50 });
   assert.equal(byName(j, 'pm-architect').tokens.output, 7);
   assert.ok(!r.stdout.includes('SECRET-TEXT') && !r.stdout.includes('projects'), 'no transcript text or paths in the output');
@@ -166,29 +166,174 @@ test('timing --runtime: invalid or missing token counts give null and a status, 
   assert.equal(byName(noCacheFields, 'pm-architect').tokens.cacheRead, 0);
 });
 
-test('timing --runtime: reports what became of each context pack without its path or text', () => {
-  const build = (s, id) => say(s, `m${id}`, 'tool_use', 1, tool('Bash', id, { command: 'node x/context-pack.js build --role backend' }));
-  const answer = (s, id, content, isError = false) => user(s, [{ type: 'tool_result', tool_use_id: id, content, is_error: isError }]);
-  const receipt = (out) => JSON.stringify({ ok: true, role: 'backend', out, bytes: 10, markdownDigest: 'sha256:same' });
-  const read = (s, file) => say(s, `r${s}`, 'tool_use', 1, tool('Read', `r${s}`, { file_path: file }));
-  const worker = (type, from, files) => ({ type, entries: [user(from, 'brief'), ...files.map((f, i) => read(from + 1 + i, f)), say(from + 5, `e-${type}`, 'end_turn', 1)] });
+const digest = (c) => `sha256:${c.repeat(64)}`;
+const receipt = (out, extra = {}) => JSON.stringify({ ok: true, role: 'backend', out, bytes: 10, markdownDigest: digest('a'), ...extra });
+const BUILD = 'node x/context-pack.js build --role backend';
+
+// Runs the orchestrator's shell calls ([command, output, isError]; no output means no result event) and one worker per list of tool calls.
+function packs(commands, workers = []) {
+  const step = (s, name, input, content, isError = false) => {
+    const id = `t${s}-${Math.random()}`;
+    return [say(s, id, 'tool_use', 1, tool(name, id, input)),
+      ...(content === undefined ? [] : [user(s, [{ type: 'tool_result', tool_use_id: id, content, is_error: isError }])])];
+  };
+  const agents = Object.fromEntries(workers.map((calls, i) => [`w${i}`, {
+    type: 'backend-engineer',
+    entries: [user(100, 'brief'), ...calls.flatMap(([name, input, content = 'ok', isError]) => step(101, name, input, content === null ? undefined : content, isError)), say(110, 'end', 'end_turn', 1)],
+  }]));
   const r = run([
-    user(0, COMMAND),
-    build(1, 'p1'), answer(3, 'p1', receipt('/tmp/one.md')),
-    build(4, 'p2'), answer(5, 'p2', [{ type: 'text', text: receipt('/tmp/two.md') }]),
-    build(6, 'p3'), answer(7, 'p3', '# Context pack: é'),
-    build(8, 'p4'), answer(9, 'p4', 'Unknown role', true),
-    say(9, 'g', 'tool_use', 1, tool('Bash', 'p5', { command: 'grep -rn "node context-pack.js build" docs' })), answer(9, 'p5', '# Context pack mentioned'),
-    say(9, 'h', 'tool_use', 1, tool('Bash', 'p6', { command: 'cd a && X=1 node "a b/context-pack.js" build --role qa > x.md' })), answer(9, 'p6', ''),
-    say(10, 'x', 'end_turn', 1), notified(40), say(41, 'y', 'end_turn', 1),
-  ], { be: worker('backend-engineer', 11, ['/tmp/one.md', '/tmp/one.md']), fe: worker('frontend-engineer', 20, ['/tmp/one.md']) });
-  assert.deepEqual(r.json.contextPacks, {
-    builds: 5, toFile: 2, inline: 1, failed: 1, unknown: 1,
-    outputBytes: Buffer.byteLength(receipt('/tmp/one.md') + receipt('/tmp/two.md') + '# Context pack: é' + 'Unknown role'),
-    buildMs: 5000, identicalRebuilds: 1, filesNeverRead: 1, filesSharedByAgents: 1, repeatedReadsByOneAgent: 1,
+    user(0, COMMAND), ...commands.flatMap(([command, output, isError], i) => step(1 + i, 'Bash', { command }, output, isError)),
+    say(99, 'x', 'end_turn', 1), notified(120), say(121, 'y', 'end_turn', 1),
+  ], Object.keys(agents).length ? agents : { w: agent('backend-engineer', 100, 110) });
+  assert.equal(r.status, 0, r.stderr);
+  return { ...r.json.contextPacks, stdout: r.stdout, run: r.json };
+}
+
+test('timing --runtime: reports what became of each context pack without its path or text', () => {
+  const read = (file) => ['Read', { file_path: file }];
+  const out = [receipt('/tmp/one.md'), receipt('/tmp/two.md'), '# Context pack: é', 'Unknown role'];
+  const r = packs([
+    [BUILD, out[0]], [BUILD, [{ type: 'text', text: out[1] }]], [BUILD, out[2]], [BUILD, out[3], true],
+    ['cd a && X=1 node "a b/context-pack.js" build --role qa > x.md', ''],
+  ], [[read('/tmp/one.md'), read('/tmp/one.md')], [read('/tmp/one.md')]]);
+  const { stdout, run: json, ...metrics } = r;
+  assert.deepEqual(metrics, {
+    status: 'PARTIAL', builds: 4, toFile: 2, inline: 1, failed: 1, unknown: 1,
+    outputBytes: Buffer.byteLength(out.join('')), buildMs: 0, identicalRebuilds: 1,
+    filesNeverRead: 1, filesReadUnverified: 0, filesSharedByAgents: 1, repeatedReadsByOneAgent: 1,
   });
-  assert.equal(r.json.contextPackBuilds, 5, 'a search for the words is not a build');
-  assert.ok(!/\/tmp|Context pack:|Unknown role/.test(r.stdout));
+  assert.equal(json.contextPackBuilds, 4);
+  assert.equal(json.status, 'AVAILABLE', 'an unknown pack does not make time or tokens incomplete');
+  assert.ok(!/\/tmp|Context pack:|Unknown role|"t\d+-/.test(stdout));
+});
+
+test('timing --runtime: a pack build counts only when the command surely ran it and its result shows the outcome', () => {
+  const ok = receipt('/tmp/one.md');
+  const cases = [
+    // command, output, is_error, [builds, toFile, failed, unknown]
+    ['run directly', BUILD, ok, false, [1, 1, 0, 0]],
+    ['continued line, quoted path', `cd a && \\\n  node "$S/scripts/context-pack.js" build \\\n  --role qa 2>&1`, ok, false, [1, 1, 0, 0]],
+    ['Windows path', '"C:\\Program Files\\nodejs\\node.exe" "C:\\s k\\context-pack.js" build --role qa', ok, false, [1, 1, 0, 0]],
+    ['failed', BUILD, 'boom', true, [1, 0, 1, 0]],
+    ['a later command failed, the receipt proves the build', `${BUILD}; false`, `${ok}\n`, true, [1, 1, 0, 0]],
+    ['no result event', BUILD, undefined, false, [0, 0, 0, 1]],
+    ['output does not show it', BUILD, '', false, [0, 0, 0, 1]],
+    ['receipt without a real digest', BUILD, receipt('/tmp/one.md', { markdownDigest: 'sha256:x' }), false, [0, 0, 0, 1]],
+    ['receipt that is not ok', BUILD, receipt('/tmp/one.md', { ok: false }), false, [0, 0, 0, 1]],
+    ['two builds in one command', `${BUILD} && ${BUILD}`, `${ok}\n${receipt('/tmp/two.md', { markdownDigest: digest('b') })}`, false, [2, 2, 0, 0]],
+    ['two builds, one of them failed', `${BUILD}; ${BUILD}`, ok, true, [1, 1, 0, 1]],
+    ['a loop', `for r in a b; do ${BUILD}; done`, `${ok}\n${receipt('/tmp/two.md', { markdownDigest: digest('b') })}`, false, [2, 2, 0, 0]],
+    ['search', `grep -rn "${BUILD}" docs 2>&1 | head -5`, '# Context pack: x', false, [0, 0, 0, 0]],
+    ['search after a separator inside the quotes', `rg "a; ${BUILD}"`, ok, false, [0, 0, 0, 0]],
+    ['commit message', `git commit -m "docs\n${BUILD}\n"`, ok, false, [0, 0, 0, 0]],
+    ['comment', `ls # then; ${BUILD}`, ok, false, [0, 0, 0, 0]],
+    ['documentation in a heredoc', `cat > a.md <<'EOF'\nRun \`it\`:\n${BUILD}\nEOF`, ok, false, [0, 0, 0, 0]],
+    ['only the path', 'ls -la x/context-pack.js', 'x/context-pack.js', false, [0, 0, 0, 0]],
+    ['heredoc fed to a shell', `bash <<EOF\n${BUILD}\nEOF`, ok, false, [0, 0, 0, 1]],
+    ['heredoc piped to a shell', `cat <<'EOF' | sh\n${BUILD}\nEOF`, ok, false, [0, 0, 0, 1]],
+    ['build after a heredoc', `cat > a.md <<EOF\ntext\nEOF\n${BUILD}`, ok, false, [1, 1, 0, 0]],
+    ['build after an empty heredoc', `cat > a.md <<EOF\nEOF\n${BUILD}`, ok, false, [1, 1, 0, 0]],
+    ['text run by another shell', `bash -c "${BUILD}"`, ok, false, [0, 0, 0, 1]],
+    ['command substitution', `echo "$(${BUILD})"`, ok, false, [0, 0, 0, 1]],
+    ['unknown launcher', 'npx tsx x/context-pack.js build --role qa', ok, false, [0, 0, 0, 1]],
+  ];
+  for (const [name, command, output, isError, expected] of cases) {
+    const p = packs([[command, output, isError]]);
+    assert.deepEqual([p.builds, p.toFile, p.failed, p.unknown], expected, name);
+    assert.equal(p.status, expected[3] ? 'PARTIAL' : 'AVAILABLE', name);
+  }
+});
+
+test('timing --runtime: understands what the real context-pack.js prints', () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'sf-rt-pack-'));
+  try {
+    const contract = path.join(__dirname, '..', 'benchmark', 'local-cache', 'fixture', 'contract.md');
+    const build = (...args) => spawnSync(process.execPath, [path.join(path.dirname(SCRIPT), 'context-pack.js'), 'build', '--role', 'backend', '--contract', contract, ...args], { encoding: 'utf8' });
+    const file = build('--out-dir', dir).stdout;
+    const p = packs([[BUILD, file], [BUILD, build().stdout], [`${BUILD} --json`, build('--json').stdout]], [[['Read', { file_path: JSON.parse(file).out }]]]);
+    assert.deepEqual([p.status, p.builds, p.toFile, p.inline, p.filesNeverRead], ['AVAILABLE', 3, 1, 2, 0]);
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test('timing --runtime: a receipt shown twice is one file, and only equal role and digest is an identical rebuild', () => {
+  const one = receipt('/tmp/one.md');
+  const count = (...outputs) => { const p = packs(outputs.map((o) => [BUILD, o])); return [p.toFile, p.identicalRebuilds]; };
+  assert.deepEqual(count(`${one}\n${one}`), [1, 0]);
+  assert.deepEqual(count(one, receipt('/tmp/two.md', { role: 'frontend' })), [2, 0]);
+  assert.deepEqual(count(one, receipt('/tmp/two.md', { markdownDigest: digest('b') })), [2, 0]);
+  assert.deepEqual(count(one, receipt('/tmp/two.md')), [2, 1]);
+});
+
+test('timing --runtime: a pack counts as read only when a known read operation succeeded on that exact path', () => {
+  const P = '/tmp/one.md';
+  const sh = (command, ...rest) => ['Bash', { command }, ...rest];
+  const cases = [
+    ['Read', ['Read', { file_path: P }], 'read'],
+    ['Read of another file', ['Read', { file_path: '/tmp/one.md.bak' }], 'no'],
+    ['Read that failed', ['Read', { file_path: P }, 'File does not exist', true], 'no'],
+    ['Read without a result', ['Read', { file_path: P }, null], 'unverified'],
+    ['Grep', ['Grep', { pattern: 'x', path: P }], 'no'],
+    ['Glob', ['Glob', { pattern: P }], 'no'],
+    ['Write', ['Write', { file_path: P, content: 'x' }], 'no'],
+    ['Edit', ['Edit', { file_path: P, old_string: 'a', new_string: 'b' }], 'no'],
+    ['Write that mentions it', ['Write', { file_path: '/tmp/x', content: `see ${P}` }], 'no'],
+    ['cat', sh(`cat ${P}`), 'read'],
+    ['cat, quoted, after cd', sh(`cd /x && cat "${P}" 2>/dev/null | head -50`), 'read'],
+    ['sed -n', sh(`sed -n '1,40p' '${P}'`), 'read'],
+    ['cat of another file', sh(`cat ${P}.bak`), 'no'],
+    ['cat that failed', sh(`cat ${P}`, 'No such file', true), 'unverified'],
+    ['cat into another file', sh(`cat ${P} > /tmp/x`), 'no'],
+    ['cat over it', sh(`cat > ${P} <<EOF\nx\nEOF`), 'no'],
+    ['ls', sh(`ls -l ${P}`), 'no'],
+    ['grep', sh(`grep -n x ${P}`), 'no'],
+    ['echo of a cat command', sh(`echo "x; cat ${P}"`), 'no'],
+    ['script that may read it', sh(`python3 -c "print(open('${P}').read())"`), 'unverified'],
+    ['copy', sh(`cp ${P} /tmp/x`), 'unverified'],
+    ['through a variable', sh(`F=${P}; cat "$F"`), 'unverified'],
+    ['unknown tool', ['mcp__files__open', { target: { uri: P } }], 'unverified'],
+    ['never mentioned', sh('npm test'), 'no'],
+  ];
+  for (const [name, call, expected] of cases) {
+    const p = packs([[BUILD, receipt(P)]], [[call, call]]);
+    assert.deepEqual([p.repeatedReadsByOneAgent, p.filesNeverRead, p.filesReadUnverified],
+      { read: [1, 0, 0], no: [0, 1, 0], unverified: [0, 0, 1] }[expected], name);
+    assert.equal(p.status, expected === 'unverified' ? 'PARTIAL' : 'AVAILABLE', name);
+  }
+  const windows = 'C:\\Temp\\one.md';
+  assert.equal(packs([[BUILD, receipt(windows)]], [[['Read', { file_path: 'C:/Temp/one.md' }]]]).filesNeverRead, 0);
+});
+
+test('timing --runtime: one response written twice counts once, and a missing required count is not taken as zero', () => {
+  const twice = { type: 'pm-architect', entries: [user(1, 'brief'), say(3, 'm', 'tool_use', 9), say(4, 'm', 'end_turn', 9)] };
+  const main = [user(0, COMMAND), say(1, 'a', 'end_turn', 3), notified(5), say(6, 'b', 'end_turn', 4)];
+  assert.deepEqual(run(main, { pm: twice }).json.agents[0].tokens, { responses: 1, input: 1, output: 9, cacheRead: 100, cacheWrite: 10 });
+  for (const field of ['input_tokens', 'output_tokens']) {
+    const broken = agent('pm-architect', 1, 5);
+    delete broken.entries[1].message.usage[field];
+    const j = run(main, { pm: broken }).json;
+    assert.deepEqual([j.capabilities.tokens, j.agents[0].tokens], ['INVALID', null], field);
+  }
+});
+
+test('timing --runtime: damaged or empty agent transcripts are reported, not left out of the run', () => {
+  const main = [user(0, COMMAND), say(1, 'a', 'end_turn', 3), notified(5), say(6, 'b', 'end_turn', 4)];
+  const pm = agent('pm-architect', 1, 5);
+  const noTime = say(3, 'z', 'tool_use', 50);
+  delete noTime.timestamp;
+  for (const [name, agents, problem] of [
+    ['broken line', { pm: { ...pm, entries: [pm.entries[0], '{"type":"assis', pm.entries[1]] } }, /1 transcript line/],
+    ['response without a time', { pm: { ...pm, entries: [pm.entries[0], noTime, pm.entries[1]] } }, /1 transcript line/],
+    ['empty transcript', { pm, be: { type: 'backend-engineer', entries: [] } }, /1 agent transcript/],
+  ]) {
+    const j = run(main, agents).json;
+    assert.deepEqual([j.status, j.capabilities.timing, j.capabilities.tokens, j.contextPacks.status], ['PARTIAL', 'PARTIAL', 'PARTIAL', 'PARTIAL'], name);
+    assert.match(j.problems.join(), problem, name);
+  }
+  const none = run(main, { be: { type: 'backend-engineer', entries: [] } }).json;
+  assert.deepEqual([none.available, none.status], [false, 'INVALID']);
+  assert.equal(run([]).json.status, 'INVALID', 'empty main transcript');
 });
 
 test('recorded runtime evidence is consistent and holds no ids, text or paths', () => {
