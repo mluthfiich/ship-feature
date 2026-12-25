@@ -6,13 +6,13 @@ All notable changes to `ship-feature` are documented in this file.
 
 ## [Unreleased]
 
-### V5.11: verified context-pack telemetry, post-merge evidence (branch `v511/telemetry-accuracy`, CI result on its pull request)
+### V5.11: verified context-pack telemetry, post-merge evidence (merged in #9; CI passed on all 7 jobs, on the PR and on `main`)
 - **Fixed** `contextPacks` in `timing --runtime`, which counted things that were not proven:
   - A build counts only when the command surely ran `context-pack.js build` and its result shows the outcome. Heredocs, quoted text, comments and searches no longer count; a command that might run a build, or has no result, is `unknown`. `builds` and `contextPackBuilds` no longer include `unknown`.
   - A read counts only for a successful `Read` of that exact path, or a plain `cat`, `head`, `tail`, `sed -n` and the like. Before, any tool call that named the path counted, including `grep`, `ls` and `Write`. Uses that may be a read are in the new `filesReadUnverified`, and such a file is not called never read.
   - Several builds in one command are all counted, a receipt printed twice is one file, and a receipt needs a full SHA-256 digest. New `contextPacks.status` is `PARTIAL` when anything is unproven.
 - **Fixed** transcripts that lost data without a word: messages without a usable time, and agent transcripts without any usable entry, now make the run `PARTIAL`. `benchmark/runtime-timing/collect.js` now passes this on too.
-- **Docs**: `docs/release-evidence.md` §0f is the status of `main` after the merge of V5.10, with pull request CI and `main` CI apart.
+- **Docs**: `docs/release-evidence.md` §0f is the current status of `main`, with pull request CI and `main` CI apart.
 
 ### V5.10: evidence accuracy, honest handoff guarantees, runtime limits (merged in #8; PR CI passed on all 7 jobs; for `main` see `docs/release-evidence.md`)
 - **Fixed** the docs that called `--out` publication atomic everywhere. It is atomic only where the filesystem has hard links; elsewhere the file is created exclusively and written in place. Nothing is ever replaced either way, and the receipt is printed only after the file was read back. Behaviour is unchanged.
